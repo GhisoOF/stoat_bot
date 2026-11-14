@@ -17,7 +17,8 @@
 // SLOWMODE_ESPERA_MAX_S (padrão 30 s) não acontece: aí o erro sobe e o log diz
 // o que fazer (dar "Ignorar modo lento" ao cargo da Judy).
 
-const ESPERA_MAX_MS = () => Number(process.env.SLOWMODE_ESPERA_MAX_S || 30) * 1000;
+import { numeroDoEnv } from "./env.js";
+const ESPERA_MAX_MS = () => numeroDoEnv("SLOWMODE_ESPERA_MAX_S") * 1000;   // (P7) "30s" virava NaN: espera sem teto
 const TENTATIVAS = 3;
 const VALIDADE_MS = 10 * 60_000;   // o que se aprendeu de um canal vale 10 min
 const FOLGA_MS = 250;

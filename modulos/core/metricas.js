@@ -1,5 +1,6 @@
 
-const JANELA_MIN = Number(process.env.STATS_JANELA_MIN || 15);
+import { numeroDoEnv } from "./env.js";
+const JANELA_MIN = numeroDoEnv("STATS_JANELA_MIN");
 const MAX_AMOSTRAS = 5000;
 
 // serverId → array de timestamps

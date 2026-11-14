@@ -10,7 +10,9 @@ import { carimbo } from "../core/tempo.js";
 import { semPermissao } from "./punir.js";
 import { enviarPaginado, paginarLinhas } from "../core/paginas.js";
 import { chamarApi } from "../core/stoat-api.js";
-import { servidorDoArgumento } from "../core/dono.js";
+import { servidorDoArgumento, ehDono } from "../core/dono.js";
+import { numeroDoEnv } from "../core/env.js";
+import { lerTexto } from "../core/seguranca.js";
 
 // ── Os modos (15 out 2026, pedido de Ghieh) ─────────────────────────────────
 // Eram três: off · avisar · banir — e no `banir` UM ban em QUALQUER servidor da
@@ -27,19 +29,19 @@ export const MODOS = {
   off:      "ignora a lista global",
   avisar:   "alerta os moderadores quando um banido entra",
   imediato: "bane quem foi banido em **qualquer** outro servidor (1 ban basta)",
-  consenso: `bane só quem foi banido em **${MINIMO_CONSENSO}+ servidores diferentes**; com menos, só avisa a staff`,
+  consenso: `bane só quem foi banido em **${MINIMO_CONSENSO}+ servidores de donos diferentes**; com menos, só avisa a staff`,
 };
 export const MODOS_EN = {
   off:      "ignores the global list",
   avisar:   "alerts the moderators when a banned user joins",
   imediato: "bans anyone banned on **any** other server (1 ban is enough)",
-  consenso: `bans only people banned on **${MINIMO_CONSENSO}+ different servers**; below that, just alerts the staff`,
+  consenso: `bans only people banned on **${MINIMO_CONSENSO}+ servers with different owners**; below that, just alerts the staff`,
 };
 export const MODOS_ES = {
   off:      "ignora la lista global",
   avisar:   "avisa a los moderadores cuando entra un baneado",
   imediato: "banea a quien fue baneado en **cualquier** otro servidor (1 ban basta)",
-  consenso: `banea solo a quien fue baneado en **${MINIMO_CONSENSO}+ servidores diferentes**; con menos, solo avisa al staff`,
+  consenso: `banea solo a quien fue baneado en **${MINIMO_CONSENSO}+ servidores de dueños diferentes**; con menos, solo avisa al staff`,
 };
 // o modo GRAVADO numa config antiga (`banir` era o imediato). Os sinônimos digitados
 // (instant, ban, cego, consensus…) moram no registro (P2) e chegam aqui no nome interno.
@@ -80,18 +82,44 @@ export function origemParaGravar(userId, serverId, nova) {
 
 // Quantos servidores DIFERENTES baniram de verdade (fora o atual, que o
 // chamador já tirou). A lista do dono do bot vale como decisão de confiança.
-export function forcaNaLista(historico) {
+// (12 nov 2026, P7 — R9) O consenso conta DONOS de servidor diferentes, não servidores: uma pessoa criava
+// 3 servidores, punha a Judy, bania a vítima por ID nos três e a vítima era banida em todo servidor em
+// `consenso`. `donoDe(serverId)` diz de quem é o servidor (o `donoDoServidor(client)` abaixo); o servidor
+// de que não se sabe o dono (a Judy saiu dele) cai num grupo só, DONO_DESCONHECIDO — todos juntos valem
+// uma voz: criar servidores, banir e tirar a Judy não soma. Sem `donoDe` (chamada antiga), cada servidor
+// é o seu dono.
+export const DONO_DESCONHECIDO = "?";
+export const donoDoServidor = (client) => (serverId) => client?.servers?.get?.(serverId)?.ownerId ?? DONO_DESCONHECIDO;
+export function forcaNaLista(historico, { donoDe = null } = {}) {
   const lista = historico ?? [];
   const automaticos = lista.filter(ehAutomatico).length;
   const humanos = lista.filter((b) => !ehAutomatico(b));
   const reais = humanos.filter((b) => !ehDaPropriaLista(b));
   const servidores = new Set(reais.map((b) => b.serverId));
-  return { servidores: servidores.size, doDono: servidores.has(ORIGEM_DONO), daLista: humanos.length - reais.length, total: humanos.length, automaticos };
+  const donos = new Set(reais.filter((b) => b.serverId !== ORIGEM_DONO).map((b) => (donoDe ? donoDe(b.serverId) ?? DONO_DESCONHECIDO : b.serverId)));
+  return { servidores: servidores.size, donos: donos.size, doDono: servidores.has(ORIGEM_DONO), daLista: humanos.length - reais.length, total: humanos.length, automaticos };
 }
 export function bastaParaBanir(modo, forca) {
   if (modo === "imediato") return forca.total > 0;
-  if (modo === "consenso") return forca.doDono || forca.servidores >= MINIMO_CONSENSO;
+  if (modo === "consenso") return forca.doDono || (forca.donos ?? forca.servidores) >= MINIMO_CONSENSO;
   return false;
+}
+
+// (P7 — R9) Quem a lista NUNCA bane sozinha: o dono do bot, o dono do servidor e quem modera ali (cargo
+// de staff ou permissão de moderar). Para eles a lista só ALERTA, em qualquer modo: antes, no `imediato`,
+// um servidor qualquer bania um moderador de outro (membro dos dois), e banir o dono do bot num servidor
+// fazia a Judy bani-lo nos outros. O `&ban` e o `&banglobal add` já recusavam; a propagação não.
+const PERMISSOES_DE_STAFF = ["ManageMessages", "KickMembers", "BanMembers", "TimeoutMembers", "ManageServer", "ManagePermissions", "ManageRole"];
+export function protegidoDaLista(member, server, ctx) {
+  const userId = member?.id?.user ?? member?.user?.id ?? null;
+  if (!userId) return null;
+  if (ehDono(userId) || ctx?.ehSuperAdmin?.(userId)) return "dono-do-bot";
+  if (server?.ownerId && server.ownerId === userId) return "staff";
+  const quem = { authorId: userId, member, serverId: server?.id ?? member?.id?.server ?? null, server };
+  try {
+    if (PERMISSOES_DE_STAFF.some((p) => ctx?.membroTemPermissao?.(quem, server, p, { semDono: true }) === true)) return "staff";
+  } catch (e) { registrarErro("BANGLOBAL:staff", e); return "staff"; }   // na dúvida, não bane
+  return null;
 }
 
 // pt | en | es, sem a marca de "pronto" do `tr` (para trechos que entram num `tr`)
@@ -110,7 +138,9 @@ export function ehBotConhecido(userId, { client, membro = null } = {}) {
 
 const cacheBot = new Map();   // userId → { ehBot, via }
 
-const NEGATIVO_MS = Number(process.env.BANGLOBAL_BOT_CACHE_MS || 30 * 60_000);
+// (P7, C10) os números do .env pelo env.js (NUMEROS): `BANGLOBAL_IMPORT_MS=6h` virava NaN e o
+// setInterval disparava a cada 1 ms (727 leituras de bans por segundo), sem o boot reclamar
+const NEGATIVO_MS = numeroDoEnv("BANGLOBAL_BOT_CACHE_MS");
 
 export async function confirmarSeEhBot(userId, { client, membro = null, comDiscover = true } = {}) {
   if (!userId) return { ehBot: false, via: null };
@@ -150,7 +180,8 @@ export async function confirmarSeEhBot(userId, { client, membro = null, comDisco
 }
 
 const DISCOVER_URL = process.env.BANGLOBAL_DISCOVER_URL || "https://stt.gg/discover/bots";
-const DISCOVER_VALIDADE_MS = Number(process.env.BANGLOBAL_DISCOVER_MS || 6 * 60 * 60_000);
+const DISCOVER_VALIDADE_MS = numeroDoEnv("BANGLOBAL_DISCOVER_MS");
+const DISCOVER_MAX_BYTES = 2 * 1024 * 1024;   // (P7, R10) a página da vitrine com teto: antes era lida inteira
 let discoverCache = null;   // { ids:Set, quando:number, erro:string|null }
 
 export async function idsDoDiscover({ forcar = false } = {}) {
@@ -163,7 +194,7 @@ export async function idsDoDiscover({ forcar = false } = {}) {
       signal: AbortSignal.timeout(15_000),
     });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    const txt = await r.text();
+    const txt = await lerTexto(r, DISCOVER_MAX_BYTES);
     const ids = new Set((txt.match(/\b[0-9A-HJKMNP-TV-Z]{26}\b/g) ?? []));
     discoverCache = { ids, quando: Date.now(), erro: ids.size ? null : "a página não trouxe nenhum id" };
     console.info(`[BANGLOBAL] discover: ${ids.size} id(s) em ${DISCOVER_URL}`);
@@ -180,9 +211,14 @@ async function estaNoDiscover(userId) {
 }
 
 async function alvoDoComando(entrada, { message, server, ctx }) {
+  // (P7, C3 — R9) a lista global entra na busca por NOME só para o dono do bot: antes, o dono de um
+  // servidor vazio rodava `&banglobal historico a` (ou `isentar r`) e recebia nomes e IDs de banidos de
+  // outros servidores — o `&banglobal lista` (só do dono) aos pedaços. Para a staff: membros e banidos
+  // DESTE servidor, ou o ID/menção.
   const extras = (() => {
+    if (!ctx.ehSuperAdmin?.(message?.authorId)) return [];
     try { return db.buscarBanidosPorNome(entrada ?? "").map((b) => ({ id: b.userId, username: b.nome })); }
-    catch { return []; }
+    catch (e) { registrarErro("BANGLOBAL:nome", e); return []; }
   })();
   const r = await resolverUsuarioDetalhado(entrada, { message, server, client: ctx.client, extras });
   if (r?.id) return { id: r.id, nome: r.nome ?? db.nomeDeBanido(r.id) };
@@ -266,9 +302,9 @@ export async function importarBansDoServidor(server, serverId, client = null) {
   return { total: lista.length, novos, bots, ignorados };
 }
 
-const INTERVALO_MS = Number(process.env.BANGLOBAL_IMPORT_MS || 6 * 60 * 60_000);   // 6h
-const ATRASO_BOOT_MS = Number(process.env.BANGLOBAL_IMPORT_BOOT_MS || 60_000);     // 1min após o boot
-const ESPACO_MS = Number(process.env.BANGLOBAL_ESPACO_MS || 3000);   // respiro entre servidores, para não estourar rate limit
+const INTERVALO_MS = numeroDoEnv("BANGLOBAL_IMPORT_MS");   // 6h
+const ATRASO_BOOT_MS = numeroDoEnv("BANGLOBAL_IMPORT_BOOT_MS");     // 1min após o boot
+const ESPACO_MS = numeroDoEnv("BANGLOBAL_ESPACO_MS");   // respiro entre servidores, para não estourar rate limit
 
 // Um servidor por vez, com respiro entre eles (rate limit); cada um pelo mesmo
 // caminho do servidor novo (`sincronizarServidor`).
@@ -357,7 +393,7 @@ export async function verificarEntrada(member, ctx, { propagado = false } = {}) 
     .filter((b) => b.serverId !== serverId);   // bans deste próprio servidor não contam
   if (!historico.length) return false;
 
-  const forca = forcaNaLista(historico);
+  const forca = forcaNaLista(historico, { donoDe: donoDoServidor(ctx.client) });
   const n = forca.servidores || historico.length;
   const daLista = forca.daLista ? ` _(+${forca.daLista} pela própria lista)_` : "";
   const daListaEn = forca.daLista ? ` _(+${forca.daLista} by the list itself)_` : "";
@@ -383,18 +419,40 @@ export async function verificarEntrada(member, ctx, { propagado = false } = {}) 
       titulo: propagado ? "⚠️ Membro acabou de ser banido em outro servidor" : "⚠️ Usuário da lista global entrou",
       descricao: `${resumo}\n\n${soAuto
         ? "_Os bans que constam são **automáticos** (do automod), e ban automático só alerta — não bane aqui. Nada foi feito._"
-        : `_Modo **consenso**: só bane com ${MINIMO_CONSENSO}+ servidores diferentes — aqui são ${forca.servidores}. Nada foi feito._`}`,
+        : `_Modo **consenso**: só bane com ${MINIMO_CONSENSO}+ servidores de donos diferentes — aqui são ${forca.donos}. Nada foi feito._`}`,
       en: { titulo: propagado ? "⚠️ Member was just banned on another server" : "⚠️ User from the global list joined",
         descricao: `${resumoEn}\n\n${soAuto
           ? "_The listed bans are **automatic** (by the automod), and an automatic ban only alerts — it doesn't ban here. Nothing was done._"
-          : `_**Consensus** mode: bans only with ${MINIMO_CONSENSO}+ different servers — this is ${forca.servidores}. Nothing was done._`}` },
+          : `_**Consensus** mode: bans only with ${MINIMO_CONSENSO}+ servers with different owners — this is ${forca.donos}. Nothing was done._`}` },
       es: { titulo: tituloEs,
         descricao: `${resumoEs}\n\n${soAuto
           ? "_Los bans que figuran son **automáticos** (del automod), y un ban automático solo alerta — no banea aquí. No se hizo nada._"
-          : `_Modo **consensus**: solo banea con ${MINIMO_CONSENSO}+ servidores diferentes — aquí son ${forca.servidores}. No se hizo nada._`}` },
+          : `_Modo **consensus**: solo banea con ${MINIMO_CONSENSO}+ servidores de dueños diferentes — aquí son ${forca.donos}. No se hizo nada._`}` },
     });
     console.log(`[BANGLOBAL] ⚠️ ${userId} (${forca.servidores} servidor(es), ${forca.automaticos} automático(s)) entrou em ${serverId} — só aviso`);
     return false;
+  }
+
+  // ── (P7) staff deste servidor ou o dono do bot: a lista só alerta, em qualquer modo ──
+  if (modoBane(modo)) {
+    let serverDaqui = member.server ?? ctx.client?.servers?.get?.(serverId) ?? null;
+    if (!serverDaqui) serverDaqui = await ctx.client?.servers?.fetch?.(serverId)?.catch?.(() => null) ?? null;
+    const protegido = protegidoDaLista(member, serverDaqui, ctx);
+    if (protegido) {
+      const titulos = propagado
+        ? ["⚠️ Membro acabou de ser banido em outro servidor", "⚠️ Member was just banned on another server", tituloEs]
+        : ["⚠️ Usuário da lista global entrou", "⚠️ User from the global list joined", tituloEs];
+      const porque = protegido === "dono-do-bot"
+        ? ["_É o dono do bot: a lista global nunca o bane. Nada foi feito._", "_This is the bot owner: the global list never bans them. Nothing was done._", "_Es el dueño del bot: la lista global nunca lo banea. No se hizo nada._"]
+        : ["_É da **staff** deste servidor: a lista global só alerta — quem decide é o dono do servidor. Nada foi feito._", "_They are **staff** on this server: the global list only alerts — the server owner decides. Nothing was done._", "_Es del **staff** de este servidor: la lista global solo alerta — decide el dueño del servidor. No se hizo nada._"];
+      await log.registrar(ctx, "punicoes", {
+        titulo: titulos[0], descricao: `${resumo}\n\n${porque[0]}`,
+        en: { titulo: titulos[1], descricao: `${resumoEn}\n\n${porque[1]}` },
+        es: { titulo: titulos[2], descricao: `${resumoEs}\n\n${porque[2]}` },
+      });
+      console.log(`[BANGLOBAL] ⚠️ ${userId} está na lista mas é ${protegido} em ${serverId} — só aviso`);
+      return false;
+    }
   }
 
   // ── modo avisar: só alerta, não age ──
@@ -466,7 +524,9 @@ export async function varrer(ctx, message, { aplicar = true } = {}) {
     if (!hist.length) continue;
     const nome = m?.user?.username ?? m?.nickname ?? db.nomeDeBanido(uid) ?? uid;
     if (estaIsento(ctx.config, uid)) { isentos.push({ uid, nome, n: hist.length }); continue; }
-    const forca = forcaNaLista(hist);
+    // (P7) staff daqui e o dono do bot nunca são banidos pela lista: a varredura os deixa de fora
+    if (protegidoDaLista(m, server, ctx)) { isentos.push({ uid, nome, n: hist.length }); continue; }
+    const forca = forcaNaLista(hist, { donoDe: donoDoServidor(ctx.client) });
     // no consenso, quem está abaixo do mínimo não é achado da varredura; em
     // qualquer modo, quem só tem ban AUTOMÁTICO também não (31 out 2026)
     const conta = modo === "consenso" ? bastaParaBanir(modo, forca) : forca.total > 0;
@@ -803,7 +863,7 @@ export async function cmdBanGlobal(message, args, ctx) {
 // registra na lista global na hora e aplica o modo de cada OUTRO servidor onde
 // a pessoa ainda está (off: nada · avisar: alerta a staff · imediato/consenso: bane, o consenso só com o mínimo).
 // A sincronização de 6h continua como rede de segurança.
-const ESPERA_BAN_MS = Number(process.env.BANGLOBAL_PROPAGAR_ESPERA_MS || 1500);
+const ESPERA_BAN_MS = numeroDoEnv("BANGLOBAL_PROPAGAR_ESPERA_MS");
 
 export async function propagarSeFoiBan(serverId, userId, { client, criarContexto, espera = ESPERA_BAN_MS } = {}) {
   const saida = { foiBan: false, acoes: [] };

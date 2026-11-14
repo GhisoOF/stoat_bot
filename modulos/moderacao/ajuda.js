@@ -60,7 +60,7 @@ export async function cmdHelp(message, args, ctx) {
   if (pedido.tipo === "comando") {
     const { id } = pedido;
     const sub = pedido.caminho?.[0] ?? pedido.resto?.[0] ?? "";
-    const barrado = barrar(id, String(sub).toLowerCase());
+    const barrado = barrar(id, String(sub).toLowerCase(), args[0], args[1]);
     if (barrado) return sendEmbed(message.channel, barrado);
     // página marcada `soDono` no registro: só o dono do bot a vê
     if (visao.nivel !== "dono" && (pedido.caminho ?? []).some((_, i) => noDaPagina(id, pedido.caminho.slice(0, i + 1))?.soDono)) return naoAchei(sub);
@@ -97,7 +97,7 @@ export async function cmdHelp(message, args, ctx) {
     const conhecidos = new Set([...Object.keys(c?.subcomandos ?? {}), ...Object.values(c?.subcomandos ?? {}).flat(), ...Object.keys(c?.familias ?? {}), ...Object.values(c?.es?.subcomandos ?? {}).flat()]);
     return conhecidos.has(w);
   }
-  function barrar(id, sub = "") {
+  function barrar(id, sub = "", digitado = id, subDigitado = sub) {
     if (visaoMod.podeVer(visao, id, sub)) return null;
     const nome = `\`${citar(id, lang, P)}\``;
     const recurso = visaoMod.recursoDoComando(id);
@@ -105,7 +105,9 @@ export async function cmdHelp(message, args, ctx) {
       // (integração P2) com título: quem lê a tela (e o teste que pula a página restrita) vê o 🚫 na 1ª linha
       return { colour: COR.aviso, title: tr(ctx, "🚫 Não disponível aqui", "🚫 Not available here", "🚫 No disponible aquí"), description: tr(ctx, `${nome} não está disponível neste servidor.`, `${nome} isn't available on this server.`, `${nome} no está disponible en este servidor.`) };
     }
-    if (visaoMod.nivelDoComando(id, sub) === "dono") return naoAcheiEmbed(id);
+    // (P7, C6) a palavra como foi DIGITADA: `&help servers` devolvia o nome interno ("servidores"), e
+    // `&help automod debug` dizia "não há ajuda para `automod`. Você quis dizer `&help automod`?"
+    if (visaoMod.nivelDoComando(id, sub) === "dono") return naoAcheiEmbed(visaoMod.nivelDoComando(id) === "dono" ? digitado : (sub ? subExibido(id, sub, lang) : subDigitado || digitado));
     return { colour: COR.info, description: tr(ctx, `🔒 ${nome} é da staff.`, `🔒 ${nome} is for staff.`, `🔒 ${nome} es del staff.`) };
   }
   function naoAcheiEmbed(palavra) {

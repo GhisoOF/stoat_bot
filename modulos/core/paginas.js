@@ -1,5 +1,6 @@
 import { idiomaDaTela } from "./i18n.js";
 import * as db from "./db.js";
+import { numeroDoEnv } from "./env.js";
 
 import { protegerMarcadores } from "./marcadores.js";
 export const EMOJI_ANTERIOR = "◀";
@@ -9,7 +10,7 @@ export const EMOJI_INICIO   = "⏮";
 const TTL_PADRAO_MS = 15 * 60 * 1000;
 // No banco a sessão dura dias: quem abre o relatório de madrugada vira a
 // página de manhã, e um reinício do container não mata os botões.
-const TTL_BANCO_MS = Number(process.env.PAGINAS_DIAS || 7) * 24 * 3600e3;
+const TTL_BANCO_MS = numeroDoEnv("PAGINAS_DIAS") * 24 * 3600e3;   // (P7) pelo env.js: "7d" virava NaN e a sessão não era gravada
 
 // O banco é opcional: sem ele (testes, banco fechado) fica o comportamento antigo.
 function gravar(msgId, s) {

@@ -34,7 +34,7 @@ const PARTES = { log: cmdLog, idioma: cmdIdioma, acesso: cmdAcesso, comando: cmd
 
 export async function cmdConfig(message, args, ctx) {
   const parte = String(args[0] ?? "").toLowerCase();
-  if (PARTES[parte]) return PARTES[parte](message, args.slice(1), ctx);
+  if (Object.hasOwn(PARTES, parte)) return PARTES[parte](message, args.slice(1), ctx);   // (P7) `&config __proto__` estourava
 
   const { config, sendEmbed, COR, getServer, membroTemPermissao, PREFIXO: P } = ctx;
   const lang = idiomaDe(ctx);

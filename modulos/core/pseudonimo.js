@@ -11,6 +11,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { ligado } from "./env.js";
 
 // ID do Stoat: ULID, 26 caracteres em Crockford base32
 const ULID_NO_TEXTO = /\b[0-9A-HJKMNP-TV-Z]{26}\b/g;
@@ -35,7 +36,8 @@ export const anonimizar = (texto) => (typeof texto === "string" ? texto.replace(
 
 let instalado = false;
 export function instalarNoConsole() {
-  if (instalado || process.env.LOG_ANONIMO === "0") return false;
+  // (P7, C11) pelo leitor único: antes só "0" desligava — LOG_ANONIMO=off deixava ligado sem avisar
+  if (instalado || !ligado("LOG_ANONIMO", true)) return false;
   for (const nivel of ["log", "info", "warn", "error"]) {
     const original = console[nivel].bind(console);
     console[nivel] = (...args) => original(...args.map((a) => (typeof a === "string" ? anonimizar(a)

@@ -14,12 +14,20 @@
 #     ~/deploy-stoat.sh ~/Downloads/stoat_bot-publico.zip "mensagem do commit"
 #
 #  Variáveis: REPO (o checkout), FORCAR=1 (sobe mesmo com o main à frente
-#  da base do zip — desfaz esses commits!), TESTAR=1 (roda os testes antes
-#  do commit; precisa de node_modules no checkout), MINIPC (o usuario@host
-#  do MiniPC, só para a dica do fim — o endereço não fica no repositório).
+#  da base do zip — desfaz esses commits!), TESTAR=0 (PULA os testes — ver
+#  abaixo), MINIPC (o usuario@host do MiniPC, só para a dica do fim — o
+#  endereço não fica no repositório).
 #
-#  Depois do push, no MiniPC: ~/atualizar-minipc.sh (backup do banco, pull,
-#  build e o log da subida).
+#  (13 nov 2026, P7b — decisão do dono: "deve ter os testes para garantir a
+#  qualidade do código") Os testes rodam POR PADRÃO antes do commit: o
+#  verificador do build e `node testes.mjs -j 4`, os mesmos do CI. Falhou →
+#  nada é enviado. Precisa de node e de node_modules no checkout (uma vez:
+#  npm ci && (cd ia-servico && npm ci --ignore-scripts)); sem eles o deploy
+#  PARA e diz o que falta. TESTAR=0 pula, com um aviso bem visível. Antes:
+#  só rodavam com TESTAR=1, e sem node_modules eram pulados calados.
+#
+#  Depois do push, no MiniPC: ~/atualizar-minipc.sh (confere o CI do GitHub,
+#  backup do banco, pull, build e o log da subida).
 # ══════════════════════════════════════════════════════════
 
 set -euo pipefail
@@ -127,22 +135,53 @@ unzip -q "$ZIP" -d "$TMP"
 # (stoat_bot/…) — aceita os dois.
 FONTE="$TMP"
 if [ ! -f "$FONTE/main.js" ]; then
-  UNICA="$(find "$TMP" -mindepth 1 -maxdepth 1 -type d | head -1)"
+  # (P7) `| head -1` sob pipefail: com mais de uma pasta o find levava SIGPIPE e o script morria aqui
+  UNICA="$(find "$TMP" -mindepth 1 -maxdepth 1 -type d | sort | sed -n '1p')"
   [ -n "$UNICA" ] && [ -f "$UNICA/main.js" ] && FONTE="$UNICA"
 fi
 [ -f "$FONTE/main.js" ] || erro "o zip não parece ser o projeto (não achei main.js)"
 okay "pacote válido: $(find "$FONTE" -type f | wc -l) arquivo(s)"
 
 # ── 2. Guardar os .env que o passo 3 pode levar junto ──
-[ -f .env ]             && copiar_env .env "$ENV_BACKUP"                 && okay ".env da raiz guardado em $ENV_BACKUP"
-[ -f ia-servico/.env ]  && copiar_env ia-servico/.env "$IA_ENV_BACKUP"   && okay "ia-servico/.env guardado em $IA_ENV_BACKUP"
-[ -f voz-servico/.env ] && copiar_env voz-servico/.env "$VOZ_ENV_BACKUP" && okay "voz-servico/.env guardado em $VOZ_ENV_BACKUP"
+# (12 nov 2026, P7) antes: `[ -f x ] && copiar_env … && okay …` — se a cópia falhasse, o `&&` engolia o
+# erro (o `set -e` não vale no meio de uma cadeia) e o `rm -rf ia-servico` do passo 3 apagava o .env sem
+# backup. Agora a cópia que falha PARA o deploy, antes de qualquer remoção.
+guardar_env() {
+  [ -f "$1" ] || return 0
+  copiar_env "$1" "$2" || erro "não consegui guardar $1 em $2 — NADA foi removido"
+  [ -s "$2" ] || [ ! -s "$1" ] || erro "o backup de $1 saiu vazio ($2) — NADA foi removido"
+  okay "$1 guardado em $2"
+}
+guardar_env .env "$ENV_BACKUP"
+guardar_env ia-servico/.env "$IA_ENV_BACKUP"
+guardar_env voz-servico/.env "$VOZ_ENV_BACKUP"
 
 # ── 3. Substituir os diretórios versionados ──
 info "removendo as versões antigas dos módulos"
 # (docs/ também: um documento removido no zip tem de sumir do repositório)
 git rm -rq --ignore-unmatch modulos scripts ia-servico docs 2>/dev/null || true
-rm -rf modulos scripts ia-servico docs
+rm -rf modulos scripts docs
+# (P7b) o ia-servico/node_modules fica (não é versionado; o zip não o traz): os testes do passo 5b precisam
+# dele, e antes ele sumia aqui a cada deploy. Todo o resto do ia-servico sai, como antes (o .env volta no passo 4).
+if [ -d ia-servico ]; then find ia-servico -mindepth 1 -maxdepth 1 ! -name node_modules -exec rm -rf {} +; fi
+# (12 nov 2026, P7) e o que foi REMOVIDO da raiz ou do voz-servico/: antes só as quatro pastas acima eram
+# limpas, e um arquivo apagado no zip (um .md da raiz, um script do voz-servico) ficava no repositório para
+# sempre. Sai todo arquivo versionado da raiz e do voz-servico/ que o zip não traz — menos os que começam
+# com ponto (.gitignore, .dockerignore, .env.example: um zip feito sem arquivos ocultos não os apaga).
+SUMIRAM=0
+while IFS= read -r -d '' f; do
+  case "$f" in
+    .*|*/.*) continue ;;
+    */*) case "$f" in voz-servico/*) ;; *) continue ;; esac ;;
+  esac
+  if [ ! -e "$FONTE/$f" ]; then
+    git rm -q --ignore-unmatch -- "$f" 2>/dev/null || true
+    rm -f -- "$f"
+    printf '  removido (não está mais no zip): %s\n' "$f"
+    SUMIRAM=$((SUMIRAM + 1))
+  fi
+done < <(git ls-files -z)
+[ "$SUMIRAM" -eq 0 ] || avis "$SUMIRAM arquivo(s) versionado(s) saíram porque o zip não os traz — confira a lista acima antes do commit"
 
 info "copiando os arquivos novos"
 cp -a "$FONTE"/. "$REPO"/
@@ -247,15 +286,22 @@ if [ -n "$SUSPEITO" ]; then
 fi
 okay "nenhum segredo ou artefato no commit"
 
-# ── 5b. Testes (opcional: TESTAR=1) ──
-if [ "${TESTAR:-0}" = "1" ]; then
-  if [ -d node_modules ]; then
-    info "rodando os testes (node testes.mjs -j 4)"
-    node testes.mjs -j 4 || { git reset -q; erro "testes falharam — nada foi enviado"; }
-    okay "testes verdes"
-  else
-    avis "TESTAR=1, mas não há node_modules no checkout (rode npm ci uma vez) — pulando os testes"
-  fi
+# ── 5b. Testes (por padrão; TESTAR=0 pula) ──
+# (13 nov 2026, P7b) antes: `if [ "${TESTAR:-0}" = "1" ]` — desligado por padrão, e sem node_modules só avisava.
+# agora: ligado por padrão; o que impede os testes de rodar PARA o deploy (em vez de seguir sem testar).
+if [ "${TESTAR:-1}" = "0" ]; then
+  printf '\033[33m\n╔════════════════════════════════════════════════════════╗\033[0m\n'
+  printf '\033[33m║  TESTAR=0 — os testes NÃO rodaram neste deploy         ║\033[0m\n'
+  printf '\033[33m╚════════════════════════════════════════════════════════╝\033[0m\n'
+  avis "o CI do GitHub ainda roda os testes; o atualizar-minipc.sh só sobe com ele verde"
+else
+  command -v node >/dev/null 2>&1 || { git reset -q; erro "não achei o node para rodar os testes — nada foi enviado (instale o Node 22, ou TESTAR=0 para pular)"; }
+  [ -d node_modules ] || { git reset -q; erro "não há node_modules no checkout para rodar os testes — nada foi enviado (uma vez: npm ci && (cd ia-servico && npm ci --ignore-scripts); ou TESTAR=0 para pular)"; }
+  info "conferindo o build (node scripts/verificar-build.js)"
+  node scripts/verificar-build.js || { git reset -q; erro "o verificador do build falhou — nada foi enviado"; }
+  info "rodando os testes (node testes.mjs -j 4) — leva alguns minutos"
+  node testes.mjs -j 4 || { git reset -q; erro "testes falharam — nada foi enviado"; }
+  okay "testes verdes"
 fi
 
 echo
@@ -293,4 +339,4 @@ done
 echo
 info "Actions: https://github.com/GhisoOF/stoat_bot/actions"
 info "no MiniPC:  ssh ${MINIPC:-<usuario@host-do-minipc>} '~/atualizar-minipc.sh'"
-info "            (backup do banco → git pull → docker compose up -d --build → log da subida)"
+info "            (CI do GitHub verde → git pull → build → backup do banco → subida → log)"

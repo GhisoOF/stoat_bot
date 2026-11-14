@@ -446,6 +446,13 @@ export async function aoReagirDesfazer(msg, userId, emoji, ctxBase) {
   if (!u || !ctx.membroTemPermissao?.(quem, server, u.perm)) return true;   // reação de quem não pode: ignorada
   const pode = await podeAgirSobre(server, quem, p.alvoId, ctx);
   if (!pode.ok) return true;
+  // (P7, C7 — a exceção da R9) o dono do bot num servidor que não é dele: a staff de lá fica sabendo pelo
+  // log (categoria própria, sempre ligada), como no comando. Antes, pelo ↩️ com `&config log punicoes off`,
+  // o ban era desfeito e o log do servidor não mostrava nada.
+  if (ctx.ehSuperAdmin?.(userId) && server.ownerId !== userId) {
+    await log.registrarComandoDoDono(ctx, { autorId: userId, canalId: p.canalId,
+      linha: `${EMOJI_DESFAZER} ${p.tipo === "ban" ? "unban" : "untimeout"} <@${p.alvoId}>` });
+  }
   const r = await u.desfazer(ctx, server, p.alvoId, userId);
   const canal = client?.channels?.get?.(p.canalId) ?? msg?.channel ?? null;
   if (canal) {

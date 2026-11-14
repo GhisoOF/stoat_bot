@@ -197,7 +197,7 @@ export async function avaliarImagem(campo, valor) {
   const visto = { ...base, categoria: r.categoria ?? "sexual", nota: r.nota ?? 0, evidencia: comTrecho };
   if (!r.categoria) return { achado: null, visto, consultas, evidencia: comTrecho };
   return {
-    achado: { ...base, categoria: r.categoria, nota: r.nota, motivos: r.motivos, grave: !!r.grave, descricao: String(r.descricao ?? ""), herdado: null, evidencia: comTrecho },
+    achado: { ...base, categoria: r.categoria, nota: r.nota, motivos: r.motivos, descricao: String(r.descricao ?? ""), herdado: null, evidencia: comTrecho },
     visto, consultas,
   };
 }

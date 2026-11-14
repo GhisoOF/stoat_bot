@@ -19,7 +19,7 @@ import { descreverErro } from "../core/erros.js";
 import { planejarCargos } from "./nivel.js";
 import { lerDuracao, duracaoTexto } from "../core/duracao.js";
 import { quantiaValida } from "../core/seguranca.js";
-import { editarCargos, podeUsarCargo } from "../core/hierarquia.js";
+import { editarCargos, podeUsarCargo, emSerie, cargosAtuais } from "../core/hierarquia.js";
 import { carimbo } from "../core/tempo.js";
 import { erroDeUso, semPermissao } from "../core/saida.js";
 import * as aleatorio from "../core/aleatorio.js";
@@ -198,13 +198,15 @@ export async function cmdEconomia(message, args, ctx) {
       : T("A loja está vazia.", "The shop is empty.", "La tienda está vacía."));
   }
 
-  if (v === "comprar") {
+  // (12 nov 2026, P7) uma compra de cada vez por pessoa: dois `comprar` juntos passavam os dois pelo
+  // "já tem?" e debitavam duas vezes por um cargo só. A segunda espera a primeira e vê o cargo já dado.
+  if (v === "comprar") return emSerie(`compra:${sid}:${eu}`, async () => {
     const cargo = resolverCargo(resto.join(" "), server);
     const item = cargo ? loja(sid).find((x) => x.roleId === cargo.id) : null;
     if (!item) return uso("Esse cargo não está à venda.", "That role isn't for sale.", "Ese rol no está a la venta.");
     const member = await server?.fetchMember?.(eu).catch(() => null);
     if (!member) return enviar("❌", T("Não consegui te achar no servidor.", "I couldn't find you on the server.", "No te encontré en el servidor."), COR.erro);
-    const atuais = (member.roles ?? []).map((r) => r?.id ?? r);
+    const atuais = cargosAtuais(server, member);
     if (atuais.includes(item.roleId)) return enviar("🛒", T(`Você já tem <%${item.roleId}>.`, `You already have <%${item.roleId}>.`, `Ya tienes <%${item.roleId}>.`));
     const tem = saldo(sid, eu);
     if (tem < item.preco) return enviar("🛒", T(`Faltam ${$(item.preco - tem)} para <%${item.roleId}>.`, `You're ${$(item.preco - tem)} short for <%${item.roleId}>.`, `Te faltan ${$(item.preco - tem)} para <%${item.roleId}>.`), COR.aviso);
@@ -228,7 +230,7 @@ export async function cmdEconomia(message, args, ctx) {
       en: { titulo: "🛒 Role bought", descricao: `<@${eu}> bought <%${item.roleId}> for ${item.preco} ${cfg.nome}.` },
       es: { titulo: "🛒 Rol comprado", descricao: `<@${eu}> compró <%${item.roleId}> por ${item.preco} ${cfg.nome}.` } }).catch(() => {});
     return enviar("🛒", T(`Agora você tem <%${item.roleId}>! Saldo: ${$(saldo(sid, eu))}`, `You now have <%${item.roleId}>! Balance: ${$(saldo(sid, eu))}`, `¡Ahora tienes <%${item.roleId}>! Saldo: ${$(saldo(sid, eu))}`), COR.sucesso);
-  }
+  });
 
   if (v === "pagar") {
     const alvo = (resto[0] ? await resolverUsuario(resto[0], { message, server, client }).catch(() => null) : null) ?? message.mentionIds?.[0] ?? null;

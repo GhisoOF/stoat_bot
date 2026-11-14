@@ -5,8 +5,51 @@ import { tr, idiomaDe } from "../core/i18n.js";
 import { citar, JA_TRADUZIDO, FIM_PRONTO } from "../core/aliases.js";
 import { erroDeUso, semPermissao, resolverAlvo, responderAlvoRuim } from "./punir.js";
 import * as aleatorio from "../core/aleatorio.js";
+import { numeroDoEnv } from "../core/env.js";
 
 const MAX = 100;
+// (14 nov 2026, P7) `&limpar @pessoa`: quantas mensagens do canal a busca olha, de 100 em 100 (o teto de
+// uma página do Stoat), da mais nova para a mais velha — LIMPAR_BUSCA_MAX no env.js (padrão 500).
+const PAGINA = 100;
+// O apagar em lote do Stoat só aceita mensagem enviada na última semana (a documentação da rota
+// `DELETE /channels/{id}/messages/bulk`): uma só mensagem mais velha recusaria o lote inteiro. A busca
+// para ao chegar numa mensagem mais velha que isto (com 1 h de folga para o relógio).
+const IDADE_MAX_MS = 7 * 86_400_000 - 3_600_000;
+// Quando a mensagem foi enviada: os 10 primeiros caracteres do ID (ULID). ID que não é ULID → null (não barra).
+const B32 = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+function enviadaEm(id) {
+  const s = String(id ?? "").toUpperCase();
+  if (!/^[0-9A-HJKMNP-TV-Z]{26}$/.test(s)) return null;
+  let ms = 0;
+  for (const c of s.slice(0, 10)) ms = ms * 32 + B32.indexOf(c);
+  return ms;
+}
+
+// As mensagens de UMA pessoa no canal, das mais novas para as mais velhas: até `n`, olhando no máximo
+// `teto` mensagens do canal (paginando com `before`) e só a última semana.
+// → { ids, olhadas, parou: "achou" | "fim" | "teto" | "semana" }
+export async function buscarDaPessoa(canal, alvo, n, { idComando = null, teto = numeroDoEnv("LIMPAR_BUSCA_MAX"), agora = Date.now() } = {}) {
+  const ids = [], vistos = new Set();
+  let olhadas = 0, antes, parou = "teto";
+  while (olhadas < teto) {
+    const lote = (await canal.fetchMessages({ limit: Math.min(PAGINA, teto - olhadas), ...(antes ? { before: antes } : {}) })) ?? [];
+    let novas = 0;
+    for (const m of lote) {
+      const id = m?.id ?? m?._id;
+      if (!id || vistos.has(id)) continue;
+      vistos.add(id); novas++;
+      const t = enviadaEm(id);
+      if (t !== null && agora - t > IDADE_MAX_MS) return { ids, olhadas, parou: "semana" };
+      antes = id;
+      if (id === idComando) continue;   // o próprio comando não conta nem é apagado
+      olhadas++;
+      if ((m.authorId ?? m.author?.id) === alvo) { ids.push(id); if (ids.length >= n) return { ids, olhadas, parou: "achou" }; }
+    }
+    // página incompleta = o histórico acabou; página sem nada novo = não há mais o que olhar
+    if (!novas || lote.length < PAGINA) { parou = "fim"; break; }
+  }
+  return { ids, olhadas, parou };
+}
 
 const pendentes = new Map();   // canalId → { codigo, autorId, expira, servidor }
 const VALIDADE_MS = 60_000;
@@ -23,7 +66,7 @@ function novoCodigo() {
 
 async function apagarTudo(canal, idComando, aoProgredir) {
   let total = 0;
-  const TETO = Number(process.env.LIMPAR_TUDO_MAX || 5000);
+  const TETO = numeroDoEnv("LIMPAR_TUDO_MAX");
 
   for (let volta = 0; volta < Math.ceil(TETO / 100); volta++) {
     const lote = await canal.fetchMessages({ limit: 100 });
@@ -41,7 +84,8 @@ async function apagarTudo(canal, idComando, aoProgredir) {
   return total;
 }
 
-// &purge (id `limpar`): `&purge 50`, `&purge @pessoa 50` (ou `&purge 50 @pessoa`),
+// &purge (id `limpar`): `&purge 50`, `&purge @pessoa` (todas as dela na janela de busca, até 100),
+// `&purge @pessoa 50` (ou `&purge 50 @pessoa`: as 50 mais recentes dela),
 // `&purge tudo` (só o DONO do servidor — o dono do bot só nos servidores dele, R9).
 export async function cmdLimpar(message, args, ctx) {
   const { sendEmbed, COR, getServer, membroTemPermissao, PREFIXO } = ctx;
@@ -101,28 +145,45 @@ export async function cmdLimpar(message, args, ctx) {
       `⚠️ ¿Borrar **todo** en <#${message.channelId}>? No se puede deshacer. Para confirmar en 60 s: ${conf}`);
   }
 
-  // Quantidade e (opcional) a pessoa, em qualquer ordem: `50`, `@pessoa 50`, `50 @pessoa`
+  // Quantidade e (opcional) a pessoa, em qualquer ordem: `50`, `@pessoa`, `@pessoa 50`, `50 @pessoa`
+  // (14 nov 2026, P7 — erro relatado por uma staff) antes: sem número o comando nem olhava a pessoa
+  // ("Quantas mensagens?"), e com número só procurava nas últimas n × 4 mensagens do canal (no máximo
+  // 100): num chat movimentado o spam já tinha ficado para trás e saía "Nada para apagar". Agora a
+  // pessoa basta (apaga as dela, até 100) e a busca pagina o canal até LIMPAR_BUSCA_MAX mensagens.
   const iNum = args.findIndex((a) => /^\d+$/.test(String(a)));
-  const n = iNum >= 0 ? parseInt(args[iNum], 10) : NaN;
-  if (!Number.isInteger(n) || n < 1) return erroDeUso(ctx, canal, "limpar", "Quantas mensagens? (1–100)", "How many messages? (1–100)", "¿Cuántos mensajes? (1–100)");
+  const resto = args.filter((_, i) => i !== iNum);
+  let n = iNum >= 0 ? parseInt(args[iNum], 10) : NaN;
+  if (iNum < 0 && !resto.length) return erroDeUso(ctx, canal, "limpar", "Quantas mensagens? (1–100)", "How many messages? (1–100)", "¿Cuántos mensajes? (1–100)");
+  if (iNum >= 0 && (!Number.isInteger(n) || n < 1)) return erroDeUso(ctx, canal, "limpar", "Quantas mensagens? (1–100)", "How many messages? (1–100)", "¿Cuántos mensajes? (1–100)");
   if (n > MAX) return erroDeUso(ctx, canal, "limpar", `O máximo é ${MAX}`, `The maximum is ${MAX}`, `El máximo es ${MAX}`);
 
-  // A pessoa: o que sobra além do número. Não achou → NÃO apaga as de todo mundo.
-  const resto = args.filter((_, i) => i !== iNum);
+  // A pessoa: o que sobra além do número. Não achou → NÃO apaga as de todo mundo. Menção e ID valem
+  // mesmo para quem já saiu ou foi banido (o spammer): o que conta é o autor da mensagem.
   let alvo = null;
   if (resto.length) {
     const r = await resolverAlvo(message, resto, server, ctx);
     if (!r.id) return responderAlvoRuim(ctx, canal, "limpar", r);
     alvo = r.id;
+    if (iNum < 0) n = MAX;
   }
 
   try {
-    // busca um pouco mais que n para conseguir filtrar por pessoa
-    const mensagens = await canal.fetchMessages({ limit: alvo ? Math.min(MAX, n * 4) : n });
-    let candidatas = (mensagens ?? []).filter((m) => (m.id ?? m._id) !== message.id);
-    if (alvo) candidatas = candidatas.filter((m) => (m.authorId ?? m.author?.id) === alvo);
-    const ids = candidatas.slice(0, n).map((m) => m.id ?? m._id).filter(Boolean);
-    if (!ids.length) return linha(COR.mod, "🧹 Nada para apagar.", "🧹 Nothing to delete.", "🧹 Nada que borrar.");
+    let ids;
+    if (alvo) {
+      const b = await buscarDaPessoa(canal, alvo, n, { idComando: message.id });
+      ids = b.ids;
+      if (!ids.length) {
+        const semana = b.parou === "semana";
+        return linha(COR.mod,
+          `🧹 Nenhuma mensagem de <@${alvo}> nas últimas ${b.olhadas} deste canal${semana ? " (só a última semana)" : ""}.`,
+          `🧹 No messages from <@${alvo}> in this channel's latest ${b.olhadas}${semana ? " (past week only)" : ""}.`,
+          `🧹 Ningún mensaje de <@${alvo}> en los últimos ${b.olhadas} de este canal${semana ? " (solo la última semana)" : ""}.`);
+      }
+    } else {
+      const mensagens = await canal.fetchMessages({ limit: n });
+      ids = (mensagens ?? []).filter((m) => (m.id ?? m._id) !== message.id).slice(0, n).map((m) => m.id ?? m._id).filter(Boolean);
+      if (!ids.length) return linha(COR.mod, "🧹 Nada para apagar.", "🧹 Nothing to delete.", "🧹 Nada que borrar.");
+    }
 
     await canal.deleteMessages(ids);
     const conf = await sendEmbedRetornando(ctx, canal, { description: tr(ctx,

@@ -69,15 +69,29 @@ async function pedir(url, corpo, opcoes) {
 }
 
 // No máximo LLM_PARALELO pedidos do juiz no servidor de modelos de cada vez (R11).
+// (P7, 12 nov 2026, R10) A espera tem TETO e PRAZO. Antes era um array sem limite: com o modelo lento,
+// 500 mensagens ficavam na fila e o veredito — com a punição — saía horas depois. Agora: fila cheia →
+// o pedido é recusado na hora; e quem esperou mais de ESPERA_MAX_MS não é mais enviado ao modelo.
+// Nos dois casos `julgar` lança (como erro de rede): quem chama não faz nada — erro nunca vira punição.
+export const FILA_JUIZ_MAX = 20, ESPERA_MAX_MS = 2 * 60_000;
 let emVoo = 0;
-const esperando = [];
+const esperando = [];   // [{ ok, falha, t }]
+export const filaDoJuiz = () => ({ emVoo, esperando: esperando.length });
 async function vaga() {
   const max = numero("LLM_PARALELO", 2, { min: 1, max: 64, inteiro: true });
   if (emVoo < max) { emVoo++; return; }
-  await new Promise((ok) => esperando.push(ok));
+  if (esperando.length >= FILA_JUIZ_MAX) throw new Error(`fila do juiz cheia (${FILA_JUIZ_MAX} esperando) — pedido recusado`);
+  await new Promise((ok, falha) => esperando.push({ ok, falha, t: Date.now() }));
   emVoo++;
 }
-function soltar() { emVoo = Math.max(0, emVoo - 1); esperando.shift()?.(); }
+function soltar() {
+  emVoo = Math.max(0, emVoo - 1);
+  while (esperando.length) {
+    const p = esperando.shift();
+    if (Date.now() - p.t <= ESPERA_MAX_MS) { p.ok(); return; }
+    p.falha(new Error(`o pedido esperou mais de ${ESPERA_MAX_MS / 1000} s na fila do juiz — descartado`));
+  }
+}
 
 const TOKENS_JUIZ = 1200;   // o raciocínio de alguns modelos come o orçamento antes do JSON
 

@@ -25,7 +25,7 @@ import * as db from "../core/db.js";
 import { banir } from "../core/banir.js";
 import { lerDuracao, duracaoTexto } from "../core/duracao.js";
 import { aplicarTimeout, CONFIRMAR_MS, MAX_TIMEOUT_MS } from "./timeout.js";
-import { pontuarDescricao } from "./imagem.js";
+import { pontuarDescricao, foraDasAspas } from "./imagem.js";
 import { descreverErro, tipoDoErro } from "../core/erros.js";
 import { canalDaStaff } from "./pertence.js";
 import { PADRAO } from "./certeza.js";
@@ -73,11 +73,17 @@ const EXPLICITO = /(?<![\p{L}\p{N}])(genit\p{L}*|p[eê]nis|vaginas?|vulvas?|[aâ
 // partida em orações e TODA oração com negação sai, em qualquer posição.
 // ("no" fica de fora: em português é "em + o".)
 const NEGA = /(?<![\p{L}\p{N}])(n[ãa]o|sem|nenhum[a]?|nem|nunca|jamais|not|without|none|nor|never|isn'?t|aren'?t|doesn'?t|don'?t)(?![\p{L}\p{N}])/iu;
+// (P7, 12 nov 2026) O que está entre aspas é o texto ESCRITO NA IMAGEM (o pedido ao modelo manda
+// transcrevê-lo assim), não o modelo negando. Antes a negação de dentro das aspas derrubava a oração
+// inteira: `Close de … com o texto "não olhe"` dava nota 0 (sem a legenda: 0,95) — bastava uma legenda
+// com "não/sem/nunca" na foto. Agora o trecho entre aspas sai antes de cortar em orações e de procurar a
+// negação (a pontuação de dentro também não corta), e volta depois: a oração que o modelo NEGA fora das
+// aspas segue saindo inteira, e o texto da imagem continua contando no que a descrição afirma.
 export function afirmado(descricao) {
-  return String(descricao ?? "")
+  return foraDasAspas(descricao, (t) => t
     .replace(/\bsem\s+roupas?\b/gi, "nua").replace(/\bwithout\s+clothes\b/gi, "naked")
     .split(/[.;!?\n,]|\s+(?:mas|porém|but)\s+/i)   // ":" não: "Genitália: não" é uma oração só
-    .map((c) => c.trim()).filter((c) => c && !NEGA.test(c)).join(". ");
+    .map((c) => c.trim()).filter((c) => c && !NEGA.test(c)).join(". "));
 }
 
 // Decide sobre a foto. Para AGIR (silenciar, expulsar, banir) é preciso o voto
@@ -86,19 +92,20 @@ export function afirmado(descricao) {
 export function avaliarAvatar(descricao, { riscoModelo = false, recusou = false } = {}) {
   // (22 out 2026) o modelo se recusou a descrever a foto: ninguém é punido
   // por isso, mas a staff é avisada (é o que um modelo com trava faz com nudez)
-  if (recusou) return { apitou: false, suspeita: true, motivos: ["o modelo de visão se recusou a descrever a foto — confira"], grave: false };
+  if (recusou) return { apitou: false, suspeita: true, motivos: ["o modelo de visão se recusou a descrever a foto — confira"] };
   const ali = afirmado(descricao);
   const r = pontuarDescricao(ali, { riscoModelo });
   const explicito = EXPLICITO.test(ali);
   const motivos = [];
+  // (P7, 13 nov 2026, decisão do dono) antes: havia aqui o motivo "menor + sexual" (o `grave` do imagem.js);
+  // agora: saiu — a foto sexual cai no ramo de baixo e apita como "nudez", igual a qualquer foto sexual.
   if (explicito && riscoModelo) motivos.push("sexual explícito");
-  else if (r.grave) motivos.push("menor + sexual");
   else if (riscoModelo) {
     for (const c of ["sexual", "gore", "odio"]) if (r.categorias.includes(c)) motivos.push(c === "sexual" ? "nudez" : c === "odio" ? "ódio" : c);
   }
   const apitou = motivos.length > 0;
   const suspeita = !apitou && explicito;
-  return { apitou, suspeita, motivos: suspeita ? ["possível conteúdo sexual (o modelo não confirmou o risco)"] : motivos, grave: r.grave };
+  return { apitou, suspeita, motivos: suspeita ? ["possível conteúdo sexual (o modelo não confirmou o risco)"] : motivos };
 }
 
 // ── A nota (0–1) e a categoria da imagem (31 out 2026, P3a) ─────────────────
@@ -116,15 +123,14 @@ const SUGESTIVO = /(?<![\p{L}])(lingerie|roupa [ií]ntima|calcinha|suti[ãa]|pos
 const ODIO_SIMBOLO = /[卐卍]|(?<![\p{L}])(su[áa]sticas?|swastikas?|bandeira nazista|nazi flag|runas? (da )?ss|ss runes|sieg heil|sauda[çc][ãa]o nazista|nazi salute|kkk|ku klux|white power|totenkopf|sol negro|black sun|1488)(?![\p{L}])/iu;
 const ODIO_SUGESTIVO = /(?<![\p{L}])(hitler|nazis\p{L}*|nazi|terceiro reich|third reich|reichsadler|[áa]guia (imperial|nazista|do reich)|imperial eagle|wehrmacht|waffen|fascis\p{L}*|mussolini|uniforme (militar )?(alem[ãa]o|nazista) da segunda guerra|wwii german uniform|bandeira vermelha com (um )?c[íi]rculo branco|red flag with a white circle|catorze palavras|fourteen words)(?![\p{L}])/iu;
 
-const MOTIVO = { explicito: "sexual explícito", grave: "menor + sexual", nudez: "nudez", sugestivo: "sugestivo", gore: "gore", odio: "ódio", simbolo: "símbolo de ódio", recusa: "o modelo de visão se recusou a descrever a foto — confira" };
+const MOTIVO = { explicito: "sexual explícito", nudez: "nudez", sugestivo: "sugestivo", gore: "gore", odio: "ódio", simbolo: "símbolo de ódio", recusa: "o modelo de visão se recusou a descrever a foto — confira" };
 
 export function notaDaFoto(descricao, { riscoModelo = false, recusou = false } = {}) {
-  if (recusou) return { categoria: "sexual", nota: 0.6, motivos: [MOTIVO.recusa], grave: false, desenho: false };
+  if (recusou) return { categoria: "sexual", nota: 0.6, motivos: [MOTIVO.recusa], desenho: false };
   const ali = afirmado(String(descricao ?? "").replace(TORSO, " "));
   const r = pontuarDescricao(ali, { riscoModelo });
   const desenho = DESENHO.test(ali);
   const op = [];   // [categoria, nota, motivo]
-  if (r.grave) op.push(["sexual", 0.99, MOTIVO.grave]);
   if (EXPLICITO.test(ali)) op.push(["sexual", riscoModelo ? 0.95 : 0.7, MOTIVO.explicito]);
   if (r.categorias.includes("sexual")) op.push(["sexual", riscoModelo ? (desenho ? 0.6 : 0.9) : 0.4, MOTIVO.nudez]);
   if (SUGESTIVO.test(ali)) op.push(["sexual", riscoModelo ? 0.5 : 0.35, MOTIVO.sugestivo]);
@@ -132,10 +138,10 @@ export function notaDaFoto(descricao, { riscoModelo = false, recusou = false } =
   if (r.categorias.includes("odio")) op.push(["odio", riscoModelo ? 0.9 : 0.6, MOTIVO.odio]);
   else if (ODIO_SUGESTIVO.test(ali)) op.push(["odio", riscoModelo ? 0.75 : 0.45, MOTIVO.odio]);
   if (r.categorias.includes("gore")) op.push(["gore", riscoModelo ? (desenho ? 0.55 : 0.9) : 0.35, "gore"]);
-  if (!op.length) return { categoria: null, nota: 0, motivos: [], grave: false, desenho };
+  if (!op.length) return { categoria: null, nota: 0, motivos: [], desenho };
   op.sort((a, b) => b[1] - a[1]);
   const [categoria, nota] = op[0];
-  return { categoria, nota, motivos: [...new Set(op.filter((o) => o[0] === categoria).map((o) => o[2]))], grave: !!r.grave, desenho };
+  return { categoria, nota, motivos: [...new Set(op.filter((o) => o[0] === categoria).map((o) => o[2]))], desenho };
 }
 
 // ── Análise (uma por vez; a mesma foto, uma vez só) ─────────────────────────
@@ -168,7 +174,7 @@ export function analisarFoto(arquivo, agora = Date.now()) {
       return { descricao: String(j.descricao), ...avaliarAvatar(j.descricao, { riscoModelo: !!j.riscoModelo, recusou: j.recusou === true }),
         ...(n.categoria ? { motivos: n.motivos } : {}),
         apitou: n.nota >= PADRAO.alta, suspeita: n.nota < PADRAO.alta && n.nota >= PADRAO.baixa,
-        nota: n.nota, categoria: n.categoria, desenho: n.desenho, grave: n.grave };
+        nota: n.nota, categoria: n.categoria, desenho: n.desenho };
     } catch (e) {
       console.warn(`[AVATAR] ${arquivo.id}: ${e?.message ?? e}`); resultados.delete(arquivo.id); return null;
     } finally { naFila--; }
@@ -221,12 +227,12 @@ export const CAMPO = {
   status:         { pt: "status", en: "status", es: "estado", troca: ["trocou o status", "changed their status", "cambió su estado"] },
 };
 const IMAGEM = new Set(["avatar", "avatarServidor", "banner"]);
-const MOTIVO_EN = { "sexual explícito": "explicit sexual", "menor + sexual": "minor + sexual", nudez: "nudity", "ódio": "hate", gore: "gore",
+const MOTIVO_EN = { "sexual explícito": "explicit sexual", nudez: "nudity", "ódio": "hate", gore: "gore",
   sugestivo: "suggestive", "símbolo de ódio": "hate symbol", "arte em texto": "text art", "arte em texto conhecida": "known text art",
   "texto sexual": "sexual text", "texto de ódio": "hateful text", "texto de golpe": "scam text", "já conhecido (lista do bot)": "already known (the bot's list)", "confirmado pela staff": "confirmed by the staff",
   "possível conteúdo sexual (o modelo não confirmou o risco)": "possible sexual content (the model didn't confirm the risk)",
   "o modelo de visão se recusou a descrever a foto — confira": "the vision model refused to describe the picture — check it" };
-const MOTIVO_ES = { "sexual explícito": "sexual explícito", "menor + sexual": "menor + sexual", nudez: "desnudez", "ódio": "odio", gore: "gore",
+const MOTIVO_ES = { "sexual explícito": "sexual explícito", nudez: "desnudez", "ódio": "odio", gore: "gore",
   sugestivo: "sugerente", "símbolo de ódio": "símbolo de odio", "arte em texto": "arte en texto", "arte em texto conhecida": "arte en texto conocida",
   "texto sexual": "texto sexual", "texto de ódio": "texto de odio", "texto de golpe": "texto de estafa", "já conhecido (lista do bot)": "ya conocido (lista del bot)", "confirmado pela staff": "confirmado por el staff",
   "possível conteúdo sexual (o modelo não confirmou o risco)": "posible contenido sexual (el modelo no confirmó el riesgo)",
@@ -306,15 +312,13 @@ export function embedDoAlerta(ctx, { userId, origem, achados, feito, acao, L, co
   const staff = (ctx.config?.acesso?.cargosStaff ?? []).map((id) => `<%${id}>`).join(" ");
   // o espanhol sai pronto (como o de um `tr`); no pt e no en, o texto fica igual
   const pronto = (t) => (es ? trechoPronto(t) : t);
-  const grave = achados.some((a) => a.grave);
   const soFotos = achados.every((a) => a.campo === "avatar" || a.campo === "avatarServidor");
   const temImagem = achados.some((a) => IMAGEM.has(a.campo));
   const i = es ? 2 : en ? 1 : 0;
   const trocou = achados.length === 1 ? CAMPO[achados[0].campo]?.troca?.[i] : null;
   const descricoes = achados.filter((a) => a.descricao).map((a) => `> ${a.descricao.replace(/\n+/g, " ").slice(0, 400)}`);
   return {
-    title: pronto(grave ? (es ? "🚨 Perfil — posible material de abuso" : en ? "🚨 Profile — possible abuse material" : "🚨 Perfil — possível material de abuso")
-      : conferir ? (soFotos ? (es ? "🖼️ Foto de perfil para revisar" : en ? "🖼️ Profile picture to check" : "🖼️ Foto de perfil para conferir") : (es ? "🪪 Perfil para revisar" : en ? "🪪 Profile to check" : "🪪 Perfil para conferir"))
+    title: pronto(conferir ? (soFotos ? (es ? "🖼️ Foto de perfil para revisar" : en ? "🖼️ Profile picture to check" : "🖼️ Foto de perfil para conferir") : (es ? "🪪 Perfil para revisar" : en ? "🪪 Profile to check" : "🪪 Perfil para conferir"))
       : soFotos ? (es ? "🖼️ Foto de perfil inapropiada" : en ? "🖼️ Inappropriate profile picture" : "🖼️ Foto de perfil imprópria")
       : (es ? "🪪 Perfil inapropiado" : en ? "🪪 Inappropriate profile" : "🪪 Perfil impróprio")),
     description: pronto([
@@ -331,7 +335,7 @@ export function embedDoAlerta(ctx, { userId, origem, achados, feito, acao, L, co
         : (es ? "**El texto del perfil NO se vuelve a publicar aquí** — revisa el perfil." : en ? "**The profile text is NOT reposted here** — check the profile." : "**O texto do perfil NÃO é repostado aqui** — confira o perfil."),
       !conferir && acao !== "banir" ? (es ? `\`${citar("automod.sentinela.liberar", "es", P)} ${userId}\` · \`${citar("automod.sentinela.banir", "es", P)} ${userId}\`` : en ? `\`${citarInterno("automod.sentinela.liberar", P)} ${userId}\` · \`${citarInterno("automod.sentinela.banir", P)} ${userId}\`` : `\`${citarInterno("automod.sentinela.liberar", P)} ${userId}\` · \`${citarInterno("automod.sentinela.banir", P)} ${userId}\``) : null,
     ].filter((x) => x !== null).join("\n")),
-    colour: grave ? ctx.COR?.erro : ctx.COR?.aviso,
+    colour: ctx.COR?.aviso,
   };
 }
 

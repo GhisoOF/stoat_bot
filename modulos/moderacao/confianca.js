@@ -1,3 +1,5 @@
+// (13 nov 2026, P7b) os números do .env pela tabela do env.js (padrão e faixa num lugar só; valor torto nunca vira NaN)
+import { numeroDoEnv } from "../core/env.js";
 import * as db from "../core/db.js";
 
 // Ajustes mais suaves desde 12 out 2026 (pedido de Ghieh: o sentinela punia
@@ -64,9 +66,9 @@ function ajusteIdade(idade) {
   return 0;
 }
 
-const RAID_JANELA_MS = Number(process.env.RAID_JANELA_MS || 15 * 60_000);
-const RAID_MIN_CONTAS = Number(process.env.RAID_MIN_CONTAS || 3);
-const RAID_DURACAO_MS = Number(process.env.RAID_DURACAO_MS || 30 * 60_000);
+const RAID_JANELA_MS = numeroDoEnv("RAID_JANELA_MS");
+const RAID_MIN_CONTAS = numeroDoEnv("RAID_MIN_CONTAS");
+const RAID_DURACAO_MS = numeroDoEnv("RAID_DURACAO_MS");
 const entradas = new Map();   // serverId → [{ userId, t }] (só contas com < 24h)
 const raidAte = new Map();    // serverId → até quando a proteção vale
 
@@ -89,7 +91,7 @@ export function emModoRaid(serverId, agora = Date.now()) {
   return (raidAte.get(serverId) ?? 0) > agora;
 }
 
-const QUARENTENA_MS = Number(process.env.QUARENTENA_MS || 30 * 60_000);
+const QUARENTENA_MS = numeroDoEnv("QUARENTENA_MS");
 const quarentena = new Map();   // "server:user" → até quando
 export function quarentenar(serverId, userId, agora = Date.now()) {
   quarentena.set(`${serverId}:${userId}`, agora + QUARENTENA_MS);
@@ -127,9 +129,9 @@ export function limiarPara(serverId, userId, base, { ativo = true, agora = Date.
   return { limiar, faixa, nivel, idade };
 }
 
-const JANELA_MS = Number(process.env.SENTINELA_JANELA_MS || 10 * 60_000);
-const MIN_SINAIS = Number(process.env.SENTINELA_MIN_SINAIS || 3);
-const RECARGA_MS = Number(process.env.SENTINELA_RECARGA_MS || 30 * 60_000);
+const JANELA_MS = numeroDoEnv("SENTINELA_JANELA_MS");
+const MIN_SINAIS = numeroDoEnv("SENTINELA_MIN_SINAIS");
+const RECARGA_MS = numeroDoEnv("SENTINELA_RECARGA_MS");
 
 const historico = new Map();   // chave → { marcas: [ts], avisadoEm }
 
@@ -188,9 +190,10 @@ export function esquecerSinais(serverId, userId) {
 //
 // Nunca pune. Só chama a staff, com as mensagens que motivaram o alerta.
 
-const DANO_JANELA_MS = Number(process.env.SENTINELA_DANO_JANELA_MS || 12 * 3600_000);
-const DANO_LIMIAR = Number(process.env.SENTINELA_DANO_LIMIAR || 4);
-const DANO_RECARGA_MS = Number(process.env.SENTINELA_DANO_RECARGA_MS || 6 * 3600_000);
+const DANO_JANELA_MS = numeroDoEnv("SENTINELA_DANO_JANELA_MS");
+const DANO_LIMIAR = numeroDoEnv("SENTINELA_DANO_LIMIAR");
+const DANO_RECARGA_MS = numeroDoEnv("SENTINELA_DANO_RECARGA_MS");
+export const DANO_EVENTOS_MAX = 50;
 const padraoDano = new Map();   // chave → { eventos: [{ t, soma, categorias, agressor, trecho }], avisadoEm }
 
 setInterval(() => {
@@ -210,6 +213,8 @@ export function registrarDano(serverId, userId, dano, texto = "", agora = Date.n
     t: agora, soma: dano.soma, categorias: dano.categorias, agressor: dano.agressor,
     trecho: String(texto).replace(/\s+/g, " ").slice(0, 140),
   });
+  // (P7, R11) teto por pessoa: antes a lista crescia sem limite dentro das 12 h
+  if (p.eventos.length > DANO_EVENTOS_MAX) p.eventos = p.eventos.slice(-DANO_EVENTOS_MAX);
   padraoDano.set(k, p);
 
   const soma = p.eventos.reduce((a, e) => a + e.soma, 0);

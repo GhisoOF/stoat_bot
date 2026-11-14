@@ -336,6 +336,16 @@
    "rota": "rss",
    "funcao": "cmdRss"
   },
+  "frase": {
+   "canonico": "frase",
+   "rota": "frase",
+   "funcao": "cmdFrase"
+  },
+  "frases": {
+   "canonico": "frase",
+   "rota": "frase",
+   "funcao": "cmdFrase"
+  },
   "fun": {
    "canonico": "entretenimento",
    "rota": "entretenimento",
@@ -480,6 +490,16 @@
    "canonico": "unban",
    "rota": "unban",
    "funcao": "cmdUnban"
+  },
+  "phrase": {
+   "canonico": "frase",
+   "rota": "frase",
+   "funcao": "cmdFrase"
+  },
+  "phrases": {
+   "canonico": "frase",
+   "rota": "frase",
+   "funcao": "cmdFrase"
   },
   "ping": {
    "canonico": "ping",
@@ -1315,6 +1335,23 @@
    "tateti": "velha",
    "tictactoe": "velha"
   },
+  "frase": {
+   "amenaza": "ameaca",
+   "delete": "remover",
+   "estafa": "golpe",
+   "fraud": "golpe",
+   "gore": "chocante",
+   "hate": "odio",
+   "impactante": "chocante",
+   "last": "ultima",
+   "latest": "ultima",
+   "list": "lista",
+   "quitar": "remover",
+   "remove": "remover",
+   "scam": "golpe",
+   "shocking": "chocante",
+   "threat": "ameaca"
+  },
   "fuso": {
    "add": "add",
    "alias": "apelido",
@@ -1948,6 +1985,15 @@
    "velha": "tictactoe",
    "zoeira": "mock"
   },
+  "frase": {
+   "ameaca": "threat",
+   "chocante": "shocking",
+   "golpe": "scam",
+   "lista": "list",
+   "odio": "hate",
+   "remover": "remove",
+   "ultima": "last"
+  },
   "fuso": {
    "add": "add",
    "apelido": "label",
@@ -2234,6 +2280,9 @@
    "config",
    "loja",
    "zerar"
+  ],
+  "frase": [
+   "remover"
   ],
   "privacidade": [
    "apagar",
@@ -2535,6 +2584,15 @@
    "velha": "tateti",
    "zoeira": "burla"
   },
+  "frase": {
+   "ameaca": "amenaza",
+   "chocante": "impactante",
+   "golpe": "estafa",
+   "lista": "lista",
+   "odio": "odio",
+   "remover": "quitar",
+   "ultima": "ultima"
+  },
   "fuso": {
    "apelido": "apodo",
    "buscar": "buscar",
@@ -2775,6 +2833,7 @@
   "pt\t&help privacidade",
   "pt\t&help caso",
   "pt\t&help bateria",
+  "pt\t&help frase",
   "pt\t&help automod filtro",
   "pt\t&help automod sentinela",
   "pt\t&help automod sentinela sensibilidade",
@@ -2906,6 +2965,7 @@
   "en\t&help privacidade",
   "en\t&help caso",
   "en\t&help bateria",
+  "en\t&help frase",
   "en\t&help automod filtro",
   "en\t&help automod sentinela",
   "en\t&help automod sentinela sensibilidade",

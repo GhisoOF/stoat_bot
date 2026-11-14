@@ -2,6 +2,7 @@
 import { idiomaDe } from "../core/i18n.js";
 import { citar, citarInterno, trechoPronto, resolverAtalho } from "../core/aliases.js";
 import { resolverCanal, resolverCargo } from "../core/ids.js";
+import { descreverErro } from "../core/erros.js";
 import { temCargoStaff } from "./acesso.js";
 import { podeNoCanal } from "./permissoes.js";
 import { curarIds } from "./pertence.js";
@@ -84,7 +85,7 @@ export const PASSOS = {
         "🛡️ **Proteção** — que nível você quer?",
         "`1` **Leve** — antispam e anti-convite; só avisa",
         "`2` **Médio** — + anti-link, menções em massa e Sentinela (julga golpe/+18); punição em escada: aviso → mute → ban",
-        "`3` **Rígido** — + caps, caracteres estranhos, repetição; Sentinela em sensibilidade alta; bane quem já foi banido em 3+ outros servidores (consenso)",
+        "`3` **Rígido** — + caps, caracteres estranhos, repetição; Sentinela em sensibilidade alta",
         "",
         "_Dá para ajustar cada filtro depois com `" + citarInterno("automod") + "`._",
       ].join("\n"),
@@ -92,7 +93,7 @@ export const PASSOS = {
         "🛡️ **Protection** — which level do you want?",
         "`1` **Light** — antispam and anti-invite; warns only",
         "`2` **Medium** — + anti-link, mass mentions and Sentinel (judges scams/NSFW); ladder punishment: warning → mute → ban",
-        "`3` **Strict** — + caps, odd characters, repetition; Sentinel at high sensitivity; bans people already banned on 3+ other servers (consensus)",
+        "`3` **Strict** — + caps, odd characters, repetition; Sentinel at high sensitivity",
         "",
         "_Every filter can be tuned later with `" + citarInterno("automod") + "`._",
       ].join("\n"),
@@ -100,7 +101,7 @@ export const PASSOS = {
         "🛡️ **Protección** — ¿qué nivel quieres?",
         "`1` **Ligero** — antispam y anti-invitación; solo avisa",
         "`2` **Medio** — + anti-link, menciones masivas y Centinela (juzga estafas/+18); sanción en escalera: aviso → silencio → ban",
-        "`3` **Estricto** — + mayúsculas, caracteres raros, repetición; Centinela con sensibilidad alta; banea a quien ya fue baneado en 3+ servidores más (consenso)",
+        "`3` **Estricto** — + mayúsculas, caracteres raros, repetición; Centinela con sensibilidad alta",
         "",
         "_Cada filtro se puede ajustar después con `" + citar("automod", "es", P) + "`._",
       ].join("\n")),
@@ -121,7 +122,9 @@ export const PASSOS = {
         ["automod", "sentinela", "antiguidade", "on"], ["automod", "sentinela", "alerta", "on"]);
       if (v === 2) c.push(["automod", "sentinela", "sensitivity", "media"]);
       if (v === 3) c.push(["automod", "anticaps", "on"], ["automod", "anticaracteres", "on"],
-        ["automod", "antirepeticao", "on"], ["automod", "sentinela", "sensitivity", "alta"], ["banglobal", "consenso"]);
+        ["automod", "antirepeticao", "on"], ["automod", "sentinela", "sensitivity", "alta"]);
+      // (P7, C5) sem o `&banglobal consenso`: desde o P4 o modo da lista global é só do dono do bot — o
+      // assistente rodava o comando, recebia "🔒 Só o dono do bot" e marcava ✅ (o modo seguia `off`)
       c.push(["automod", "punicao", "modo", "acumular"]);
       return c;
     },
@@ -152,22 +155,6 @@ export const PASSOS = {
       return { valor: v, rotulo: v };
     },
     comandos: (v) => [["automod", "punicao", "escada", v]],
-  },
-
-  banglobal: {
-    pergunta: (lang, P) => T(lang,
-      "🌍 **Lista global** — quando entra alguém que já foi banido em outro servidor que uso:\n`1` ignorar · `2` avisar no log · `3` banir se foi banido em **3+ servidores** (consenso) · `4` banir com **um** ban (imediato)",
-      "🌍 **Global list** — when someone banned on another server I'm in joins:\n`1` ignore · `2` warn in the log · `3` ban if banned on **3+ servers** (consensus) · `4` ban on **one** ban (instant)",
-      "🌍 **Lista global** — cuando entra alguien que ya fue baneado en otro servidor donde estoy:\n`1` ignorar · `2` avisar en el registro · `3` banear si fue baneado en **3+ servidores** (consenso) · `4` banear con **un** solo ban (inmediato)"),
-    parse: (r, { lang }) => {
-      const v = r.toLowerCase();
-      if (/^(1|ignor|off)/.test(v)) return { valor: "off", rotulo: T(lang, "ignorar", "ignore", "ignorar") };
-      if (/^(2|avis|warn)/.test(v)) return { valor: "avisar", rotulo: T(lang, "avisar", "warn", "avisar") };
-      if (/^(3|cons)/.test(v)) return { valor: "consenso", rotulo: T(lang, "consenso (3+ servidores)", "consensus (3+ servers)", "consenso (3+ servidores)") };
-      if (/^(4|imed|inst|ban)/.test(v)) return { valor: "imediato", rotulo: T(lang, "imediato", "instant", "inmediato") };
-      return { erro: true };
-    },
-    comandos: (v) => [["banglobal", v]],
   },
 
   xp: {
@@ -288,8 +275,10 @@ export const ROTEIROS = {
   // O silêncio é o timeout nativo: não há passo de cargo — o resumo final
   // confere se o bot tem TimeoutMembers.
   rapido:   ["idioma", "staff", "log", "protecao", "boasvindas"],
-  completo: ["idioma", "staff", "log", "protecao", "escada", "banglobal", "boasvindas", "autorole", "xp"],
-  protecao: ["protecao", "escada", "banglobal", "log"],
+  // (P7, C5) o passo `banglobal` saiu dos roteiros: o modo é só do dono do bot (P4), e o passo dizia
+  // "✅ `&banglobal imediato`" com o modo ainda `off`
+  completo: ["idioma", "staff", "log", "protecao", "escada", "boasvindas", "autorole", "xp"],
+  protecao: ["protecao", "escada", "log"],
   canais:   ["canaisVer", "canaisEscrever"],
   servidor: ["modelo", "voz", "divulgacao"],
 };
@@ -545,7 +534,7 @@ async function aplicar(message, ctx, s) {
     // (P2) `idioma`, `log`, `acesso cargo add` viraram atalhos (&config …, &staff add)
     const at = resolverAtalho(args);
     const [nome, ...resto] = at ? [at.comando, ...at.args] : args;
-    const handler = rotas[nome];
+    const handler = Object.hasOwn(rotas, nome) ? rotas[nome] : null;
     if (!handler) { resultado.push({ args, ok: false, msg: T(s.lang, "comando não encontrado", "command not found", "comando no encontrado") }); continue; }
     const capturadas = [];
     const ctxMudo = { ...ctx, sendEmbed: async (_c, e) => { capturadas.push(e); return { id: "capturada" }; } };
@@ -555,12 +544,15 @@ async function aplicar(message, ctx, s) {
       const ult = capturadas[capturadas.length - 1];
       // (P2) as telas de saída mínima vêm sem título: o resultado é a 1ª linha da descrição
       const cab = (e) => String(e?.title || String(e?.description ?? "").split("\n")[0]).replace(/[\u2063\u2064]/g, "");
-      const falhou = ult && /^(❌|🚫|❓)/.test(cab(ult));
+      // (P7, C5) 🔒 também é recusa ("só o dono do bot", "é da staff"): antes só ❌ 🚫 ❓ contavam, e o
+      // comando recusado saía como ✅ aplicado
+      const falhou = ult && /^(❌|🚫|❓|🔒)/.test(cab(ult));
       // ⚠️ = aplicou, mas com pendência: não pode aparecer como ✅ limpo.
       const pendente = !falhou && ult && /^⚠️/.test(cab(ult));
       resultado.push({ args, ok: !falhou, pendente, msg: ult ? cab(ult).replace(/^[^\w\p{L}]+/u, "").slice(0, 120) : "" });
     } catch (e) {
-      resultado.push({ args, ok: false, msg: e?.message ?? String(e) });
+      // (P7, R10) nunca o erro cru no canal: a frase do descreverErro (o erro inteiro vai ao log)
+      resultado.push({ args, ok: false, msg: descreverErro(e, s.lang) });
     }
   }
 

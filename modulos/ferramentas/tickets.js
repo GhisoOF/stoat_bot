@@ -441,7 +441,20 @@ export async function abrirTicket({ ctx, server, userId, motivo = "", categoria 
   const jaTem = abertos.find((t) => t.autorId === userId);
   if (jaTem) return { jaTem: jaTem.canalId };
   if (!logDosTickets(ctx, cfg)) return { semLog: true };
-  if (abertos.length >= MAX_ABERTOS_SERVIDOR) return { cheio: true };
+  // (12 nov 2026, P7) a vaga é reservada AQUI, antes do primeiro await: o ticket só entra no banco depois
+  // de criar cargo, canal e permissões, e pedidos juntos passavam todos pela checagem (a mesma pessoa abria
+  // dois; 40 contas juntas abriam 40 com teto de 20). Quem já está abrindo não abre outro; os que estão
+  // abrindo contam no teto. A reserva sai no `finally`.
+  const reservas = abrindo.get(ctx.serverId) ?? new Set();
+  if (reservas.has(userId)) return { abrindo: true };
+  if (abertos.length + reservas.size >= MAX_ABERTOS_SERVIDOR) return { cheio: true };
+  reservas.add(userId); abrindo.set(ctx.serverId, reservas);
+  try { return await abrirReservado({ ctx, server, userId, motivo, categoria, cfg, en, lang, X }); }
+  finally { reservas.delete(userId); if (!reservas.size) abrindo.delete(ctx.serverId); }
+}
+const abrindo = new Map();   // serverId → Set(userId) com abertura em andamento
+export const _abrindo = () => [...abrindo.values()].reduce((n, s) => n + s.size, 0);   // só testes
+async function abrirReservado({ ctx, server, userId, motivo, categoria, cfg, en, lang, X }) {
   // quem entrou há menos de 10 min não abre (conta de raid); sem a data, o Stoat decide
   const quem = await server.fetchMember?.(userId).catch(() => null);
   const entrou = quem?.joinedAt ? new Date(quem.joinedAt).getTime() : NaN;
@@ -524,7 +537,18 @@ export async function abrirTicket({ ctx, server, userId, motivo = "", categoria 
 }
 
 // ── Fechar ───────────────────────────────────────────────────────────────────
+// (12 nov 2026, P7) um fechamento por ticket: a reação e a vigia (ou dois moderadores) chegando juntos
+// mandavam DOIS registros para o canal de log. Quem chega com o ticket já fechando (ou já fechado) sai.
+const fechando = new Set();   // ids de ticket com fechamento em andamento
 export async function fecharTicket({ ctx, server, ticket, porId, nota = "" }) {
+  if (fechando.has(ticket.id)) return { jaFechando: true };
+  const atual = db.ticketPorId(ticket.id);
+  if (atual && atual.status !== "aberto") return { jaFechado: true };
+  fechando.add(ticket.id);
+  try { return await fecharReservado({ ctx, server, ticket, porId, nota }); }
+  finally { fechando.delete(ticket.id); }
+}
+async function fecharReservado({ ctx, server, ticket, porId, nota }) {
   const cfg = garantirCfg(ctx.config);
   const en = lingua(ctx) === "en";
   const l = idiomaDe(ctx);
@@ -674,6 +698,7 @@ export async function aoReagir(msgObj, userId, emoji, { client, criarContexto })
     if (!categoria) return true;
     await tirarReacao(reg.canalId, msgId, emoji, userId);
     const r = await abrirTicket({ ctx, server, userId, categoria });
+    if (r.abrindo) return true;   // (P7) o outro pedido dela, que está abrindo, responde
     if (r.jaTem) await avisar(`<@${userId}>, você já tem um ticket aberto: <#${r.jaTem}>`, `<@${userId}>, you already have an open ticket: <#${r.jaTem}>`, `<@${userId}>, ya tienes un ticket abierto: <#${r.jaTem}>`);
     else if (r.cheio) await avisar(...avisoCheio(userId));
     else if (r.novo) await avisar(...avisoNovo(userId));
@@ -787,6 +812,7 @@ export async function cmdTicket(message, args, ctx) {
   if (["abrir", "open", "novo"].includes(sub)) {
     if (!server) return enviar("🎫", "⚠️", COR.aviso);
     const r = await abrirTicket({ ctx: { ...ctx, client: ctx.client }, server, userId: message.authorId, motivo: args.slice(1).join(" ").trim().slice(0, 200) });
+    if (r.abrindo) return;   // (P7) o outro pedido dela, que está abrindo, responde
     if (r.jaTem) return enviar("🎫", T("Você já tem um ticket aberto: ", "You already have an open ticket: ", "Ya tienes un ticket abierto: ") + `<#${r.jaTem}>`, COR.aviso);
     if (r.cheio) return enviar("🎫", T(...avisoCheio(message.authorId)), COR.aviso);
     if (r.novo) return enviar("🎫", T(...avisoNovo(message.authorId)), COR.aviso);

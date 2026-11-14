@@ -46,14 +46,18 @@ const PARTE = /^[a-zA-Z]{1,20}$/;
 export const POR_CATEGORIA = 500;   // os julgados mais recentes de cada servidor e categoria (limiar)
 
 // ── a herança (só deste servidor) ──
-let refs = new Map();   // `${serverId} ${categoria}` → linhas (cache com teto; zera a cada veredito)
-function refsDe(serverId, categoria) {
+// (P7, 12 nov 2026) o cache também vence sozinho (1 h) e zera no `&privacidade apagar`: a impressão do
+// texto (`m1:`) sai do banco em 7 dias ou no apagar, e não pode sobrar aqui na memória
+const REFS_MS = 3600_000;
+let refs = new Map();   // `${serverId} ${categoria}` → { t, linhas } (cache com teto; zera a cada veredito)
+function refsDe(serverId, categoria, agora = Date.now()) {
   const k = `${serverId} ${categoria}`;
-  if (!refs.has(k)) {
-    if (refs.size > 500) refs = new Map();
-    refs.set(k, db.staffReferencias(serverId, categoria));
-  }
-  return refs.get(k);
+  const guardado = refs.get(k);
+  if (guardado && agora - guardado.t < REFS_MS) return guardado.linhas;
+  if (refs.size > 500) refs = new Map();
+  const linhas = db.staffReferencias(serverId, categoria);
+  refs.set(k, { t: agora, linhas });
+  return linhas;
 }
 // "certo" = a staff deste servidor confirmou (✅) algo muito parecido; "errou" = disse que não
 // era (❌); null = nada parecido julgado AQUI. Outro servidor nunca entra.
@@ -181,6 +185,7 @@ function tirarTrecho(casoId, agora = Date.now()) {
 }
 // `&privacidade apagar`: a pessoa sai da memória
 export function esquecerPessoa(userId) {
+  refs = new Map();   // (P7) as impressões do texto que o apagar tirou do banco não ficam no cache da herança
   let n = 0;
   for (const [k, t] of trechos) if (t.userId && t.userId === String(userId ?? "")) { trechos.delete(k); n++; }
   return n;

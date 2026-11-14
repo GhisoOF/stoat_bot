@@ -55,7 +55,10 @@ export function descreverErro(e, lang = "pt") {
   // como pública (`erroPublico`) ou um tipo simples do Stoat ("InSlowmode").
   // O resto vira uma frase genérica, e o erro inteiro vai para o log.
   if (e?.publico && typeof e?.message === "string" && e.message) return e.message;
-  if (typeof tipo === "string" && /^[A-Z][A-Za-z]{2,40}$/.test(tipo)) return tipo;
+  // (P7) "tipo simples" é o do Stoat (CamelCase: "InSlowmode"), nunca o código de erro do Node
+  // (ECONNREFUSED, ENOTFOUND, ETIMEDOUT, ERR_…: tudo em maiúsculas) — esse dizia na tela que um serviço
+  // interno estava fora
+  if (typeof tipo === "string" && /^[A-Z][a-z][A-Za-z]{1,39}$/.test(tipo)) return tipo;
   registrarErro("ERRO", e?._original ?? e);
   return L("algo deu errado — tente de novo", "something went wrong — try again", "algo salió mal — inténtalo de nuevo");
 }

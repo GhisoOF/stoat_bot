@@ -4,7 +4,7 @@ import * as log from "../core/log.js";
 import { resolverMensagem, resolverCargo } from "../core/ids.js";
 import { enviarPaginado, paginarLinhas } from "../core/paginas.js";
 import { erroDeUso, semPermissao } from "../moderacao/punir.js";
-import { editarCargos, cargoDe, podeUsarCargo } from "../core/hierarquia.js";
+import { editarCargos, cargoDe, podeUsarCargo, esperarCargos, cargosAtuais } from "../core/hierarquia.js";
 import { canalDeOutroServidor } from "../moderacao/pertence.js";
 
 // o cargo no log: menção + nome (o log mostrava só o ID — 14 out 2026)
@@ -123,21 +123,20 @@ export async function aoReagir(message, userId, emoji, ctx) {
     });
     if (!member) { console.log(`[REACTIONROLE] membro ${userId} não encontrado no servidor`); return false; }
 
-    const atuais = (member.roles ?? []).map((r) => r?.id ?? r).filter(Boolean);
-    if (atuais.includes(alvo.roleId)) return false;  // já tem o cargo
+    // (12 nov 2026, P7) a lista é a de DEPOIS das edições em andamento desse membro, e a conta é feita
+    // dentro da fila do `editarCargos`: antes, 🔔 e 🎉 em seguida partiam da mesma lista e ficava só o segundo
+    await esperarCargos(server, member);
+    if (cargosAtuais(server, member).includes(alvo.roleId)) return false;  // já tem o cargo
 
     let removidos = [];
-    let novos = atuais;
     // exclusivo: vale a mensagem e as outras do mesmo grupo (o painel de cores em duas mensagens)
     const doGrupo = db.isReactionRoleExclusivo(messageId) ? db.regrasDoGrupo(messageId) : [];
-    if (doGrupo.length) {
-      const daMensagem = doGrupo.map((r) => r.roleId).filter((id) => id !== alvo.roleId);
-      removidos = atuais.filter((id) => daMensagem.includes(id));
-      novos = atuais.filter((id) => !daMensagem.includes(id));
-    }
-    novos = [...novos, alvo.roleId];
+    const daMensagem = doGrupo.map((r) => r.roleId).filter((id) => id !== alvo.roleId);
     try {
-      await editarCargos(server, member, (a) => novos.filter((id) => a.includes(id) || id === alvo.roleId));
+      await editarCargos(server, member, (a) => {
+        removidos = a.filter((id) => daMensagem.includes(id));
+        return [...a.filter((id) => !daMensagem.includes(id)), alvo.roleId];
+      });
     } catch (e) {
       registrarErro("REACTIONROLE", e);
       console.error("[REACTIONROLE]    → confira: o bot tem **AssignRoles**? o cargo dele está ACIMA de <@&" + alvo.roleId + "> na lista de cargos?");
@@ -192,8 +191,10 @@ export async function aoDesreagir(message, userId, emoji, ctx) {
     const member = await server.fetchMember(userId).catch(() => null);
     if (!member) return false;
 
-    const atuais = (member.roles ?? []).map((r) => r?.id ?? r).filter(Boolean);
-    if (!atuais.includes(alvo.roleId)) return false;   // já não tem
+    // (P7) reação dada e tirada rápido: o "tirar" espera o "dar" terminar (antes lia a lista sem o cargo,
+    // desistia, e a pessoa ficava com o cargo sem a reação)
+    await esperarCargos(server, member);
+    if (!cargosAtuais(server, member).includes(alvo.roleId)) return false;   // já não tem
     try {
       await editarCargos(server, member, (a) => a.filter((id) => id !== alvo.roleId));
     } catch (e) {

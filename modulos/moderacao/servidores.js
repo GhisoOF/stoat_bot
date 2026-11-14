@@ -1,7 +1,7 @@
 // &servidores — painel do dono do bot (SUPER_ADMINS). Só no grupo "dono" do &help, e só na
 // DM com a Judy (P4, 2 nov 2026: num servidor o main.js responde só a linha da DM).
 //
-//   &servidores                          → onde o bot está: membros e ritmo; os erros das últimas 24 h
+//   &servidores                          → onde o bot está: membros e ritmo; a amostra do dono de hoje; os erros das últimas 24 h
 //   &servidores relatorio                → como está o relatório horário (vai à DM do dono)
 //   &servidores relatorio agora          → a última hora, já, na DM (não esvazia a contagem)
 //   &servidores relatorio on|off
@@ -28,6 +28,7 @@ import { anunciarNoLog } from "../ferramentas/novidades.js";
 import { REGISTRO } from "../comandos/index.js";
 import * as classificador from "./classificador-texto.js";      // (P5) o estado do classificador de texto
 import * as tempoAutomod from "../core/tempo-automod.js";       // (P5) o tempo do automod por mensagem
+import * as revisao from "./revisao.js";                        // (P7b) a amostra do dono: está viva?
 
 const T = (ctx, pt, en, es) => tr(ctx, pt, en, es);
 const ajudaDe = (ctx, ref) => `\`${citar("help", "pt", ctx.PREFIXO ?? "&")} ${citar(ref, "pt", "")}\``;
@@ -100,6 +101,8 @@ export async function cmdServidores(message, args, ctx) {
   linhas.push(await linhaDaIA(ctx));
   // (P5, 3 nov 2026) o classificador de texto e o tempo do automod (R11: medir antes de otimizar)
   linhas.push(linhaDoClassificador(ctx), ...linhasDoTempo(ctx));
+  // (13 nov 2026, P7b) a amostra diária do dono está viva? quantos casos entraram hoje por fonte e quantos foram enviados
+  try { linhas.push(revisao.linhaDeDiagnostico(ctx)); } catch (e) { registrarErro("SERVIDORES", e); }
   // (P4, 2 nov 2026) os erros de todos os servidores: antes no `&debug` de um servidor (R13), agora aqui, na DM
   let erros = null;
   try { erros = relatorio.errosRecentes(); } catch (e) { registrarErro("SERVIDORES", e); }

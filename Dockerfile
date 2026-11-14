@@ -10,8 +10,8 @@
 # Nada de `latest`. Para atualizar um binário: troque a versão
 # e os SHA256 DE PROPÓSITO (scripts/hashes-binarios.sh imprime as linhas) e
 # confira o build — nunca no mesmo deploy de uma troca de modelo.
-# Hash que não confere derruba o build (não instala binário adulterado); um
-# download que falha (rede) deixa o recurso opcional de fora, como antes.
+# Hash que não confere derruba o build (não instala binário adulterado), e um
+# download que falha (rede) também: o build para, não sai imagem pela metade.
 ARG NODE_IMAGE=node:22.23.4-bookworm-slim@sha256:4b150b48b4116e2a22f2c39cc27025fbf4f153e2078fd3b14d159fdb5c7279da
 FROM ${NODE_IMAGE}
 ARG TARGETARCH=amd64
@@ -135,7 +135,7 @@ RUN cd ia-servico && npm ci --omit=dev --no-audit --no-fund
 
 # Voz é opcional (depende de binários de áudio); se falhar, a imagem segue sem ela.
 COPY voz-servico/package.json voz-servico/package-lock.json ./voz-servico/
-# Os `overrides` apontam para este pacote vazio (file:./vazio): ele tem de
+# Os `overrides` apontam para este pacote vazio (file:../../vazio): ele tem de
 # estar aqui ANTES do npm install. Sem ele o install falha — e como a linha
 # abaixo tolera falha, a imagem subiria sem voz, sem aviso nenhum.
 COPY voz-servico/vazio ./voz-servico/vazio

@@ -9,11 +9,13 @@
 // tem TimeoutMembers não pode levar timeout (IsElevated); a pessoa precisa
 // estar abaixo do cargo do bot (NotElevated).
 
+import { numeroDoEnv } from "../core/env.js";
+
 export const MAX_TIMEOUT_MS = 28 * 24 * 3600e3;
 
 // Silêncio do modo `confirmar`: dura até a staff decidir, com teto — o cargo
 // antigo não tinha prazo, e um alerta esquecido prendia a pessoa para sempre.
-export const CONFIRMAR_MS = () => Math.min(MAX_TIMEOUT_MS, Number(process.env.AUTOMOD_CONFIRMAR_HORAS || 24) * 3600e3);
+export const CONFIRMAR_MS = () => Math.min(MAX_TIMEOUT_MS, numeroDoEnv("AUTOMOD_CONFIRMAR_HORAS") * 3600e3);
 
 export async function aplicarTimeout(server, userId, ms) {
   const member = await server.fetchMember(userId);

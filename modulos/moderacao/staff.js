@@ -151,7 +151,10 @@ export async function cmdStaff(message, args, ctx) {
     const removendo = ["remove", "remover", "rem", "del"].includes(sub);
     // o nome inteiro (17 out 2026: "Le Gooby" virava "Le"); sem nada, pergunta em vez de acusar erro
     const pedido = args.slice(1).join(" ").trim();
-    const alvo = pedido ? resolverCargo(pedido, server) : null;
+    // (P7, C9) `add` DÁ PODER: só menção, ID ou o nome inteiro. Antes `&staff add ativ` promovia a staff o
+    // primeiro cargo que contém "ativ" ("Membros Ativos"), e `add mod` pegava um de dois sem avisar.
+    // (`remove` continua aceitando um pedaço: só tira poder.)
+    const alvo = pedido ? resolverCargo(pedido, server, { exato: !removendo }) : null;
     if (!alvo) {
       return sendEmbed(message.channel, tr(ctx,
         { title: pedido ? "❌ Cargo não encontrado" : "❓ Qual cargo?",

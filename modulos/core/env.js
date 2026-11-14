@@ -71,6 +71,74 @@ export function numero(nome, padrao, { min = -Infinity, max = Infinity, inteiro 
   return n;
 }
 
+// (12 nov 2026, P7) Os números do .env num lugar só (Representação): nome → [padrão, faixa]. Antes, 30
+// deles eram lidos com `Number(variável || padrão)` espalhado pelos módulos: valor inválido virava
+// NaN e o teto sumia calado (REDE_MAX_BYTES=5MB lia a resposta inteira; BANGLOBAL_IMPORT_MS=6h disparava
+// o timer a cada 1 ms). Agora o `problemasDoEnv()` confere TODOS no boot (valor inválido para o boot com
+// a lista do que corrigir) e quem lê usa `numeroDoEnv(nome)`: o mesmo padrão e a mesma faixa, sem cópia.
+// (As variáveis que já passam pelo `numero()` no módulo que as lê — RSS_*, WEBHOOK_*, TICKET_* —
+// continuam lá: o módulo para o boot ao ser carregado.)
+const MS = { min: 0, max: 2_147_483_647, inteiro: true };            // setTimeout não aceita mais que isto
+const MS_POSITIVO = { ...MS, min: 1000 };
+export const NUMEROS = {
+  // main.js
+  INATIVIDADE_MS: [600_000, { ...MS, min: 60_000 }],
+  HEARTBEAT_MS: [300_000, { ...MS, min: 10_000 }],
+  LOGIN_MAX_TENTATIVAS: [10, { min: 1, max: 1000, inteiro: true }],
+  // as portas dos serviços embutidos (iniciar.js) — valem para quem sobe E para quem chama
+  LLAMA_PORTA: [8082, { min: 1024, max: 65535, inteiro: true }],
+  IA_PORTA: [8090, { min: 1024, max: 65535, inteiro: true }],
+  VOZ_PORTA: [8091, { min: 1024, max: 65535, inteiro: true }],
+  // core
+  REDE_MAX_BYTES: [5 * 1024 * 1024, { min: 1024, max: 1_073_741_824, inteiro: true }],
+  LOG_MIDIA_MAX_BYTES: [10 * 1024 * 1024, { min: 0, max: 1_073_741_824, inteiro: true }],
+  PAGINAS_DIAS: [7, { min: 0.01, max: 365 }],
+  DIAS_APOS_SAIDA: [30, { min: 1, max: 3650 }],
+  SLOWMODE_ESPERA_MAX_S: [30, { min: 0, max: 3600 }],
+  STATS_JANELA_MIN: [15, { min: 1, max: 1440 }],
+  MEMBROS_CACHE_MS: [10 * 60_000, MS],
+  // ban global
+  BANGLOBAL_BOT_CACHE_MS: [30 * 60_000, MS],
+  BANGLOBAL_DISCOVER_MS: [6 * 3600_000, { ...MS, min: 60_000 }],
+  BANGLOBAL_IMPORT_MS: [6 * 3600_000, { ...MS, min: 60_000 }],
+  BANGLOBAL_IMPORT_BOOT_MS: [60_000, MS],
+  BANGLOBAL_ESPACO_MS: [3000, MS],
+  BANGLOBAL_PROPAGAR_ESPERA_MS: [1500, { ...MS, max: 600_000 }],
+  // moderação
+  AUTOMOD_CONFIRMAR_HORAS: [24, { min: 0.01, max: 672 }],
+  LIMPAR_TUDO_MAX: [5000, { min: 1, max: 100_000, inteiro: true }],
+  LIMPAR_BUSCA_MAX: [500, { min: 100, max: 5000, inteiro: true }],
+  BLOCKLIST_MAX_MB: [200, { min: 1, max: 10_000 }],
+  IMAGEM_FILA_MAX: [20, { min: 1, max: 1000, inteiro: true }],
+  RAID_JANELA_MS: [15 * 60_000, MS_POSITIVO],
+  RAID_MIN_CONTAS: [3, { min: 2, max: 1000, inteiro: true }],
+  RAID_DURACAO_MS: [30 * 60_000, MS_POSITIVO],
+  QUARENTENA_MS: [30 * 60_000, MS],
+  SENTINELA_JANELA_MS: [10 * 60_000, MS_POSITIVO],
+  SENTINELA_MIN_SINAIS: [3, { min: 1, max: 100, inteiro: true }],
+  SENTINELA_RECARGA_MS: [30 * 60_000, MS],
+  SENTINELA_DANO_JANELA_MS: [12 * 3600_000, MS_POSITIVO],
+  SENTINELA_DANO_LIMIAR: [4, { min: 0.5, max: 100 }],
+  SENTINELA_DANO_RECARGA_MS: [6 * 3600_000, MS],
+  // ferramentas
+  TTS_COOLDOWN_MS: [0, MS],
+  TTS_MAX_CHARS: [400, { min: 1, max: 2000, inteiro: true }],
+  TTS_TIMEOUT_MS: [40_000, { ...MS, min: 1000, max: 600_000 }],
+};
+// O valor de um número da tabela. Inválido → o PADRÃO (nunca NaN, nunca um teto desligado): quem para
+// o boot é o `problemasDoEnv()`; um script ou teste que carrega o módulo direto fica com o padrão.
+export function numeroDoEnv(nome) {
+  const [padrao, faixa] = NUMEROS[nome];
+  try { return numero(nome, padrao, faixa); } catch { return padrao; }
+}
+function problemasDosNumeros() {
+  const p = [];
+  for (const [nome, [padrao, faixa]] of Object.entries(NUMEROS)) {
+    try { numero(nome, padrao, faixa); } catch (err) { p.push(err.message.replace(/^\.env: /, "")); }
+  }
+  return p;
+}
+
 // (3 nov 2026, P5) O classificador de texto (moderacao/classificador-texto.js): um sinal na nota do
 // sentinela, lido do arquivo que a bateria gera. Vazio = ligado (sem o arquivo, não faz nada);
 // CLASSIFICADOR_TEXTO=0 desliga um modelo ruim sem mexer no arquivo.
@@ -97,7 +165,7 @@ function problemasDoArquivoDoClassificador() {
 export const PORTA_AVISOS_PADRAO = 8097;
 export const portaDosAvisos = () => numero("BATERIA_AVISO_PORTA", PORTA_AVISOS_PADRAO, { min: 0, max: 65535, inteiro: true });
 // As outras portas que o bot e os serviços dele abrem (os padrões de iniciar.js e webhooks.js)
-const PORTAS_DO_BOT = { WEBHOOK_PORTA: 8095, IA_PORTA: 8090, VOZ_PORTA: 8091, LLAMA_PORTA: 8082 };
+const PORTAS_DO_BOT = { WEBHOOK_PORTA: 8095, IA_PORTA: NUMEROS.IA_PORTA[0], VOZ_PORTA: NUMEROS.VOZ_PORTA[0], LLAMA_PORTA: NUMEROS.LLAMA_PORTA[0] };
 function problemasDaPortaDosAvisos() {
   let porta;
   try { porta = portaDosAvisos(); } catch (err) { return [err.message.replace(/^\.env: /, "")]; }
@@ -109,7 +177,9 @@ function problemasDaPortaDosAvisos() {
 
 // Conferência do .env no boot (main.js e iniciar.js). Devolve a lista de
 // problemas; quem chama para o boot se ela não estiver vazia.
-const BOOLEANOS = ["IA", "VOZ_ATIVA", "CLASSIFICADOR_TEXTO"];
+// (P7) todo liga/desliga: antes VOZ_ATIVA=true passava aqui e a voz ficava desligada (o iniciar.js só
+// aceitava "1"), e IA_EMBUTIDA=off / LOG_ANONIMO=off queriam dizer LIGADO (`!== "0"`)
+export const BOOLEANOS = ["IA", "VOZ_ATIVA", "CLASSIFICADOR_TEXTO", "IA_EMBUTIDA", "LOG_ANONIMO", "MSG_LOG", "AUTOMOD_DEBUG", "XP_DEBUG"];
 const VALIDOS = new Set([...DESLIGADO, "1", "true", "sim", "on", "yes", "si", "sí"]);
 export function problemasDoEnv() {
   const p = [];
@@ -120,6 +190,7 @@ export function problemasDoEnv() {
     const v = (e[b] ?? "").trim().toLowerCase();
     if (v && !VALIDOS.has(v)) p.push(`${b}=${JSON.stringify(e[b])} é inválido (use 0 ou 1)`);
   }
+  p.push(...problemasDosNumeros());
   p.push(...problemasDaPortaDosAvisos());
   p.push(...problemasDoArquivoDoClassificador());
   return p;
@@ -162,8 +233,9 @@ export const MODELO_LOCAL_PADRAO = "bartowski/Qwen2.5-3B-Instruct-GGUF:Q4_K_M";
 
 if (iaLigada()) {
   if (modoIA() === "local") {
-    // O llama-server embutido (iniciar.js) escuta em 8082.
-    if (!e.LLM_URL) e.LLM_URL = "http://127.0.0.1:8082";
+    // O llama-server embutido (iniciar.js) escuta em LLAMA_PORTA (8082) — (P7) a mesma porta para quem
+    // sobe e para quem chama: antes LLAMA_PORTA=18082 mudava o serviço e o bot seguia chamando a 8082
+    if (!e.LLM_URL) e.LLM_URL = `http://127.0.0.1:${numeroDoEnv("LLAMA_PORTA")}`;
   }
   // A visão (a rota /moderar-imagem do ia-servico) só existe quando LLM_MODEL_VISAO existe
   // (no modo local com llama-swap o iniciar.js já define "visao").
@@ -179,7 +251,22 @@ if (iaLigada()) {
 // "Este servidor está na lista?" para as variáveis de lista (TTS_SERVIDORES,
 // RSS_SERVIDORES…): ids separados por vírgula, "*" = todos. Lido na hora —
 // antes cada módulo tinha a sua cópia desta conta.
-export function servidorNaLista(variavel, serverId) {
+// `vazio` (P7): o que a lista VAZIA quer dizer — false = ninguém (TTS), true = todos (RSS, webhooks).
+export function servidorNaLista(variavel, serverId, { vazio = false } = {}) {
   const lista = (process.env[variavel] || "").split(",").map((x) => x.trim()).filter(Boolean);
+  if (!lista.length) return vazio === true;
   return lista.includes("*") || (!!serverId && lista.includes(serverId));
+}
+
+// (P7, C10) O endereço padrão dos serviços embutidos sai da MESMA porta que o iniciar.js dá a eles.
+export const urlPadraoDaIA = () => `http://127.0.0.1:${numeroDoEnv("IA_PORTA")}`;
+export const urlPadraoDaVoz = () => `http://127.0.0.1:${numeroDoEnv("VOZ_PORTA")}`;
+
+// (P7, C2) A conferência do boot do bot: token e .env, ANTES de qualquer outra coisa (o main.js a chama
+// pelo core/boot-env.js, o primeiro import depois deste). Devolve a lista; vazia = pode subir.
+export function problemasDoBot(env = e) {
+  const p = [];
+  const token = String(env.BOT_TOKEN ?? "").trim();
+  if (!token || token === "cole_seu_token_aqui") p.push("BOT_TOKEN não definido (Portainer/Dockge: no bloco `environment` da stack, e RECRIE o container; local: um .env no diretório de onde você chama o node)");
+  return [...p, ...problemasDoEnv()];
 }

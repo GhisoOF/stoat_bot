@@ -98,39 +98,60 @@ function zonas() {
   return _zonas;
 }
 
-export function buscarFuso(termo) {
-  const alvo = normalizar(termo);
-  if (!alvo) return { exato: null, candidatos: [] };
+// (12 nov 2026, P7 — R10) `&fuso 1,1,1,…` (2.000 caracteres) travava o laço de eventos por 0,5 s: cada
+// pedaço entre `,` ou `/` chamava a busca de novo, e cada busca normalizava as ~420 zonas cinco vezes
+// (~2 milhões de normalizações por mensagem, de qualquer membro). Agora:
+//   • as zonas são normalizadas UMA vez (o índice abaixo);
+//   • o termo vale até TERMO_MAX caracteres (nenhum nome de cidade ou ID IANA chega perto) e até
+//     PEDACOS_MAX pedaços — o custo de uma busca é fixo, não cresce com o texto;
+//   • os apelidos só por chave própria (`constructor` e `__proto__` achavam o protótipo do objeto).
+export const TERMO_MAX = 60, PEDACOS_MAX = 6;
+let _indice = null;
+function indice() {
+  _indice ??= zonas().map((z) => ({ z, id: normalizar(z), cidade: normalizar(cidadeDoFuso(z)) }));
+  return _indice;
+}
+const SEM_FUSO = () => ({ exato: null, candidatos: [] });
 
+function buscarUm(alvo) {
   // 1) apelido conhecido
-  if (APELIDOS[alvo]) return { exato: APELIDOS[alvo], candidatos: [] };
-
-  const lista = zonas();
-
-  if (/[\/,]/.test(alvo) && !lista.some((z) => normalizar(z) === alvo)) {
-    for (const pedaco of alvo.split(/[\/,]/).map((p) => p.trim()).filter(Boolean)) {
-      const r = buscarFuso(pedaco);
-      if (r.exato) return r;
-    }
-  }
+  if (Object.hasOwn(APELIDOS, alvo)) return { exato: APELIDOS[alvo], candidatos: [] };
+  const lista = indice();
 
   // 2) ID IANA digitado por inteiro ("America/Sao_Paulo")
-  const idExato = lista.find((z) => normalizar(z) === alvo);
-  if (idExato) return { exato: idExato, candidatos: [] };
+  const idExato = lista.find((x) => x.id === alvo);
+  if (idExato) return { exato: idExato.z, candidatos: [] };
 
   // 3) cidade idêntica ("sao paulo" → America/Sao_Paulo)
-  const porCidade = lista.filter((z) => normalizar(cidadeDoFuso(z)) === alvo);
+  const porCidade = lista.filter((x) => x.cidade === alvo).map((x) => x.z);
   if (porCidade.length === 1) return { exato: porCidade[0], candidatos: [] };
   if (porCidade.length > 1) return { exato: null, candidatos: porCidade };
 
-  const começa = lista.filter((z) => normalizar(cidadeDoFuso(z)).startsWith(alvo));
+  const começa = lista.filter((x) => x.cidade.startsWith(alvo)).map((x) => x.z);
   if (começa.length === 1) return { exato: começa[0], candidatos: [] };
   if (começa.length > 1) return { exato: null, candidatos: começa.slice(0, 10) };
 
   // 5) qualquer parte do ID contém o termo
-  const contem = lista.filter((z) => normalizar(z).includes(alvo));
+  const contem = lista.filter((x) => x.id.includes(alvo)).map((x) => x.z);
   if (contem.length === 1) return { exato: contem[0], candidatos: [] };
   return { exato: null, candidatos: contem.slice(0, 10) };
+}
+
+export function buscarFuso(termo) {
+  const bruto = String(termo ?? "");
+  if (bruto.length > TERMO_MAX * 4) return SEM_FUSO();   // nem normaliza um texto enorme
+  const alvo = normalizar(bruto);
+  if (!alvo || alvo.length > TERMO_MAX) return SEM_FUSO();
+
+  // "Madrid, Espanha" / "Lisboa/Portugal": o primeiro pedaço que for um fuso (o ID IANA inteiro,
+  // "America/Sao_Paulo", cai na busca normal — vence antes)
+  if (/[\/,]/.test(alvo) && !Object.hasOwn(APELIDOS, alvo) && !indice().some((x) => x.id === alvo)) {
+    for (const pedaco of alvo.split(/[\/,]/).map((p) => p.trim()).filter(Boolean).slice(0, PEDACOS_MAX)) {
+      const r = buscarUm(pedaco);
+      if (r.exato) return r;
+    }
+  }
+  return buscarUm(alvo);
 }
 
 /** Confere se um ID IANA é utilizável neste runtime. */

@@ -153,7 +153,10 @@ async function gravar(forcar, agora) {
   const banco = db.caminhoDoBanco();
   if (!banco) return null;
   const chaves = db.treinoChaves(teto, agora - DIAS_VETOR * 86400e3);   // (P5 revisão) só o vetor vivo   // as mais recentes, do mais velho ao mais novo: [{ f: "d"|"s", k }]
-  const assinatura = createHash("sha256").update(chaves.map((c) => `${c.f}${c.k}`).join(",")).digest("hex");
+  // (P7, 12 nov 2026) a assinatura leva o RÓTULO e a data do veredito de cada linha. Antes era só a lista
+  // de chaves: o dono trocava o veredito (✅ → ❌), o banco mudava e o arquivo seguia com o rótulo velho
+  // ("igual") — a bateria treinava com o rótulo errado.
+  const assinatura = createHash("sha256").update(chaves.map((c) => `${c.f}${c.k}:${c.r ?? ""}:${c.j ?? ""}`).join(",")).digest("hex");
   if (!forcar && assinatura === ultimaAssinatura) return "igual";
   const pasta = dirname(banco);
   const tmp = temporarios.abrir(join(pasta, `.${ARQUIVO}.${process.pid}.${aleatorio.sufixo(8)}.tmp`));

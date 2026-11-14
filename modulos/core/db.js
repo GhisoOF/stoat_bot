@@ -575,9 +575,17 @@ export function setCategoriaFeed(serverId, idOuUrl, categoria) {
 export function removeFeed(serverId, idOuUrl) {
   // aceita id numérico ou a própria URL
   const porId = /^\d+$/.test(String(idOuUrl));
-  const r = porId
-    ? prep("DELETE FROM rss_feeds WHERE serverId = ? AND id = ?").run(serverId, Number(idOuUrl))
-    : prep("DELETE FROM rss_feeds WHERE serverId = ? AND url = ?").run(serverId, idOuUrl);
+  // (12 nov 2026, P7) o que era do feed sai com ele: as notícias dele que esperavam o telejornal (saíam no
+  // próximo, de um feed que a staff já tinha tirado), as vistas e o último erro (ficavam órfãos)
+  const alvo = porId
+    ? prep("SELECT id FROM rss_feeds WHERE serverId = ? AND id = ?").get(serverId, Number(idOuUrl))
+    : prep("SELECT id FROM rss_feeds WHERE serverId = ? AND url = ?").get(serverId, idOuUrl);
+  if (!alvo) return 0;
+  const r = prep("DELETE FROM rss_feeds WHERE serverId = ? AND id = ?").run(serverId, alvo.id);
+  prepararP2Ferramentas();
+  prep("DELETE FROM rss_pendentes WHERE serverId = ? AND feedId = ?").run(serverId, alvo.id);
+  prep("DELETE FROM rss_estado WHERE feedId = ?").run(alvo.id);
+  prep("DELETE FROM rss_vistos WHERE feedId = ?").run(alvo.id);
   return r.changes ?? 0;
 }
 
@@ -1112,6 +1120,21 @@ export function filaAmostrasDesde(desde, serverId = null) {
     ? prep(`SELECT COUNT(*) AS n FROM revisao_casos WHERE ${FILA_AMOSTRA} AND criadoEm >= ? AND serverId = ?`).get(desde, String(serverId))?.n ?? 0
     : prep(`SELECT COUNT(*) AS n FROM revisao_casos WHERE ${FILA_AMOSTRA} AND criadoEm >= ?`).get(desde)?.n ?? 0;
 }
+// (13 nov 2026, P7b) A amostra guardada HOJE, linha a linha (o sorteio justo do dia, revisao.js): o código, o
+// pseudônimo do servidor, o tipo, o que o bot fez e o estado. `serverId`: só as daquele servidor.
+// Trocável = ainda não foi ao dono (estado amostra/registro); a que já foi (enviado, julgado) ocupa a vaga.
+export function filaAmostrasDoDia(desde, serverId = null) {
+  prepararFila();
+  const cols = "codigo, servidor, tipo, acao, estado";
+  return serverId
+    ? prep(`SELECT ${cols} FROM revisao_casos WHERE ${FILA_AMOSTRA} AND criadoEm >= ? AND serverId = ? ORDER BY criadoEm, codigo`).all(desde, String(serverId))
+    : prep(`SELECT ${cols} FROM revisao_casos WHERE ${FILA_AMOSTRA} AND criadoEm >= ? ORDER BY criadoEm, codigo`).all(desde);
+}
+// (P7b) a amostra que perdeu a vaga no sorteio do dia sai na hora (só a que ainda não foi ao dono)
+export function filaRemoverAmostra(codigo) {
+  prepararFila();
+  return prep("DELETE FROM revisao_casos WHERE codigo = ? AND estado IN ('amostra', 'registro') AND dmMsgId IS NULL").run(String(codigo)).changes ?? 0;
+}
 // Julgados pelo dono, os mais recentes primeiro
 export function filaJulgados({ categoria = null, desde = 0, limite = 5000 } = {}) {
   prepararFila();
@@ -1161,8 +1184,13 @@ export function filaReter(agora = Date.now()) {
 // (3 nov 2026, P5 revisão) o vetor de todo caso (julgado ou não) sai TREINO_DIAS_VETOR (7) dias depois do
 // registro — na rodada (filaReter) e no ciclo de 6 h (retencao.limparVencidos). Sai ANTES (ou junto) da
 // pessoa: dentro da janela, o caso ainda está ligado a ela e o `&privacidade apagar` o alcança.
+// (12 nov 2026, P7) e a impressão do TEXTO (`m1:`) sai no mesmo prazo, pelo mesmo motivo: em texto curto
+// (nome, apelido, mensagem curta) ela devolve quase todos os trigramas e o texto se remonta. Antes ficava
+// para sempre. A impressão de imagem (`dhash:`) e o resumo (`h1:`) não levam a texto nenhum: ficam.
+const IMPRESSAO_DE_TEXTO = "impressao LIKE 'm1:%'";
 export function filaReterVetores(agora = Date.now()) {
   prepararFila();
+  prep(`UPDATE revisao_casos SET impressao = NULL WHERE ${IMPRESSAO_DE_TEXTO} AND criadoEm < ?`).run(agora - TREINO_DIAS_VETOR * 86400e3);
   return prep("UPDATE revisao_casos SET vetor = NULL, versaoSinais = NULL WHERE vetor IS NOT NULL AND criadoEm < ?").run(agora - TREINO_DIAS_VETOR * 86400e3).changes ?? 0;
 }
 // A amostra e o registro (certeza alta) que a escolha do dia não pegou: apagados logo (privacidade)
@@ -1176,7 +1204,8 @@ export function filaDescartarNaoEscolhidos(ate) {
 export function filaEsquecerUsuario(userId) {
   prepararFila();
   return prep(`UPDATE revisao_casos SET userId = NULL, canalId = NULL, msgId = NULL, trecho = NULL, link = NULL, servidor = NULL,
-    vetor = NULL, versaoSinais = NULL, dmLimpar = CASE WHEN dmMsgId IS NOT NULL THEN 1 ELSE dmLimpar END WHERE userId = ?`).run(String(userId)).changes ?? 0;
+    vetor = NULL, versaoSinais = NULL, impressao = CASE WHEN ${IMPRESSAO_DE_TEXTO} THEN NULL ELSE impressao END,
+    dmLimpar = CASE WHEN dmMsgId IS NOT NULL THEN 1 ELSE dmLimpar END WHERE userId = ?`).run(String(userId)).changes ?? 0;
 }
 export function filaLimiar(categoria) {
   prepararFila();
@@ -1382,6 +1411,9 @@ export function staffReter(agora = Date.now()) {
   // (3 nov 2026, P5 revisão) antes: 365 dias depois do veredito.
   const vetores = prep("UPDATE staff_casos SET vetor = NULL, versaoSinais = NULL, vetorPessoa = NULL WHERE (vetor IS NOT NULL OR vetorPessoa IS NOT NULL) AND criadoEm < ?")
     .run(agora - TREINO_DIAS_VETOR * 86400e3).changes ?? 0;
+  // (12 nov 2026, P7) a impressão do texto (`m1:`) sai no mesmo prazo (ver IMPRESSAO_DE_TEXTO): a herança
+  // por texto parecido vale enquanto ela existe (7 dias); a de imagem (hash) continua valendo
+  prep(`UPDATE staff_casos SET impressao = NULL WHERE ${IMPRESSAO_DE_TEXTO} AND criadoEm < ?`).run(agora - TREINO_DIAS_VETOR * 86400e3);
   return vetores ? { pendentes, antigos, vetores } : { pendentes, antigos };
 }
 // O estado de punição de antes (o aviso que a punição somou e desfez: o ✅ de quem não tinha a permissão do degrau)
@@ -1396,7 +1428,9 @@ export function staffDaPessoa(userId, { apagar = false, pseudo = null } = {}) {
   prepararStaff();
   if (!apagar) return prep("SELECT COUNT(*) AS n FROM staff_casos WHERE userId = ? AND veredito IS NULL").get(String(userId))?.n ?? 0;
   const n = prep("DELETE FROM staff_casos WHERE userId = ? AND veredito IS NULL").run(String(userId)).changes ?? 0;
-  if (pseudo) prep("UPDATE staff_casos SET vetor = NULL, versaoSinais = NULL, vetorPessoa = NULL WHERE vetorPessoa = ?").run(String(pseudo));
+  // (12 nov 2026, P7) e a impressão do texto (`m1:`) desses casos, que também permite remontar texto curto
+  if (pseudo) prep(`UPDATE staff_casos SET vetor = NULL, versaoSinais = NULL, vetorPessoa = NULL,
+    impressao = CASE WHEN ${IMPRESSAO_DE_TEXTO} THEN NULL ELSE impressao END WHERE vetorPessoa = ?`).run(String(pseudo));
   return n;
 }
 
@@ -1409,10 +1443,12 @@ export function staffDaPessoa(userId, { apagar = false, pseudo = null } = {}) {
 // que a limpeza do banco ainda não tenha passado.
 export function treinoChaves(teto, desde = 0) {
   prepararFila(); prepararStaff();
-  return prep(`SELECT f, k FROM (
-    SELECT 'd' AS f, rowid AS k, julgadoEm FROM revisao_casos WHERE estado = 'julgado' AND vetor IS NOT NULL AND julgadoEm IS NOT NULL AND criadoEm >= ?
+  // (P7) `r` (o rótulo: violação 0/1 do dono, veredito da staff) e `j` (quando foi julgado) entram na
+  // assinatura do arquivo (treino.js): trocar o veredito de um caso regrava o arquivo
+  return prep(`SELECT f, k, r, julgadoEm AS j FROM (
+    SELECT 'd' AS f, rowid AS k, julgadoEm, CAST(violacao AS TEXT) AS r FROM revisao_casos WHERE estado = 'julgado' AND vetor IS NOT NULL AND julgadoEm IS NOT NULL AND criadoEm >= ?
     UNION ALL
-    SELECT 's' AS f, id AS k, julgadoEm FROM staff_casos WHERE veredito IS NOT NULL AND vetor IS NOT NULL AND julgadoEm IS NOT NULL AND criadoEm >= ?
+    SELECT 's' AS f, id AS k, julgadoEm, veredito AS r FROM staff_casos WHERE veredito IS NOT NULL AND vetor IS NOT NULL AND julgadoEm IS NOT NULL AND criadoEm >= ?
     ORDER BY julgadoEm DESC, f, k DESC LIMIT ?) ORDER BY julgadoEm, f, k`).all(Number(desde) || 0, Number(desde) || 0, Math.max(0, Math.floor(Number(teto) || 0)));
 }
 const _lista = (ks) => ks.map(Number).filter(Number.isSafeInteger);

@@ -4,11 +4,14 @@
 // duvidoso (certeza média/baixa, discordância) é da STAFF do servidor (casos-staff.js), e o
 // que ela decide vale só ali. Ao dono chega SÓ uma amostra, para medir o acerto e calibrar o
 // padrão GLOBAL do limiar:
-//   - entram: um sorteio de `REVISAO_AMOSTRA` das decisões dos detectores (punidas, alertadas
-//     à staff) e do que eles não puniram (`amostrar`), com tetos de 3 por servidor por dia e
-//     40 por dia no total; o resto não é guardado;
+//   - entram: as decisões dos detectores (punidas, alertadas à staff), pela fração
+//     `REVISAO_AMOSTRA_DECISOES` (padrão 1: todas), e um sorteio de `REVISAO_AMOSTRA` (2%) do
+//     que eles não puniram (`amostrar`), com tetos de 3 por servidor por dia e 40 por dia no
+//     total; com o teto cheio, a vaga é sorteada dentro do dia (reservatório: ver "o sorteio
+//     justo do dia"); o resto não é guardado;
 //   - por dia, no máximo REVISAO_POR_DIA (10) casos, por DM com a Judy — nunca num canal —,
-//     um por servidor, sorteados; o que a escolha do dia não pega é apagado na mesma rodada;
+//     sorteados, em rodízio entre os servidores (1ª volta um de cada, 2ª volta o segundo de
+//     cada…); o que a escolha do dia não pega é apagado na mesma rodada;
 //   - o dono responde ✅ (o bot acertou) ou ❌ (errou) reagindo, ou com `&caso`.
 // O veredito do dono só MEDE (o resumo diário) e recalcula, toda noite, o limiar global de
 // cada categoria (faixa de certeza alta com precisão ≥ 95%). Ele nunca age sobre pessoa nem
@@ -34,6 +37,15 @@
 // (P5) Todo caso de texto (perfil-texto, assunto, mensagem) ganha, ao ser gravado, a impressão
 // de treino (o vetor do contrato 1: treino.js). (3 nov 2026, P5 revisão) antes: "que sobrevive à retenção
 // de 7 dias". agora: o vetor permite reconstruir o texto — sai JUNTO com o trecho (db.filaReterVetores).
+//
+// (13 nov 2026, P7b — decisão do dono: "tenho muito pouco que julgar no meu dia a dia") A amostra
+// quase não trazia casos por três motivos, medidos no código: (1) só o detector de PERFIL e o dos
+// TEMAS chamavam `registrarCaso`; o automod das mensagens (o sentinela, o anti-ódio) e o sentinela
+// de imagem, nunca, e mensagem não punida nunca passava por `amostrar`; (2) as decisões, que são
+// raras, passavam pelo mesmo sorteio de 2% das mensagens comuns (1 em 50 chegava); (3) a escolha do
+// dia pegava UM caso por servidor: com 3 servidores, 3 casos e 7 vagas vazias. Agora: as fontes
+// estão ligadas (automod-engine.js, imagem.js), as decisões têm fração própria, a vaga do dia é
+// sorteada e a escolha roda em rodízio. O veredito continua só medindo e treinando (R13).
 
 import { createHash } from "node:crypto";
 import * as db from "../core/db.js";
@@ -76,6 +88,12 @@ export const porDia = () => numero("REVISAO_POR_DIA", 10, { min: 1, max: 100, in
 export const horaDaRodada = () => numero("REVISAO_HORA", 21, { min: 0, max: 23, inteiro: true });
 // (31 out 2026, P3a, staff) padrão 0,02 (antes 0,002): só a amostra chega ao dono agora
 export const fracaoDaAmostra = () => numero("REVISAO_AMOSTRA", 0.02, { min: 0, max: 0.1 });
+// (P7b) as DECISÕES (punida, alertada à staff) têm fração própria: são raras, e o sorteio de 2% as zerava.
+// Padrão 1 = todas (até os tetos); 0 = nenhuma decisão entra (só o que não foi punido).
+export const fracaoDasDecisoes = () => numero("REVISAO_AMOSTRA_DECISOES", 1, { min: 0, max: 1 });
+// (P7b) de onde o caso veio, para a linha de diagnóstico (`&servidores`, o resumo diário)
+export const FONTES = ["perfil", "mensagem", "tema", "imagem"];
+export const fonteDoTipo = (tipo) => (String(tipo ?? "").startsWith("perfil") ? "perfil" : tipo === "assunto" ? "tema" : tipo === "imagem" ? "imagem" : "mensagem");
 // (P5) a segunda análise: casos que deram problema por dia (registrados e enviados), à parte da amostra
 export const problemasPorDia = () => numero("REVISAO_PROBLEMAS_POR_DIA", 10, { min: 1, max: 100, inteiro: true });
 // (3 nov 2026, P5 revisão) e no máximo isto por servidor por dia (um servidor não enche a segunda análise sozinho)
@@ -105,7 +123,12 @@ function novoCodigo(sorteio = aleatorio.fracao) {
 
 // ── as impressões ──
 // Texto → MinHash de trigramas (64 × 32 bits). Duas impressões dão a semelhança de
-// Jaccard dos trigramas sem guardar o texto (não dá para reconstruí-lo).
+// Jaccard dos trigramas sem guardar o texto.
+// (P7, 12 nov 2026) Mas ela NÃO é irreversível: cada um dos 64 valores é o hash (bijetor) de um
+// trigrama do texto, e em texto curto (nome, apelido, mensagem curta) saem quase todos — "joao pedro
+// da silva" volta inteiro. Por isso a `m1:` é tratada como o vetor de treino: sai do banco 7 dias
+// depois do registro (db.filaReterVetores / db.staffReter), o `&privacidade apagar` a tira antes disso
+// (db.filaEsquecerUsuario / db.staffDaPessoa) e o `&caso exportar` só a leva enquanto ela existe.
 const N_MINHASH = 64;
 const SEMENTES = Array.from({ length: N_MINHASH }, (_, i) => (Math.imul(i + 1, 0x9E3779B1) ^ 0x85EBCA6B) >>> 0);
 function fnv1a(s) {
@@ -156,10 +179,11 @@ export function distanciaHash(a, b) {
   return a === b ? 0 : Infinity;
 }
 export const limparHash = (h) => { const s = String(h ?? "").trim().toLowerCase(); return /^[0-9a-f]{8,128}$/.test(s) ? s : null; };
-// A impressão fica para sempre (sobrevive à retenção e sai no `&caso exportar`). Só os formatos
-// que não levam a ninguém ficam como vieram: `m1:` (MinHash do texto), `dhash:<16 hex>` e o
-// próprio `h1:`. Todo o resto — ex.: `arquivo:<id do anexo>`, a do perfil quando a imagem não
-// tem hash, seja qual for o formato do ID — vira um resumo sha256 (`h1:`; só casa igual).
+// A impressão de IMAGEM (`dhash:<16 hex>`) e o resumo (`h1:`) ficam para sempre (sobrevivem à retenção
+// e saem no `&caso exportar`): não levam a ninguém nem a texto nenhum. A de TEXTO (`m1:`, o MinHash)
+// sai com 7 dias (P7: ver "as impressões", acima). Só esses três formatos ficam como vieram; todo o
+// resto — ex.: `arquivo:<id do anexo>`, a do perfil quando a imagem não tem hash, seja qual for o
+// formato do ID — vira um resumo sha256 (`h1:`; só casa igual).
 // (31 out 2026, P3a, revisão) antes só virava resumo o que parecia um ULID.
 const IMPRESSAO_CRUA = /^(m1:[0-9a-f]{512}|dhash:[0-9a-f]{16}|h1:[0-9a-f]{32})$/;
 export const limparImpressao = (i) => {
@@ -202,18 +226,97 @@ export function maisParecido(refs, { hash = null, impressao = null, texto = null
 
 // ── a amostra ──
 // O detector chama para o que NÃO puniu; com true, registra o caso com `origem: "amostra"`.
-// As decisões do detector (punidas, alertadas à staff) passam pelo mesmo sorteio e pelos mesmos
-// tetos dentro do `registrarCaso` (o resto não é guardado).
+// Uma chamada barata por mensagem (R11): o sorteio vem ANTES de tudo — 98% das vezes é só um número
+// aleatório comparado; o banco só é lido para a mensagem sorteada.
 let sortear = aleatorio.fracao;
 export function amostrar({ serverId } = {}, { agora = Date.now(), sorteio = sortear } = {}) {
   try {
     if (!cfg || !serverId || sorteio() >= fracaoDaAmostra()) return false;   // fila desligada: nada
-    return cabeAmostra(serverId, agora);
+    return vagaNoDia({ serverId, servidor: pseudonimo(serverId), acao: "nenhuma" }, agora, sorteio, { soOlhar: true }).entra;
   } catch (e) { registrarErro("REVISAO:amostrar", e); return false; }   // o detector nunca quebra por causa da fila
 }
-function cabeAmostra(serverId, agora) {
-  const hoje = inicioDoDia(agora);
-  return db.filaAmostrasDesde(hoje) < AMOSTRA_TETO_DIA && db.filaAmostrasDesde(hoje, serverId) < AMOSTRA_TETO_SERVIDOR;
+// (P7, 12 nov 2026) O teto é do DIA, não do que sobrou no banco. Antes a conta era só das linhas que
+// existem desde 00:00 UTC: a rodada das 21 h apaga as não escolhidas e o teto do mesmo dia "voltava" — um
+// servidor tinha 6 amostras guardadas no dia. Agora o contador do dia fica no `revisao_estado` (uma linha
+// só, regravada a cada dia: { dia, total, porServidor } — o servidor pelo pseudônimo) e vale o MAIOR
+// entre ele e o banco (o banco cobre o que foi gravado antes desta versão, no mesmo dia).
+// Lido do banco a cada vez (só os casos sorteados chegam aqui: no máximo dezenas por dia).
+// (P7b) + `vistos` (quantos candidatos passaram pelo sorteio da fração hoje, por classe — [decisões,
+// não punidas] —, no total e por servidor: é o "n" do reservatório) e `fontes` (quantos ENTRARAM hoje,
+// por fonte: o diagnóstico). Um contador antigo, sem esses campos, vale com eles em zero.
+const par = (x) => (Array.isArray(x) && x.length === 2 && x.every((n) => Number.isSafeInteger(n) && n >= 0) ? [x[0], x[1]] : [0, 0]);
+function contadorDoDia(hoje) {
+  let lido = null;
+  try { lido = JSON.parse(db.filaEstado("amostrasDoDia") ?? "null"); } catch { lido = null; }
+  const ok = lido && lido.dia === hoje && Number.isSafeInteger(lido.total) && lido.total >= 0 && lido.porServidor && typeof lido.porServidor === "object";
+  if (!ok) return { dia: hoje, total: 0, porServidor: {}, vistos: { total: [0, 0], porServidor: {} }, fontes: {} };
+  const v = lido.vistos && typeof lido.vistos === "object" ? lido.vistos : {};
+  const vps = {};
+  for (const [k, x] of Object.entries(v.porServidor && typeof v.porServidor === "object" ? v.porServidor : {})) vps[k] = par(x);
+  const fontes = {};
+  for (const f of FONTES) { const n = lido.fontes?.[f]; if (Number.isSafeInteger(n) && n > 0) fontes[f] = n; }
+  return { dia: hoje, total: lido.total, porServidor: { ...lido.porServidor }, vistos: { total: par(v.total), porServidor: vps }, fontes };
+}
+const gravarContador = (c) => db.filaDefinirEstado("amostrasDoDia", JSON.stringify(c));
+
+// ── o sorteio justo do dia (P7b, 13 nov 2026) ──
+// Antes: quem chegava primeiro no dia (UTC) ficava com as 3 vagas do servidor e as 40 do dia; com as
+// decisões entrando todas, o que acontecesse depois das primeiras nunca era visto. Agora, com o teto
+// cheio, a vaga é sorteada (amostragem por reservatório): o n-ésimo candidato do dia toma o lugar de um
+// dos k guardados com chance k/n, e cada candidato do dia termina com a mesma chance de ficar.
+// Duas classes, para uma não sufocar a outra: DECISÃO (punida, alertada) e NÃO PUNIDA. Num servidor
+// movimentado as não punidas sorteadas são dezenas por dia e as decisões, poucas — num sorteio só, as
+// decisões sumiriam de novo. Então:
+//   - a não punida só disputa com outra não punida; se o servidor está cheio só de decisões, ela toma
+//     uma delas (uma vaga é sempre da não punida, quando há: é ela que mede o que o bot deixou passar);
+//   - a decisão toma primeiro a vaga de uma não punida (deixando uma no servidor) e só então disputa
+//     com as outras decisões.
+// Só sai quem ainda NÃO foi ao dono (estado amostra/registro, de hoje): a que já foi enviada ou julgada
+// ocupa a vaga até o fim do dia, e depois da rodada das 21 h o teto do dia não volta (M2, P7).
+// → { entra, vitima (o código que sai, ou null), classe, contador }. `soOlhar`: só diz se há chance
+// (sem contar nem sortear) — o `amostrar` usa antes de o detector montar o caso.
+const ehDecisao = (acao) => (acao ?? "nenhuma") !== "nenhuma";
+function vagaNoDia(c, agora, sorteio, { soOlhar = false } = {}) {
+  const hoje = inicioDoDia(agora), k = contadorDoDia(hoje), p = c.servidor;
+  const classe = ehDecisao(c.acao) ? 0 : 1;   // o índice em `vistos`: [decisões, não punidas]
+  if (!soOlhar) {
+    k.vistos.total[classe]++;
+    (k.vistos.porServidor[p] ??= [0, 0])[classe]++;
+  }
+  const noServidor = Math.max(Number(k.porServidor[p]) || 0, db.filaAmostrasDesde(hoje, c.serverId));
+  const noDia = Math.max(k.total, db.filaAmostrasDesde(hoje));
+  if (noServidor < AMOSTRA_TETO_SERVIDOR && noDia < AMOSTRA_TETO_DIA) return { entra: true, vitima: null, classe, contador: k };
+  // cheio: a disputa é dentro do servidor (teto dele) ou, com vaga nele e o dia cheio, entre todos
+  const noEscopo = noServidor >= AMOSTRA_TETO_SERVIDOR;
+  const linhas = db.filaAmostrasDoDia(hoje, noEscopo ? c.serverId : null);
+  // (14 nov 2026) com o DIA cheio e vaga no servidor, quem sai é de OUTRO servidor: trocar um caso do próprio servidor
+  // por outro dele não lhe dava a vaga (e o teste do teto falhava 1 vez em ~6, conforme a ordem dos códigos sorteados)
+  const trocaveis = linhas.filter((l) => (l.estado === "amostra" || l.estado === "registro") && (noEscopo || l.servidor !== p));
+  const D = trocaveis.filter((l) => ehDecisao(l.acao)), N = trocaveis.filter((l) => !ehDecisao(l.acao));
+  const naoPunidasGuardadas = linhas.filter((l) => !ehDecisao(l.acao)).length;
+  const vistos = Math.max(1, noEscopo ? (k.vistos.porServidor[p]?.[classe] ?? 0) : k.vistos.total[classe]);
+  const certo = classe === 0 ? N.length > (noEscopo ? 1 : 0) : noEscopo && naoPunidasGuardadas === 0 && D.length > 0;
+  const grupo = classe === 0 ? (certo ? N : D) : (certo ? D : N);
+  if (soOlhar) return { entra: grupo.length > 0, vitima: null, classe, contador: k };
+  const entra = grupo.length > 0 && (certo || sorteio() < grupo.length / vistos);
+  const vitima = entra ? grupo[Math.min(grupo.length - 1, Math.floor(sorteio() * grupo.length))] : null;
+  return { entra, vitima, classe, contador: k };
+}
+// O caso entrou: conta o dia (o teto não volta quando a rodada descarta as não escolhidas — P7) e a
+// fonte; se tomou a vaga de outro, esse sai do banco na hora e a conta do servidor dele desce.
+function ocuparVaga(c, vaga) {
+  const k = vaga.contador, p = c.servidor, f = fonteDoTipo(c.tipo);
+  if (vaga.vitima) {
+    db.filaRemoverAmostra(vaga.vitima.codigo);
+    const pv = vaga.vitima.servidor;
+    if (pv && pv !== p) { k.porServidor[pv] = Math.max(0, (Number(k.porServidor[pv]) || 0) - 1); k.porServidor[p] = (Number(k.porServidor[p]) || 0) + 1; }
+    const fv = fonteDoTipo(vaga.vitima.tipo);
+    if (k.fontes[fv] > 0) k.fontes[fv]--;
+  } else {
+    k.total++; k.porServidor[p] = (Number(k.porServidor[p]) || 0) + 1;
+  }
+  k.fontes[f] = (k.fontes[f] ?? 0) + 1;
+  gravarContador(k);
 }
 
 // ── os limiares (o padrão GLOBAL; o de cada servidor: casos-staff.js) ──
@@ -282,6 +385,10 @@ export function recalcularLimiares(agora = Date.now()) {
 // certeza; punida, alertada à staff ou nada) passa pelo sorteio de REVISAO_AMOSTRA e pelos
 // tetos; `origem: "amostra"` (o que o detector não puniu, já sorteado por `amostrar`) só pelos
 // tetos. Fila desligada (cfg null) → nada é gravado. Devolve `{ codigo }` (null = não guardado).
+// (13 nov 2026, P7b) antes: toda decisão passava pelo sorteio de REVISAO_AMOSTRA (2%). agora: a que
+// o bot puniu ou alertou passa pela fração das decisões (REVISAO_AMOSTRA_DECISOES, padrão 1); a que
+// terminou em "nenhuma" (o detector olhou e não fez nada) continua nos 2%. E com o teto cheio a vaga
+// é sorteada dentro do dia (`vagaNoDia`), em vez de ficar com quem chegou primeiro.
 // Antes: média/baixa e o sinal da staff viravam "candidato" na fila do dono, e o veredito dele
 // virava herança (`herdado`) — agora isso é da staff de cada servidor (casos-staff.js).
 export function registrarCaso(dados = {}, { agora = Date.now(), sorteio = sortear } = {}) {
@@ -290,10 +397,13 @@ export function registrarCaso(dados = {}, { agora = Date.now(), sorteio = sortea
     if (!c || !cfg) return { codigo: null };
     // (P5) os detectores discordaram: a segunda análise, à parte — o sorteio da amostra segue igual
     if (c.origem === "discordancia") inserirProblema(comVetor(c), "discordancia", agora);
-    if (c.origem !== "amostra" && (sorteio() >= fracaoDaAmostra())) return { codigo: null };
-    if (!c.serverId || !cabeAmostra(c.serverId, agora)) return { codigo: null };
+    if (c.origem !== "amostra" && (sorteio() >= (ehDecisao(c.acao) ? fracaoDasDecisoes() : fracaoDaAmostra()))) return { codigo: null };
+    if (!c.serverId) return { codigo: null };
+    const vaga = vagaNoDia(c, agora, sorteio);
+    if (!vaga.entra) { gravarContador(vaga.contador); return { codigo: null }; }   // (P7b) o candidato conta para o sorteio dos próximos
     const codigo = novoCodigo();
     db.filaInserir({ ...comVetor(c), codigo, criadoEm: agora, estado: c.origem === "amostra" ? "amostra" : "registro" });
+    ocuparVaga(c, vaga);   // (P7) o teto do dia não volta quando a rodada descarta as não escolhidas
     armar(agora);
     return { codigo };
   } catch (e) {
@@ -385,20 +495,28 @@ export function julgar(codigo, veredito, { agora = Date.now() } = {}) {
 }
 
 // ── a escolha do dia ──
-// Só a amostra: sorteada, um caso por servidor, até as vagas do dia (REVISAO_POR_DIA menos os
-// já enviados hoje). (31 out 2026, P3a, staff) antes: primeiro os casos de dúvida (candidatos),
-// com vagas reservadas à amostra e no máximo 3 sinais da staff — eles agora são da staff.
+// Só a amostra: sorteada, até as vagas do dia (REVISAO_POR_DIA menos os já enviados hoje).
+// (31 out 2026, P3a, staff) antes: primeiro os casos de dúvida (candidatos), com vagas reservadas à
+// amostra e no máximo 3 sinais da staff — eles agora são da staff.
+// (13 nov 2026, P7b) antes: UM caso por servidor — com poucos servidores, sobravam vagas (3 servidores
+// = 3 casos, 7 vagas vazias). agora: rodízio — a 1ª volta pega um de cada servidor, a 2ª o segundo de
+// cada… até encher as vagas. A ordem dos servidores e a dos casos de cada um saem do mesmo sorteio; o
+// caso sem servidor (já limpo) conta como um servidor só dele.
 export function escolherDoDia({ agora = Date.now(), vagas = null, sorteio = aleatorio.fracao } = {}) {
   const livres = vagas ?? Math.max(0, porDia() - db.filaEnviadosDesde(inicioDoDia(agora)));
   if (livres <= 0) return [];
   const pool = db.filaPorEstado(["amostra", "registro"], agora - db.FILA_DIAS_PENDENTE * DIA);
   for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(sorteio() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
-  const vistos = new Set(), escolhidos = [];
-  for (const c of pool) {
-    if (escolhidos.length >= livres) break;
-    const k = c.serverId ?? c.codigo;
-    if (vistos.has(k)) continue;
-    vistos.add(k); escolhidos.push(c);
+  const filas = new Map();   // servidor → os casos dele, na ordem sorteada (o Map guarda a ordem dos servidores)
+  for (const c of pool) { const k = c.serverId ?? c.codigo; if (!filas.has(k)) filas.set(k, []); filas.get(k).push(c); }
+  const escolhidos = [];
+  for (let volta = 0; escolhidos.length < livres; volta++) {
+    let achou = false;
+    for (const fila of filas.values()) {
+      if (escolhidos.length >= livres) break;
+      if (fila[volta]) { escolhidos.push(fila[volta]); achou = true; }
+    }
+    if (!achou) break;
   }
   return escolhidos;
 }
@@ -417,7 +535,7 @@ let timer = null;
 // Os números do .env são conferidos aqui (o main.js chama no boot): inválido → erro alto e a fila
 // fica DESLIGADA: nenhum caso novo é gravado (`registrarCaso` devolve código null, `amostrar` false).
 // A retenção do que já está no banco (e a edição das DMs que perderam o trecho) roda do mesmo jeito.
-export function conferirEnv() { porDia(); horaDaRodada(); fracaoDaAmostra(); problemasPorDia(); }
+export function conferirEnv() { porDia(); horaDaRodada(); fracaoDaAmostra(); fracaoDasDecisoes(); problemasPorDia(); }
 export function configurar({ client, enviar, editar = null } = {}) {
   desligar();
   let erroEnv = null;
@@ -618,6 +736,25 @@ export function acertoPorCategoria(agora = Date.now()) {
     precisaoAlta: lim.get(x.categoria)?.precisao ?? null,
   }));
 }
+// (P7b) A amostra está viva? Quantos casos ENTRARAM hoje (dia UTC) por fonte e quantos foram enviados ao
+// dono. Só números: nenhum servidor, nenhuma pessoa. `candidatos`: quantos passaram pelo sorteio da fração
+// (decisões + não punidas), entrando ou não — com a amostra ligada e este número em zero, nenhum detector
+// está chamando a fila.
+export function diagnosticoDoDia(agora = Date.now()) {
+  const hoje = inicioDoDia(agora), k = contadorDoDia(hoje);
+  const entraram = Object.fromEntries(FONTES.map((f) => [f, k.fontes[f] ?? 0]));
+  return { ligada: !!cfg, entraram, total: FONTES.reduce((t, f) => t + entraram[f], 0), candidatos: k.vistos.total[0] + k.vistos.total[1],
+    enviados: db.filaEnviadosDesde(hoje), teto: porDia() };
+}
+const NOME_FONTE = { perfil: ["perfil", "profile", "perfil"], mensagem: ["mensagem", "message", "mensaje"], tema: ["tema", "topic", "tema"], imagem: ["imagem", "image", "imagen"] };
+export function linhaDeDiagnostico(ctx = ctxDono(), agora = Date.now()) {
+  const d = diagnosticoDoDia(agora);
+  if (!d.ligada) return tr(ctx, "🔎 Amostra do dono: **desligada**", "🔎 Owner's sample: **off**", "🔎 Muestra del dueño: **apagada**");
+  const fontes = FONTES.map((f) => `${nome(NOME_FONTE, f, ctx)} ${d.entraram[f]}`).join(" · ");
+  return tr(ctx, `🔎 Amostra hoje: entraram **${d.total}** (${fontes}) · enviados **${d.enviados}**/${d.teto}`,
+    `🔎 Sample today: **${d.total}** in (${fontes}) · sent **${d.enviados}**/${d.teto}`,
+    `🔎 Muestra hoy: entraron **${d.total}** (${fontes}) · enviados **${d.enviados}**/${d.teto}`);
+}
 export function resumoDoDia({ agora = Date.now(), mudancas = [], ctx = ctxDono() } = {}) {
   const ultima = Number(db.filaEstado("ultimaRodada") ?? 0) || inicioDoDia(agora) - DIA;
   const julgadosDesde = db.filaJulgados({ desde: ultima }).length;
@@ -625,6 +762,7 @@ export function resumoDoDia({ agora = Date.now(), mudancas = [], ctx = ctxDono()
   const pct = (x) => (x === null || x === undefined ? "—" : `${Math.round(x * 100)}%`);
   const linhas = [
     `${tr(ctx, "Julgados", "Judged", "Juzgados")} **${julgadosDesde}** · ${tr(ctx, "esperando", "waiting", "esperando")} **${pendentes}**`,
+    linhaDeDiagnostico(ctx, agora),   // (P7b) a amostra está viva? entraram hoje, por fonte, e enviados
   ];
   const cats = acertoPorCategoria(agora);
   if (cats.length) {

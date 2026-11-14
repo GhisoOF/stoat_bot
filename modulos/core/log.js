@@ -5,6 +5,8 @@ import { carimbo } from "./tempo.js";
 import * as relatorioHora from "../ferramentas/relatorio.js";
 import { canalDeOutroServidor } from "../moderacao/pertence.js";
 import { cdnDosAnexos } from "./anexos.js";
+import { numeroDoEnv } from "./env.js";
+import { paraCodigo } from "./seguranca.js";
 
 // Rótulos amigáveis de cada categoria
 export const EVENTOS = {
@@ -39,7 +41,30 @@ const CORES = {
   novidades: "#5865F2",   // (P2) as novidades da Judy e os avisos do dono do bot (anunciarNoLog)
 };
 
-const RESGATE_MAX_BYTES = Number(process.env.LOG_MIDIA_MAX_BYTES || 10 * 1024 * 1024);
+// (P7, deteccao B2) As mensagens que a PRÓPRIA Judy apagou (o automod), por ID: o `messageDelete` delas
+// não resgata mídia (regra do dono: o bot nunca copia a imagem que o automod apagou). Só memória, 10 min
+// por ID e teto de 2.000 (o evento chega em segundos).
+const APAGADA_MS = 10 * 60_000, APAGADAS_MAX = 2000;
+const apagadas = new Map();   // id da mensagem → quando
+export function marcarApagadaPeloBot(id, agora = Date.now()) {
+  if (typeof id !== "string" || !id) return;
+  apagadas.delete(id); apagadas.set(id, agora);
+  while (apagadas.size > APAGADAS_MAX) apagadas.delete(apagadas.keys().next().value);
+}
+export function apagadaPeloBot(id, agora = Date.now()) {
+  const t = typeof id === "string" ? apagadas.get(id) : undefined;
+  if (t === undefined) return false;
+  if (agora - t > APAGADA_MS) { apagadas.delete(id); return false; }
+  return true;
+}
+// Este servidor tem onde registrar a categoria? (canal de log configurado e a categoria ligada) — quem
+// faz trabalho caro só para o log (baixar mídia) pergunta ANTES.
+export function logLigado(ctx, categoria) {
+  const cfg = ctx?.config?.log;
+  return !!cfg?.canalId && cfg.eventos?.[categoria] !== false;
+}
+
+const RESGATE_MAX_BYTES = numeroDoEnv("LOG_MIDIA_MAX_BYTES");
 export async function resgatarMidias(atts, { baixar = fetch, subir } = {}) {
   const CDN = cdnDosAnexos();   // (P4.3) o CDN dos anexos, uma fonte só (core/anexos.js)
   const ids = [];
@@ -48,7 +73,8 @@ export async function resgatarMidias(atts, { baixar = fetch, subir } = {}) {
   for (const a of (atts ?? []).slice(0, 3)) {
     const id = a?.id ?? a?._id;
     const tipo = String(a?.metadata?.type ?? a?.content_type ?? "");
-    const nome = a?.filename ?? "midia";
+    // (P7) o nome do arquivo é texto do usuário e vai ao canal de log: sem crase, quebra de linha nem markdown de link
+    const nome = paraCodigo(a?.filename ?? "midia", 60).replace(/[\[\]()<>]/g, "") || "midia";
     if (!id || !/image|video/i.test(tipo)) continue;
     if ((a?.size ?? 0) > RESGATE_MAX_BYTES) { perdidas.push(`${nome} (grande demais para reanexar)`); continue; }
     try {
@@ -60,7 +86,9 @@ export async function resgatarMidias(atts, { baixar = fetch, subir } = {}) {
       const novoId = await subir({ base64: bytes.toString("base64"), mime, nome });
       if (novoId) ids.push(novoId); else perdidas.push(nome);
     } catch (e) {
-      perdidas.push(`${nome} (${e?.message ?? "irrecuperável"})`);
+      // (P7, R10) o erro cru (`Autumn HTTP … corpo`, ECONNREFUSED com endereço) fica no log local
+      console.warn("[LOG] mídia não resgatada:", e?.message ?? e);
+      perdidas.push(`${nome} (irrecuperável)`);
     }
   }
   return { ids, perdidas };

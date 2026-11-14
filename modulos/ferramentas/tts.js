@@ -1,7 +1,7 @@
 
 import { resolverCanal } from "../core/ids.js";
 import { citar, citarInterno } from "../core/aliases.js";
-import { servidorNaLista } from "../core/env.js";
+import { servidorNaLista, numeroDoEnv } from "../core/env.js";   // (P7b) os números do .env pela tabela do env.js
 import { tr, lingua } from "../core/i18n.js";
 import { chamarApi } from "../core/stoat-api.js";
 import * as abrev from "../core/abreviacoes.js";
@@ -33,8 +33,8 @@ function motivoDaVoz(e, ctx, message) {
 
 // (24 out 2026) sem espera por pessoa por padrão — "está atrapalhando". `&tts cooldown <s>`
 // ou TTS_COOLDOWN_MS liga de novo, se um servidor quiser.
-const COOLDOWN_MS = Number(process.env.TTS_COOLDOWN_MS || 0);
-const MAX_CHARS   = Number(process.env.TTS_MAX_CHARS || 400);
+const COOLDOWN_MS = numeroDoEnv("TTS_COOLDOWN_MS");
+const MAX_CHARS   = numeroDoEnv("TTS_MAX_CHARS");
 
 // o teto por minuto do canal, em texto (0 = desligado, o padrão desde 24 out 2026)
 function tetoTxt(c, l) {
@@ -178,7 +178,7 @@ async function chamar(rota, corpo = null, metodo = "POST") {
     method: metodo,
     headers: { "content-type": "application/json", ...(VOZ_CHAVE ? { "x-chave": VOZ_CHAVE } : {}) },
     body: corpo ? JSON.stringify(corpo) : undefined,
-    signal: AbortSignal.timeout(Number(process.env.TTS_TIMEOUT_MS || 40_000)),
+    signal: AbortSignal.timeout(numeroDoEnv("TTS_TIMEOUT_MS")),
   });
   const dados = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(dados?.erro ?? `HTTP ${res.status}`);

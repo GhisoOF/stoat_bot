@@ -1,7 +1,7 @@
 // temporarios.js — os temporários das escritas atômicas do bot (3 nov 2026, P5, integração).
 //
 // O bot grava alguns arquivos ao lado do banco de forma atômica: escreve num temporário na mesma
-// pasta e renomeia por cima (treino.js, bateria.js, bateria-avisos.js; o cache da blocklist em
+// pasta e renomeia por cima (treino.js, bateria.js, frases.js, bateria-avisos.js; o cache da blocklist em
 // indice-dominios.js). Se o processo morre no meio (restart, SIGKILL, fim de uma suíte de teste),
 // o temporário ficava para sempre — a rodada de testes deixava ~15 em /tmp a cada vez.
 //
@@ -15,7 +15,7 @@ import { readdirSync, lstatSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 // `.<arquivo>.<pid>.<aleatório base36>.tmp` e `blocklist-cache.bin.tmp` — nada além disso
-export const PADRAO = /^(?:\.(?:bateria-treino\.jsonl|bateria-imagens\.jsonl|bateria-aviso\.chave)\.\d{1,10}\.[0-9a-z]{1,16}|blocklist-cache\.bin)\.tmp$/;
+export const PADRAO = /^(?:\.(?:bateria-treino\.jsonl|bateria-imagens\.jsonl|bateria-frases\.jsonl|bateria-aviso\.chave)\.\d{1,10}\.[0-9a-z]{1,16}|blocklist-cache\.bin)\.tmp$/;
 export const IDADE_MS = 10 * 60_000;
 
 const emEscrita = new Set();

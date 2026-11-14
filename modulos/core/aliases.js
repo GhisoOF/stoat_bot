@@ -115,12 +115,19 @@ const familia = (tabela, canonico, token) => {
 };
 
 // Traduz um CAMINHO de subcomandos (inglês → interno), descendo pelas famílias.
+// (12 nov 2026, P7) A tradução de um subcomando só por chave PRÓPRIA do mapa e só para texto: `&xp
+// __proto__` e `&fuso constructor` achavam o protótipo do objeto, o argumento virava um objeto/função e o
+// handler estourava ("Erro inesperado" na tela, de qualquer membro).
+const doMapa = (mapa, chave) => {
+  const v = mapa && Object.hasOwn(mapa, chave) ? mapa[chave] : null;
+  return typeof v === "string" ? v : null;
+};
 function traduzirCaminho(canonico, args, inicio = 0, max = 4) {
   const saida = [...args];
   let mapa = SUB[canonico] ?? {};
   for (let i = inicio; i < Math.min(saida.length, inicio + max); i++) {
     if (typeof saida[i] !== "string") break;
-    const pt = mapa[saida[i].toLowerCase()];
+    const pt = doMapa(mapa, saida[i].toLowerCase());
     if (pt) saida[i] = pt;
     const prox = familia(SUB, canonico, String(saida[i]).toLowerCase());
     if (prox) mapa = { ...(SUB[canonico] ?? {}), ...prox };
@@ -147,7 +154,7 @@ export function normalizarArgs(canonico, args, CANONICO = {}) {
   const traduz = (i) => {
     const bruto = saida[i];
     if (typeof bruto !== "string") return;
-    const pt = mapa[bruto.toLowerCase()];
+    const pt = doMapa(mapa, bruto.toLowerCase());
     if (pt) saida[i] = pt;
   };
 
@@ -164,7 +171,8 @@ export function normalizarArgs(canonico, args, CANONICO = {}) {
 // Canônico do comando a partir de qualquer alias conhecido.
 function canonicoDe(nome, CANONICO = {}) {
   const n = String(nome ?? "").toLowerCase();
-  return CANONICO[n] ?? COMANDO_EXTRA[n] ?? n;
+  // (P7) só chave própria das duas tabelas (`constructor`, `__proto__` não são comando)
+  return (Object.hasOwn(CANONICO, n) ? CANONICO[n] : undefined) ?? (Object.hasOwn(COMANDO_EXTRA, n) ? COMANDO_EXTRA[n] : undefined) ?? n;
 }
 
 const PLACEHOLDER_EN = {
@@ -392,7 +400,9 @@ const NOME_PARA_ID = (() => {
   }
   return m;
 })();
-export const idDoNome = (nome) => { const n = String(nome ?? "").toLowerCase(); return NOME_PARA_ID[n] ?? COMANDO_EXTRA[n] ?? n; };
+// (P7) só chave própria: `idDoNome("constructor")` devolvia a função Object (e o &help estourava)
+const proprio = (mapa, chave) => (Object.hasOwn(mapa, chave) && typeof mapa[chave] === "string" ? mapa[chave] : undefined);
+export const idDoNome = (nome) => { const n = String(nome ?? "").toLowerCase(); return proprio(NOME_PARA_ID, n) ?? proprio(COMANDO_EXTRA, n) ?? n; };
 
 // `dica`: um texto maior de onde tirar o comando de contexto (as outras
 // páginas de uma ajuda paginada).

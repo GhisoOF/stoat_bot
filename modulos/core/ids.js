@@ -22,7 +22,8 @@ export function idEscrito(texto) {
 
 export function idValido(entrada) {
   const id = limparId(entrada);
-  return ULID.test(id) ? id : "";
+  // (P7) sempre em maiúsculas, como o `idEscrito`: o ID gravado em minúsculas (isento, ignorado) nunca casava
+  return ULID.test(id) ? id.toUpperCase() : "";
 }
 
 // Explica o que veio errado — mensagens de erro que ajudam de verdade.
@@ -76,7 +77,9 @@ export function resolverCanal(entrada, { message, server } = {}) {
 }
 
 // Cargo: <%id>, <@&id>, ID ou nome (exato, depois parcial)
-export function resolverCargo(entrada, server) {
+// `exato` (P7, C9): para o comando que DÁ PODER (`&staff add`) — só menção, ID ou o nome inteiro. Antes
+// `&staff add ativ` promovia a staff o primeiro cargo que contém "ativ" ("Membros Ativos"), sem avisar.
+export function resolverCargo(entrada, server, { exato = false } = {}) {
   const bruto = String(entrada ?? "").trim();
   if (!bruto) return null;
 
@@ -91,7 +94,7 @@ export function resolverCargo(entrada, server) {
   for (const [rid, role] of lista) {
     const nome = (role?.name ?? "").toLowerCase();
     if (nome === alvo) return { id: rid, nome: role.name };
-    if (!parcial && nome.includes(alvo)) parcial = { id: rid, nome: role.name };
+    if (!exato && !parcial && nome.includes(alvo)) parcial = { id: rid, nome: role.name };
   }
   return parcial;
 }
@@ -153,7 +156,7 @@ export async function resolverUsuarioDetalhado(entrada, { message, server, clien
 
   // 3. Link de perfil: .../user/ID  ou  .../@ID
   const doLink = bruto.match(/(?:\/user\/|\/@)([0-9A-HJKMNP-TV-Z]{26})/i);
-  if (doLink) return { id: doLink[1], nome: null, fonte: "link" };
+  if (doLink) return { id: doLink[1].toUpperCase(), nome: null, fonte: "link" };
 
   // ── busca por NOME ──
   const alvo = minusculo(bruto.replace(/^@/, ""));
@@ -180,7 +183,10 @@ export async function resolverUsuarioDetalhado(entrada, { message, server, clien
       username: b?.user?.username ?? b?.username ?? null,
     })), "banido");
   } catch {}
-  try { juntar([...(client?.users?.values?.() ?? [])], "conhecido"); } catch {}
+  // (P7, C5 — R9) a busca por NOME fica no servidor: membros e banidos DESTE servidor (e a lista que quem
+  // chama entrega). Antes entrava o `client.users` inteiro: `&ban zecao` no servidor A bania (por ID)
+  // quem a Judy só conhecia do servidor B, e o "mais de uma pessoa" listava nome e ID de gente de fora.
+  // Quem não é daqui se alcança por ID ou menção.
   juntar(extras, "lista");
 
   const todos = [...vistos.values()];

@@ -34,14 +34,26 @@ export const _interno = { parseFeed: null };   // gancho de teste (opcional)
 // Título, resumo e link vêm de FORA (31 out 2026): passam aqui, uma vez, pelo
 // textoDeFora (sem ping em massa, sem link mascarado) e o link só se for http(s).
 const linkHttp = (u) => { try { const x = new URL(String(u ?? "")); return /^https?:$/.test(x.protocol) ? x.href : ""; } catch { return ""; } };
+// (12 nov 2026, P7) Tetos de ITENS (antes só havia o de bytes: 3 MB cabem ~50 mil itens, e cada um era um
+// INSERT síncrono e entrava numa comparação par a par — o bot inteiro parava dezenas de segundos):
+//   • por feed: só os primeiros MAX_ITENS_FEED (os feeds trazem o mais novo primeiro);
+//   • por ciclo de um servidor: no máximo MAX_NOVOS_CICLO notícias novas; o que passar NÃO é marcado
+//     como visto e entra no ciclo seguinte (nada se perde).
+export const MAX_ITENS_FEED = 200;
+const MAX_GUID = 500;
+// o guid só vale se for texto ou número (um <guid> com filhos chega como objeto e o INSERT lançava)
+const guidDe = (g) => (typeof g === "string" || typeof g === "number") ? String(g).trim().slice(0, MAX_GUID) : "";
 export function limparFeed(feed, url) {
+  const itens = Array.isArray(feed?.itens) ? feed.itens.slice(0, MAX_ITENS_FEED) : [];
   return {
-    titulo: textoDeFora(feed?.titulo || url, { max: 200 }),
-    itens: (feed?.itens ?? []).map((i) => ({
+    titulo: textoDeFora(String(feed?.titulo || url).replace(/\s+/g, " ").trim(), { max: 200 }),
+    itens: itens.map((i) => ({
       ...i,
-      titulo: textoDeFora(String(i.titulo ?? "").trim(), { max: 300 }),
-      resumo: textoDeFora(String(i.resumo ?? "").replace(/\s+/g, " ").trim(), { max: 400 }),
-      link: linkHttp(i.link),
+      guid: guidDe(i?.guid),
+      // o título numa linha só: com quebra de linha e `**` um item se desenhava como OUTRA notícia de outra fonte
+      titulo: textoDeFora(String(i?.titulo ?? "").replace(/\s+/g, " ").trim(), { max: 300 }),
+      resumo: textoDeFora(String(i?.resumo ?? "").replace(/\s+/g, " ").trim(), { max: 400 }),
+      link: linkHttp(i?.link),
     })),
   };
 }
@@ -55,8 +67,8 @@ async function parseFeed(url) {
   const feed = await new ParserRSS().parseString(await baixarFeed(url));
   return limparFeed({
     titulo: feed.title || url,
-    itens: (feed.items || []).map((i) => ({
-      guid:  i.guid || i.id || i.link || i.title,
+    itens: (feed.items || []).slice(0, MAX_ITENS_FEED).map((i) => ({
+      guid:  [i.guid, i.id, i.link, i.title].find((g) => guidDe(g)) ?? "",
       titulo: i.title || "",
       link:  i.link || "",
       data:  i.isoDate || i.pubDate || null,
@@ -97,6 +109,7 @@ const semUrl = (t) => String(t ?? "").replace(/https?:\/\/\S+/g, "‹url›");
 
 export const HORARIO_PADRAO = "21:00";
 const MAX_PENDENTES = MAX_ITENS * 4;   // a fila do dia (o telejornal mostra até MAX_ITENS)
+export const MAX_NOVOS_CICLO = MAX_PENDENTES;   // (P7) novas por ciclo de um servidor: o que cabe na fila do dia
 const MAX_URGENTES = 20, MAX_TERMO = 40;
 
 // o horário salvo ("21:00") e o fuso do servidor
@@ -139,15 +152,32 @@ function palavrasDoAssunto(item) {
 // Grupos do mesmo assunto em 3+ fontes (feeds diferentes): dois itens são do mesmo
 // assunto quando o título deles divide 2+ palavras do assunto. Só valem os grupos com
 // algum item novo (`novo: true`). Devolve listas de itens.
+const MAX_ITENS_POR_PALAVRA = 60;
 export function assuntosEmAlta(itens, minFontes = 3) {
   const pal = itens.map(palavrasDoAssunto);
   const pai = itens.map((_, i) => i);
-  const raiz = (i) => (pai[i] === i ? i : (pai[i] = raiz(pai[i])));
-  for (let i = 0; i < itens.length; i++) for (let j = i + 1; j < itens.length; j++) {
-    if (itens[i].feedId === itens[j].feedId) continue;
-    let comuns = 0;
-    for (const w of pal[i]) if (pal[j].has(w) && ++comuns >= 2) break;
-    if (comuns >= 2) pai[raiz(i)] = raiz(j);
+  // (P7) iterativa, com compressão de caminho: a recursiva estourava a pilha a partir de ~12 mil itens encadeados
+  const raiz = (i) => {
+    let r = i;
+    while (pai[r] !== r) r = pai[r];
+    while (pai[i] !== r) { const prox = pai[i]; pai[i] = r; i = prox; }
+    return r;
+  };
+  // (P7) sem comparar par a par: um índice palavra → itens; só os pares que dividem alguma palavra são
+  // olhados, e a palavra que está em itens demais (não distingue assunto) fica com teto de pares
+  const porPalavra = new Map();
+  pal.forEach((p, i) => { for (const w of p) { let l = porPalavra.get(w); if (!l) porPalavra.set(w, (l = [])); l.push(i); } });
+  const comuns = new Map();   // "i:j" → quantas palavras em comum
+  for (const lista of porPalavra.values()) {
+    if (lista.length < 2 || lista.length > MAX_ITENS_POR_PALAVRA) continue;
+    for (let a = 0; a < lista.length; a++) for (let b = a + 1; b < lista.length; b++) {
+      const i = lista[a], j = lista[b];
+      if (itens[i].feedId === itens[j].feedId) continue;
+      const k = i * itens.length + j;
+      const n = (comuns.get(k) ?? 0) + 1;
+      comuns.set(k, n);
+      if (n === 2) pai[raiz(i)] = raiz(j);
+    }
   }
   const grupos = new Map();
   itens.forEach((it, i) => { const r = raiz(i); if (!grupos.has(r)) grupos.set(r, []); grupos.get(r).push(it); });
@@ -185,11 +215,13 @@ async function coletarNovos(serverId) {
   const feeds = db.listarFeeds(serverId);
   const novos = [];   // { feedId, feedTitulo, titulo, link, data, resumo, categoria }
   for (const f of feeds) {
+    if (novos.length >= MAX_NOVOS_CICLO) break;   // (P7) o resto fica para o ciclo seguinte (não foi marcado como visto)
     try {
       const feed = await parseFeed(f.url);
       const tituloFeed = textoDeFora(f.titulo || feed.titulo || f.url, { max: 200 });
       for (const item of feed.itens) {
         if (!item.guid) continue;
+        if (novos.length >= MAX_NOVOS_CICLO) break;
         if (db.marcarVisto(f.id, item.guid)) {   // true = era novo
           novos.push({ feedId: f.id, feedTitulo: tituloFeed, categoria: categoriaDoItem(item, f.categoria),
             titulo: item.titulo, link: item.link, data: item.data, resumo: item.resumo });
@@ -337,24 +369,35 @@ export function proximoTrabalho(agora = Date.now(), configDe = ctxAgendador?.con
   return Math.max(t, agora + 1000);
 }
 
+// (12 nov 2026, P7) Um servidor que falha não tira a vez dos seguintes, e a hora da leitura é anotada
+// MESMO com erro: antes a exceção pulava o `ultimaColeta = agora`, o `proximoTrabalho` devolvia
+// "agora + 1 s" e os feeds de todos os servidores eram baixados de novo a cada segundo.
+// O telejornal que falhou é tentado de novo na leitura seguinte (até 1 h depois), nunca em laço.
 async function tick() {
   timer = null;
   const ctx = ctxAgendador;
+  if (!ctx) return;
+  const agora = Date.now();
+  const coletar = agora - ultimaColeta >= INTERVALO_MS - 1000;
   try {
-    const agora = Date.now();
-    const coletar = agora - ultimaColeta >= INTERVALO_MS - 1000;
     const servidores = [...new Set(db.todosOsFeeds().map((f) => f.serverId))].filter(servidorPermitido);
     for (const sid of servidores) {
-      const cfg = ctx.configDoServidor ? ctx.configDoServidor(sid) : null;
-      if (!getCanalId(cfg)) continue;
-      // fora da hora de ler, só entra quem tem o telejornal devido
-      if (!coletar && !telejornalDevido(cfg, agora)) continue;
-      const r = await rodarCiclo(sid, ctx, { agora });
-      if (r.ok && (r.urgentes || r.publicados)) console.log(`[RSS] ${sid}: ${r.urgentes} urgente(s), ${r.publicados} no telejornal`);
+      try {
+        const cfg = ctx.configDoServidor ? ctx.configDoServidor(sid) : null;
+        if (!getCanalId(cfg)) continue;
+        // fora da hora de ler, só entra quem tem o telejornal devido
+        if (!coletar && !telejornalDevido(cfg, agora)) continue;
+        const r = await rodarCiclo(sid, ctx, { agora });
+        if (r.ok && (r.urgentes || r.publicados)) console.log(`[RSS] ${sid}: ${r.urgentes} urgente(s), ${r.publicados} no telejornal`);
+      } catch (err) {
+        registrarErro("RSS", err);
+      }
     }
-    if (coletar) { ultimaColeta = agora; db.limparVistosAntigos(30); }
+    if (coletar) db.limparVistosAntigos(30);
   } catch (err) {
     registrarErro("RSS", err);
+  } finally {
+    if (coletar) ultimaColeta = agora;
   }
   armarAgendador();
 }

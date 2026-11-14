@@ -1,6 +1,8 @@
 import 'dotenv/config';
 import './modulos/core/log-anonimo.js';   // privacidade: IDs do Stoat viram pseudônimo no log
 import './modulos/core/env.js';
+// (P7, C2) token e .env conferidos ANTES de qualquer outro módulo: inválido para o boot com a lista (código 1)
+import './modulos/core/boot-env.js';
 import { instalar as instalarRitmoDaApi } from './modulos/core/ritmo-api.js';
 // (22 out 2026) o limite de pedidos do Stoat (5 a cada 10 s em /servers): espera em vez de falhar
 instalarRitmoDaApi();
@@ -84,14 +86,14 @@ import { vigiarConexao } from "./modulos/core/vida.js";
 import { comandosPorLinha, mensagemDaLinha } from "./modulos/core/lote.js";
 import * as relatorioHora from "./modulos/ferramentas/relatorio.js";
 import { descreverErro } from "./modulos/core/erros.js";
-import { problemasDoEnv, avisosDoEnv, numero } from "./modulos/core/env.js";
+import { numeroDoEnv, ligado } from "./modulos/core/env.js";
 import * as confianca from "./modulos/moderacao/confianca.js";
 import * as revisao from "./modulos/moderacao/revisao.js";   // (31 out 2026, P3a) a amostra diária do dono do bot
 import { soDoDono, funcionaNaDM } from "./modulos/moderacao/visao.js";   // (P4) o nível "dono" de cada comando (o MAPA)
 import { pedirDM, idiomaDoDono } from "./modulos/core/dono.js";
 import * as casosStaff from "./modulos/moderacao/casos-staff.js";
 import * as bateriaAvisos from "./modulos/moderacao/bateria-avisos.js";   // (2 nov 2026, P4.4) os avisos da bateria na DM do dono   // (31 out 2026, P3a) os casos duvidosos com a staff de cada servidor
-import { semPingEmMassa } from "./modulos/core/seguranca.js";
+import { semPingEmMassa, paraCodigo, urlSemMencao } from "./modulos/core/seguranca.js";
 
 const PREFIXO     = "&";
 const CONFIG_PATH = process.env.CONFIG_PATH || "./automod-config.json";
@@ -153,7 +155,8 @@ client.on("connected", () => {
 });
 client.on("disconnected", () => console.warn("[CONN] ⚠️ DESCONECTADO do Stoat — aguardando reconexão…"));
 
-const INATIVIDADE_MS = numero("INATIVIDADE_MS", 600000, { min: 60000, inteiro: true }); // 10 min sem eventos → reinicia
+// (P7, C2) os números do .env já foram conferidos no boot-env.js (o 1º import): aqui só se lê
+const INATIVIDADE_MS = numeroDoEnv("INATIVIDADE_MS"); // 10 min sem eventos → reinicia
 setInterval(() => {
   const ocioso = Date.now() - ultimoEvento;
 
@@ -167,7 +170,7 @@ setInterval(() => {
   }
 }, 60000);
 
-const HEARTBEAT_MS = numero("HEARTBEAT_MS", 300000, { min: 10000, inteiro: true }); // 5 min
+const HEARTBEAT_MS = numeroDoEnv("HEARTBEAT_MS"); // 5 min
 setInterval(() => {
   const ociosoMin = Math.round((Date.now() - ultimoEvento) / 60000);
   const mem = Math.round(process.memoryUsage().rss / 1048576);
@@ -220,7 +223,9 @@ async function enviarEmbedUnico(channel, { title, description, colour = COR.info
   const exibicao = imagem ? midia.comoExibir(imagem) : null;
   const payload = { embeds: [base] };
   if (exibicao?.modo === "media") payload.embeds = [{ ...base, media: exibicao.id }];
-  else if (exibicao?.modo === "link") payload.content = midia.formatarLinkConteudo(exibicao.url, ocultarLink);
+  // (P7) o link da imagem sai em TEXTO COMUM (que notifica menção): `@everyone` e `<%cargo>` na URL
+  // (`&embed imagem:`, a imagem das boas-vindas) iam crus — agora codificados na URL e neutralizados
+  else if (exibicao?.modo === "link") payload.content = semPingEmMassa(midia.formatarLinkConteudo(urlSemMencao(exibicao.url), ocultarLink), { maxMencoes: 0 });
   if (Array.isArray(anexos) && anexos.length) payload.attachments = anexos.slice(0, 4);
 
   try {
@@ -245,7 +250,8 @@ async function enviarEmbedUnico(channel, { title, description, colour = COR.info
     // fallback: texto puro, ainda mais curto
     try {
       // texto comum NOTIFICA menção (embed não): sem @everyone nem cargo (15 out 2026)
-      return await channel.sendMessage(semPingEmMassa([title, desc].filter(Boolean).join("\n").slice(0, 1500)));
+      // (P7) nenhuma menção a pessoa também: o texto pode ser o de uma mensagem apagada, com as menções dela
+      return await channel.sendMessage(semPingEmMassa([title, desc].filter(Boolean).join("\n").slice(0, 1500), { maxMencoes: 0 }));
     } catch (err3) {
       console.error("[EMBED] Fallback de texto também falhou:", erroStr(err3));
     }
@@ -358,9 +364,29 @@ function criarContexto(serverId = null) {
   };
 }
 
+// (P7) A tabela de comandos só responde por nome PRÓPRIO: `rotas["__proto__"]` e `CANONICO["constructor"]`
+// devolviam o protótipo do objeto. `temRota` e `nomeCanonico` são as duas portas de leitura.
+const temRota = (nome) => typeof nome === "string" && Object.hasOwn(rotas, nome);
+const nomeCanonico = (nome) => (Object.hasOwn(CANONICO, nome) ? CANONICO[nome] : nome);
+
+// (P7, deteccao B2 — regra do dono: o bot nunca copia imagem que o automod apagou) A mensagem entregue ao
+// automod: igual à original, mas o `delete()` dela anota o ID (core/log.js) — o `messageDelete` que vem em
+// seguida sabe que foi a Judy que apagou e NÃO resgata a mídia. Proxy (e não cópia) pelo mesmo motivo do
+// lote.js: as classes da stoat.js têm campos privados.
+function comMarcaDeApagada(message) {
+  return new Proxy(message, {
+    get(alvo, chave) {
+      const v = Reflect.get(alvo, chave, alvo);
+      if (typeof v !== "function") return v;
+      if (chave === "delete") return (...a) => { log.marcarApagadaPeloBot(alvo.id); return v.apply(alvo, a); };
+      return v.bind(alvo);
+    },
+  });
+}
+
 // "Você quis dizer": no empate, o nome do comando vence o apelido (ver core/parecido.js)
 function comandoParecido(digitado, nomes) {
-  return maisParecido(digitado, nomes, { secundario: (n) => !!CANONICO[n] });
+  return maisParecido(digitado, nomes, { secundario: (n) => Object.hasOwn(CANONICO, n) });
 }
 
 // Os comandos vêm do registro (modulos/comandos/, 17 out 2026): cada um é
@@ -388,24 +414,40 @@ client.on("ready", async () => {
   console.info(`Token loaded: ${!!process.env.BOT_TOKEN}`);
   ultimoEvento = Date.now();
 
+  // Privacidade (P2): servidores de onde a Judy saiu enquanto estava desligada (ou DESCONECTADA —
+  // P7: antes só no 1º `ready`, e a saída durante uma queda de conexão só era vista no próximo reinício)
+  // entram na contagem de 30 dias; os que ela voltou saem dela. Os que passaram dos 30 dias são
+  // apagados (agora e a cada 6 h).
+  const conferirSaidas = () => {
+    try {
+      if (client.servers?.size) {
+        const r = retencao.conferirSaidas(client.servers.keys());
+        if (r.saiu || r.voltou) console.info(`[PRIVACIDADE] saídas: ${r.saiu} servidor(es) novo(s) na contagem de ${retencao.DIAS_APOS_SAIDA} dias, ${r.voltou} voltaram`);
+      }
+    } catch (e) { console.error("[PRIVACIDADE] conferir saídas:", e?.message); }
+  };
+
   if (jaInicializou) {
     console.info("[BOOT] Reconexão — inicialização pesada já feita, pulando.");
+    conferirSaidas();
+    return;
+  }
+
+  // (P7, C1) Banco que não abre (volume cheio ou só leitura, permissão, arquivo corrompido): falha alto
+  // e SAI — o Docker reinicia o container. Antes a exceção virava "promessa rejeitada", o processo
+  // ficava de pé sem moderar nem responder (toda mensagem estourava) e o `[VIVO] bot ativo` continuava
+  // saindo. `jaInicializou` só depois de o banco abrir.
+  try {
+    store.inicializar(CONFIG_PATH); // abre o banco e migra o config antigo
+  } catch (e) {
+    console.error(`[BOOT] ❌ O banco de dados não abriu — encerrando (o supervisor reinicia o container). Confira o volume /data (espaço, permissão, arquivo): ${e?.message ?? e}`);
+    process.exit(1);
     return;
   }
   jaInicializou = true;
-
-  store.inicializar(CONFIG_PATH); // abre o banco e migra o config antigo
   cfgGlobal = store.getGlobal();
 
-  // Privacidade (P2): servidores de onde a Judy saiu enquanto estava desligada
-  // entram na contagem de 30 dias; os que ela voltou saem dela. Os que passaram
-  // dos 30 dias são apagados (agora e a cada 6 h).
-  try {
-    if (client.servers?.size) {
-      const r = retencao.conferirSaidas(client.servers.keys());
-      if (r.saiu || r.voltou) console.info(`[PRIVACIDADE] saídas: ${r.saiu} servidor(es) novo(s) na contagem de ${retencao.DIAS_APOS_SAIDA} dias, ${r.voltou} voltaram`);
-    }
-  } catch (e) { console.error("[PRIVACIDADE] conferir saídas:", e?.message); }
+  conferirSaidas();
   const limparSaidas = () => {
     try {
       // os servidores em que ela está agora nunca são apagados, marcados ou não
@@ -535,7 +577,7 @@ async function tratarMensagem(message) {
   ultimoEvento = Date.now();   // prova de vida: recebemos um evento
   if (message.authorId === client.user.id) return;
 
-  if (cfgGlobal.debug === true && process.env.MSG_LOG !== "off") {
+  if (cfgGlobal.debug === true && ligado("MSG_LOG", true)) {
     const c = message.content ?? "";
     const resumo = c.length > 120 ? c.slice(0, 120) + `… (+${c.length - 120})` : c;
     console.log(`[MSG] ${message.authorId} no canal ${message.channelId}: ${JSON.stringify(resumo)}`);
@@ -566,16 +608,32 @@ async function tratarMensagem(message) {
   // automod inteiro: `&ping <convite>`, `&help <12 menções>`, um golpe colado
   // depois de `&rank`… (15 out 2026). A staff continua isenta lá dentro, e os
   // filtros de ritmo ficam de fora (dez comandos seguidos não são flood).
+  // (12 nov 2026, P7 — bloqueava) O automod roda UMA vez, na mensagem INTEIRA, antes de qualquer
+  // despacho. Antes só se olhava a 1ª palavra da mensagem: `&zzz` + quebra de linha + `&ping <convite>`
+  // passava por todos os filtros (a 1ª linha não é comando, e as linhas do lote pulavam o automod). E a
+  // linha que não era comando passava pelo automod completo como mensagem separada: uma mensagem de 5
+  // linhas contava 5 no anti-spam, e 3 linhas iguais eram "repetiu 3 vezes".
+  //   • algum comando de verdade na mensagem → os filtros de CONTEÚDO (e os temas), na mensagem inteira;
+  //   • lote sem comando nenhum (comandos de outro bot) → o automod completo, como UMA mensagem;
+  //   • as linhas do lote (`__lote`) nunca chamam o automod de novo.
+  const lote = message.__lote ? null : comandosPorLinha(message.content, PREFIXO);
   if (!message.__lote && message.content?.startsWith(PREFIXO)) {
-    const primeira = message.content.slice(PREFIXO.length).trim().split(/\s+/)[0]?.toLowerCase();
     // (P2) o nome antigo que virou atalho (`&log …`, `&acesso …`) também é comando
-    if (primeira && (rotas[primeira] || aliases.NOMES_DE_ATALHO.has(primeira)) && await engine.runAutomod(message, ctx, { soConteudo: true })) return;
+    const ehComando = (linha) => {
+      const p = linha.slice(PREFIXO.length).trim().split(/\s+/)[0]?.toLowerCase();
+      return !!p && (temRota(p) || aliases.NOMES_DE_ATALHO.has(p));
+    };
+    const algumComando = lote ? lote.some(ehComando) : ehComando(message.content);
+    if (algumComando) {
+      if (await engine.runAutomod(comMarcaDeApagada(message), ctx, { soConteudo: true, temas: true })) return;
+    } else if (lote) {
+      if (await engine.runAutomod(comMarcaDeApagada(message), ctx)) return;
+    }
   }
 
   // ── Vários comandos numa mensagem (um por linha) ──
   // Cada linha percorre o caminho inteiro de um comando — permissão,
   // restrição de canal, comando desativado —, uma depois da outra.
-  const lote = message.__lote ? null : comandosPorLinha(message.content, PREFIXO);
   if (lote) {
     for (const linha of lote) {
       try { await tratarMensagem(mensagemDaLinha(message, linha)); }
@@ -596,7 +654,9 @@ async function tratarMensagem(message) {
     const atalho = command ? aliases.resolverAtalho([command, ...args]) : null;
     if (atalho) { command = atalho.comando; args = atalho.args; }
   }
-  const handler = command ? rotas[command] : null;
+  // (P7) só nome PRÓPRIO da tabela: `&__proto__` e `&constructor` achavam o protótipo do objeto e
+  // viravam "Erro inesperado" (exceção no handler)
+  const handler = command && temRota(command) ? rotas[command] : null;
 
   if (!command && assistente.temSessao(message)) {
     try { if (await assistente.aoResponder(message, ctx)) return; }
@@ -605,8 +665,9 @@ async function tratarMensagem(message) {
 
   // (P4, 2 nov 2026) o chat IA saiu: mencionar a Judy é uma mensagem como outra
   // qualquer (passa pelo automod, conta XP) — ela não responde.
-  if (!handler) {
-    if (await engine.runAutomod(message, ctx)) return;
+  // (P7) a linha de um lote já passou pelo automod junto com a mensagem inteira (acima)
+  if (!handler && !message.__lote) {
+    if (await engine.runAutomod(comMarcaDeApagada(message), ctx)) return;
     // (P2, 31 out 2026) o &modia saiu: temas por IA são do `&automod sentinela assuntos` (dentro do runAutomod)
   }
 
@@ -620,21 +681,32 @@ async function tratarMensagem(message) {
 
   if (!command) return;            // mensagem normal, sem prefixo
 
-  if (!handler) {                  // tinha prefixo, mas o comando não existe
+  // (P7, C6 — decisão de 2 nov) Comando ou subcomando só do dono do bot, pedido por quem NÃO é o dono:
+  // para essa pessoa ele não existe. A resposta é a de qualquer palavra desconhecida — sem "só o dono",
+  // sem "você quis dizer" com nome de comando do dono — num servidor e na DM. (Antes: quatro redações de
+  // "Só o dono do bot", e `&bateri` sugeria `&bateria`.) Os handlers mantêm a checagem deles.
+  const ehDono = ehSuperAdmin(message.authorId);
+  const doDono = (nome) => { try { return soDoDono(nomeCanonico(aliases.resolverAtalho([nome])?.comando ?? nome), []); } catch { return false; } };
+  const escondido = !!handler && !ehDono && soDoDono(nomeCanonico(command), args);
+
+  if (!handler || escondido) {     // tinha prefixo, mas o comando não existe (ou não existe para quem pede)
     // (P2) o bot cresce pelo uso: a palavra (normalizada, sem o resto da mensagem) entra
     // na contagem mensal deste servidor — teto por servidor, some em 30 dias
-    if (!message.author?.bot) {
+    if (!message.author?.bot && !escondido) {
       try { dbIA.contarPalavraTentada(serverId, command); }
       catch (e) { console.error("[PALAVRAS]", e?.message); }
     }
     // "&xo top" → "você quis dizer &xp?" (o mais parecido, até 2 letras de diferença)
     // "&ship @a @b" → "&entretenimento ship @a @b": o subcomando só existe dentro da família
     // "&regras" → "&servidor regras" (idem cargos, canais, faq)
-    const daFamilia = entretenimento.subcomandoDe(command) ? `entretenimento ${command}`
+    const daFamilia = escondido ? null : entretenimento.subcomandoDe(command) ? `entretenimento ${command}`
       : servidorInfo.subcomandoDe(command) ? `servidor ${command}` : null;
     // (P2) os nomes antigos que viraram atalho (`&comando`, `&log`) também são sugeridos
     // (revisão P2) nunca o próprio nome (um atalho que é cabeça de si mesmo não sugere a si mesmo)
-    const parecido = daFamilia ?? comandoParecido(command, [...Object.keys(rotas), ...aliases.NOMES_DE_ATALHO].filter((n) => n !== command));
+    // (P7) nunca um comando do dono para quem não é o dono; e o subcomando escondido de um comando
+    // público (`&banglobal lista`) não sugere nada
+    const subEscondido = escondido && !doDono(command);
+    const parecido = subEscondido ? null : daFamilia ?? comandoParecido(command, [...Object.keys(rotas), ...aliases.NOMES_DE_ATALHO].filter((n) => n !== command && (ehDono || !doDono(n))));
     // o resto também: `&comado destivar ping` sugeria `&comando destivar ping`,
     // com o erro do subcomando intacto (17 out 2026)
     let resto = message.content.slice(PREFIXO.length + command.length);
@@ -646,18 +718,20 @@ async function tratarMensagem(message) {
       const certo = primeiro && aliases.corrigirSubcomando(tabela, primeiro);
       if (certo) resto = `${espaco}${certo}${depois}`;
     }
-    const sugestao = parecido ? `${PREFIXO}${parecido}${resto}` : null;
+    // (P7) o resto da mensagem é texto de usuário dentro de um `código` do bot: sem crase (uma crase
+    // fechava o código e o link mascarado saía no embed da Judy) e numa linha só
+    const sugestao = parecido ? paraCodigo(`${PREFIXO}${parecido}${resto}`, 120) : null;
     await sendEmbed(message.channel, tr(ctx, {
       title: "❓ Comando desconhecido",
-      description: (sugestao ? `Você quis dizer \`${sugestao.trim().slice(0, 120)}\`?\n\n` : "") + `Use \`${aliases.citar("help", "pt", PREFIXO)}\` para ver os comandos disponíveis.`,
+      description: (sugestao ? `Você quis dizer \`${sugestao}\`?\n\n` : "") + `Use \`${aliases.citar("help", "pt", PREFIXO)}\` para ver os comandos disponíveis.`,
       colour: COR.aviso,
     }, {
       title: "❓ Unknown command",
-      description: (sugestao ? `Did you mean \`${sugestao.trim().slice(0, 120)}\`?\n\n` : "") + `Use \`${aliases.citar("help", "en", PREFIXO)}\` to see the available commands.`,
+      description: (sugestao ? `Did you mean \`${sugestao}\`?\n\n` : "") + `Use \`${aliases.citar("help", "en", PREFIXO)}\` to see the available commands.`,
       colour: COR.aviso,
     }, {
       title: "❓ Comando desconocido",
-      description: (sugestao ? `¿Quisiste decir \`${sugestao.trim().slice(0, 120)}\`?\n\n` : "") + `Usa \`${aliases.citar("help", "es", PREFIXO)}\` para ver los comandos disponibles.`,
+      description: (sugestao ? `¿Quisiste decir \`${sugestao}\`?\n\n` : "") + `Usa \`${aliases.citar("help", "es", PREFIXO)}\` para ver los comandos disponibles.`,
       colour: COR.aviso,
     }));
     return;
@@ -668,7 +742,7 @@ async function tratarMensagem(message) {
 
   if (cfgGlobal.debug === true) console.log(`[CMD] Executando "${command}" (args: ${JSON.stringify(args)})`);
 
-  const canonico = CANONICO[command] ?? command;
+  const canonico = nomeCanonico(command);
 
   // (P4, 2 nov 2026, decisão do dono) comando ou subcomando só do dono do bot (o MAPA do visao.js):
   // só na DM com a Judy. Num servidor, o dono recebe uma linha e NADA roda (nem log, nem o handler);
@@ -754,24 +828,28 @@ function ehCanalDeVoz(message) {
   }
 
   // Log de tentativa de uso de comando (categoria "comandos")
+  // (P7, C8) a linha do comando é texto do membro dentro de um `código` da Judy, no canal da staff: sem
+  // crase (fechava o bloco e punha link mascarado e negrito no log), numa linha só e com 300 caracteres
+  // (um `&ping` de 1900 virava entrada paginada, com sessão de 7 dias no banco)
+  const linhaDoComando = paraCodigo(`${PREFIXO}${command}${args.length ? " " + args.join(" ") : ""}`, 300);
   await log.registrar(ctx, "comandos", {
     titulo: "⌨️ Comando usado",
     descricao: [
       `**Usuário:** <@${message.authorId}>`,
       `**Canal:** <#${message.channelId}>`,
-      `**Comando:** \`${PREFIXO}${command}${args.length ? " " + args.join(" ") : ""}\``,
+      `**Comando:** \`${linhaDoComando}\``,
     ].join("\n"),
     en: { titulo: "⌨️ Command used",
       descricao: [
         `**User:** <@${message.authorId}>`,
         `**Channel:** <#${message.channelId}>`,
-        `**Command:** \`${PREFIXO}${command}${args.length ? " " + args.join(" ") : ""}\``,
+        `**Command:** \`${linhaDoComando}\``,
       ].join("\n") },
     es: { titulo: "⌨️ Comando usado",
       descricao: [
         `**Usuario:** <@${message.authorId}>`,
         `**Canal:** <#${message.channelId}>`,
-        `**Comando:** \`${PREFIXO}${command}${args.length ? " " + args.join(" ") : ""}\``,
+        `**Comando:** \`${linhaDoComando}\``,
       ].join("\n") },
   });
 
@@ -780,8 +858,7 @@ function ehCanalDeVoz(message) {
   // fica sabendo pelo log (categoria própria, sempre ligada).
   const donoDoServidor = message.server?.ownerId ?? client.servers.get(serverId)?.ownerId ?? null;
   if (serverId && ehSuperAdmin(message.authorId) && donoDoServidor !== message.authorId) {
-    const linha = `\`${PREFIXO}${command}${args.length ? " " + args.join(" ") : ""}\``;
-    await log.registrarComandoDoDono(ctx, { autorId: message.authorId, canalId: message.channelId, linha });
+    await log.registrarComandoDoDono(ctx, { autorId: message.authorId, canalId: message.channelId, linha: `\`${linhaDoComando}\`` });
   }
 
   const argsFinais = aliases.normalizarArgs(canonico, args, CANONICO);
@@ -1144,22 +1221,33 @@ client.on("messageDelete", async (message) => {
     // ataque de 2 out, cada bandeira apagada voltava inteira no #log, que virou
     // um segundo canal de spam. Por autor: no máximo 3 resgates a cada 10 min, e
     // a mesma imagem (tamanho + dimensões) só uma vez.
+    // (12 nov 2026, P7 — regra do dono: o bot nunca copia imagem que o AUTOMOD apagou, só diz que havia)
+    //   • a mensagem que a Judy apagou (automod: sentinela, filtros, quarentena, temas) NÃO é baixada nem
+    //     re-enviada: antes, a imagem sexual/gore que o automod acabava de apagar voltava inteira no log;
+    //   • servidor sem canal de log (ou com a categoria `mensagens` desligada) não baixa nada: antes a
+    //     Judy baixava e subia a cópia para depois descobrir que não havia onde pôr.
     const anexosApagados = message?.attachments ?? [];
-    const freio = log.freioDeResgate(`${serverId}:${message?.authorId}`, anexosApagados);
-    const { ids: midias, perdidas } = await log.resgatarMidias(freio.resgatar, { subir: subirAnexo });
+    const comLog = log.logLigado(ctx, "mensagens");
+    const peloAutomod = log.apagadaPeloBot(message?.id);
+    const naoCopiadas = comLog && peloAutomod ? anexosApagados.length : 0;
+    const freio = comLog && !peloAutomod ? log.freioDeResgate(`${serverId}:${message?.authorId}`, anexosApagados) : { resgatar: [], segurados: 0 };
+    const { ids: midias, perdidas } = freio.resgatar.length ? await log.resgatarMidias(freio.resgatar, { subir: subirAnexo }) : { ids: [], perdidas: [] };
     const notaMidia =
       (midias.length ? `\n**Mídia:** ${midias.length} anexo(s) resgatado(s) abaixo` : "") +
       (perdidas.length ? `\n**Mídia não recuperável:** ${perdidas.join(", ")}` : "") +
+      (naoCopiadas ? `\n**Mídia não copiada:** ${naoCopiadas} anexo(s) — a mensagem foi apagada pelo automod` : "") +
       (freio.segurados ? `\n**Mídia não reenviada:** ${freio.segurados} anexo(s) — repetido(s) ou rajada do mesmo autor` : "");
     const notaMidiaEn =
       (midias.length ? `\n**Media:** ${midias.length} attachment(s) recovered below` : "") +
       (perdidas.length ? `\n**Media not recoverable:** ${perdidas.join(", ")}` : "") +
+      (naoCopiadas ? `\n**Media not copied:** ${naoCopiadas} attachment(s) — the message was deleted by the automod` : "") +
       (freio.segurados ? `\n**Media not re-sent:** ${freio.segurados} attachment(s) — repeated or a burst from the same author` : "");
     const textoEs = (message?.content ?? "").slice(0, 500) || "_(sin texto)_";
     const autorEs = message?.authorId ? `<@${message.authorId}>` : "_desconocido_";
     const notaMidiaEs =
       (midias.length ? `\n**Multimedia:** ${midias.length} adjunto(s) recuperado(s) abajo` : "") +
       (perdidas.length ? `\n**Multimedia no recuperable:** ${perdidas.join(", ")}` : "") +
+      (naoCopiadas ? `\n**Multimedia no copiada:** ${naoCopiadas} adjunto(s) — el mensaje fue borrado por el automod` : "") +
       (freio.segurados ? `\n**Multimedia no reenviada:** ${freio.segurados} adjunto(s) — repetido(s) o ráfaga del mismo autor` : "");
 
     await log.registrar(ctx, "mensagens", {
@@ -1174,6 +1262,17 @@ client.on("messageDelete", async (message) => {
   } catch (err) { console.error("[EVENTO][MSG_DELETE]", err?.message); }
 });
 
+// O que o log mostra de uma edição: até `max` caracteres de cada lado, a partir do ponto em que os
+// textos passam a diferir (com um pouco do que vem antes). Mensagem curta sai inteira, como sempre.
+function trechosDaEdicao(antes, agora, max = 300) {
+  let i = 0;
+  const n = Math.min(antes.length, agora.length);
+  while (i < n && antes[i] === agora[i]) i++;
+  const ini = i < max - 60 ? 0 : i - 60;
+  const corte = (t) => (ini ? "…" : "") + t.slice(ini, ini + max) + (ini && t.length > ini + max ? "…" : "");
+  return [corte(antes), corte(agora)];
+}
+
 // MENSAGEM EDITADA
 client.on("messageUpdate", async (message, anterior) => {
   ultimoEvento = Date.now();
@@ -1184,16 +1283,20 @@ client.on("messageUpdate", async (message, anterior) => {
     const serverId = await servidorDoCanal(canalId);
     if (!serverId) return;
 
-    const antes = (anterior?.content ?? "").slice(0, 300);
-    const agora = (message?.content ?? "").slice(0, 300);
-    if (antes === agora) return;   // edições sem mudança de texto (ex.: embeds)
+    // (P7) a comparação é do texto INTEIRO: antes os dois eram cortados em 300 e a edição depois do
+    // caractere 300 (um convite ou golpe acrescentado no fim) saía daqui sem automod e sem log. O corte
+    // fica só para a exibição — e mostra o trecho que mudou, não os 300 primeiros iguais.
+    const antesInteiro = String(anterior?.content ?? ""), agoraInteiro = String(message?.content ?? "");
+    if (antesInteiro === agoraInteiro) return;   // edições sem mudança de texto (ex.: embeds)
+    const [antes, agora] = trechosDaEdicao(antesInteiro, agoraInteiro);
 
     const ctx = criarContexto(serverId);
     const autor = message?.authorId ?? anterior?.authorId;
     // Editar também passa pelo automod (os filtros de conteúdo): antes, uma
     // mensagem inocente editada para um golpe ou um convite ficava lá.
+    // (P7) e pelos temas proibidos (`temas`), que só olhavam mensagem nova
     if (message?.content && typeof message.delete === "function") {
-      engine.runAutomod(message, ctx, { soConteudo: true })
+      engine.runAutomod(comMarcaDeApagada(message), ctx, { soConteudo: true, temas: true })
         .catch((e) => console.error("[AUTOMOD][edição]", descreverErro(e)));
     }
     await log.registrar(ctx, "mensagens", {
@@ -1294,28 +1397,11 @@ client.on("serverRoleDelete", async (server, roleId, cargo) => {
   } catch (err) { console.error("[EVENTO][ROLE_DELETE]", err?.message); }
 });
 
+// (P7, C2) o BOT_TOKEN e o .env são conferidos no core/boot-env.js, o primeiro import deste arquivo:
+// antes ficavam aqui, no FIM, depois dos timers e do handler de exceção (que engolia o erro).
 const TOKEN = process.env.BOT_TOKEN;
-if (!TOKEN || TOKEN.trim() === "" || TOKEN === "cole_seu_token_aqui") {
-  console.error("\n══════════════════════════════════════════════════════════");
-  console.error("❌ BOT_TOKEN não definido.");
-  console.error("   Defina a variável de ambiente BOT_TOKEN com o token do bot.");
-  console.error("   • Portainer/Dockge: adicione BOT_TOKEN no bloco 'environment' da stack.");
-  console.error("     Depois RECRIE o container — 'restart' não aplica variável nova.");
-  console.error("   • Rodando local: crie um .env no diretório de onde você chama o node.");
-  console.error("══════════════════════════════════════════════════════════\n");
-  process.exit(1);
-}
-// (31 out 2026, Regra do Reparo) .env inválido para o boot com a lista do que corrigir
-{
-  const problemas = problemasDoEnv();
-  if (problemas.length) {
-    console.error(`[ENV] O .env tem ${problemas.length} problema(s):\n  - ${problemas.join("\n  - ")}`);
-    process.exit(1);
-  }
-  for (const a of avisosDoEnv()) console.warn(`[ENV] ${a}`);
-}
 async function conectar(tentativa = 1) {
-  const MAX = numero("LOGIN_MAX_TENTATIVAS", 10, { min: 1, max: 1000, inteiro: true });
+  const MAX = numeroDoEnv("LOGIN_MAX_TENTATIVAS");
   try {
     await client.loginBot(TOKEN);
     console.info("[CONN] Login aceito pelo Stoat.");

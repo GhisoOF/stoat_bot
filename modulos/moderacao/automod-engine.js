@@ -15,6 +15,8 @@ import { editarCargos } from "../core/hierarquia.js";
 import * as imagemSentinela from "./imagem.js";
 import * as assuntos from "./assuntos.js";
 import * as segunda from "./segunda-analise.js";
+import * as revisao from "./revisao.js";
+import { numeroDoEnv } from "../core/env.js";   // (P7b) os números do .env pela tabela do env.js
 import { analisarCaracteres, analisarRepeticao, analisarDuplicata, digital, textoHumano, razaoDeCaixaAlta, ehSoRisada, RISADA_SEGUIDA, tituloComGrito } from "./caracteres.js";
 import { lingua, tr, idiomaDe } from "../core/i18n.js";
 // (P5, 3 nov 2026) os motivos no idioma do servidor, o classificador de texto e o tempo por mensagem
@@ -97,11 +99,17 @@ export const NUNCA_BLOQUEAR = new Set([
   "stoat.chat", "stt.gg", "stoatusercontent.com", "revolt.chat", "rvlt.gg", "revoltusercontent.com", "autumn.revolt.chat",
   "youtube.com", "youtu.be", "github.com", "githubusercontent.com", "google.com", "wikipedia.org", "wikimedia.org",
 ]);
-export function nuncaBloquear(dominio) {
-  const partes = String(dominio ?? "").toLowerCase().split(".");
-  for (let i = 0; i < partes.length - 1; i++) if (NUNCA_BLOQUEAR.has(partes.slice(i).join("."))) return true;
+// O domínio e cada domínio-pai, sem o TLD sozinho ("a.b.com" → "a.b.com", "b.com"). (P7, R11) sem
+// `split` + `slice(i).join(".")` por sufixo: cada sufixo é um corte só do texto.
+function* sufixosDe(dominio) {
+  const d = String(dominio ?? "");
+  for (let i = 0; i !== -1 && d.indexOf(".", i) !== -1; i = d.indexOf(".", i) + 1) yield i === 0 ? d : d.slice(i);
+}
+function estaNaLista(dominio, lista) {
+  for (const s of sufixosDe(dominio)) if (lista.has(s)) return true;
   return false;
 }
+export const nuncaBloquear = (dominio) => estaNaLista(String(dominio ?? "").toLowerCase(), NUNCA_BLOQUEAR);
 // Fonte de lista: só https (R10) — http deixa qualquer um no caminho trocar a lista.
 export const fonteValida = (url) => /^https:\/\/[^\s/]+\.[^\s]+$/i.test(String(url ?? ""));
 // O índice do disco com menos de 24 h não é baixado de novo no boot (R11).
@@ -109,7 +117,7 @@ const CACHE_FRESCO_MS = 24 * 3600_000;
 
 // A fonte é uma URL: busca pela trava anti-SSRF (IP conferido na conexão) e
 // com teto de tamanho — antes era um fetch cru, sem limite (12 out 2026).
-const MAX_LISTA_BYTES = Number(process.env.BLOCKLIST_MAX_MB || 200) * 1024 * 1024;
+const MAX_LISTA_BYTES = numeroDoEnv("BLOCKLIST_MAX_MB") * 1024 * 1024;
 async function baixarParaIndice(url, construtor, { buscar = buscarSeguro } = {}) {
   const res = await buscar(url, { signal: AbortSignal.timeout(90_000) });
   if (!res.ok) { res.descartar?.(); throw new Error(`HTTP ${res.status}`); }
@@ -195,23 +203,27 @@ export async function rebuildBlocklist(ctx, { forcar = false } = {}) {
   return { pulou: false, falharam, total: novo.size };
 }
 
-function extrairDominios(content) {
-  const out = [];
-  for (let token of (content ?? "").split(/\s+/)) {
-    if (!token) continue;
-    token = token.replace(/^https?:\/\//i, "");       // remove esquema
-    token = token.split(/[/?#]/)[0];                  // mantém só o host
-    token = token.replace(/^www\./i, "");             // remove www.
-    token = token.replace(/^[^a-z0-9]+/i, "")         // pontuação à esquerda
-                 .replace(/[^a-z0-9]+$/i, "");        // pontuação à direita
-    token = token.toLowerCase();
-    if (!DOMINIO_VALIDO.test(token)) continue;
-    // Ignora IPs (ex.: 0.0.0.0): TLD de domínio real nunca é só números
-    const partes = token.split(".");
-    if (/^\d+$/.test(partes[partes.length - 1])) continue;
-    out.push(token);
+// Os domínios que aparecem no texto (sem repetição).
+// (P7, 12 nov 2026) antes: o texto era cortado só por espaço e o `https://` só saía do COMEÇO do pedaço —
+// o domínio bloqueado passava colado em markdown ou pontuação: `[clique](https://golpe…)`, `<https://…>`,
+// `(https://…)`, `olha:https://…`, `**https://…**`, `||https://…||`, entre aspas, com porta (`:443`),
+// com `user@` e com `\`. Agora cada sequência de caracteres de domínio (letra, número, ponto, hífen) é
+// uma candidata, onde quer que esteja — inclusive dentro do caminho de outro link (o redirecionador).
+// Custo linear (R10): uma passada, e nome com mais de 253 caracteres não é domínio (o DNS não resolve) —
+// antes "a.a.a.…" com 8.000 caracteres custava 246 ms entre esta função e a conferência dos sufixos.
+const RE_CANDIDATO_A_DOMINIO = /[a-z0-9.-]+/gi;
+const DOMINIO_MAX = 253;
+export function extrairDominios(content) {
+  const out = new Set();
+  for (const m of String(content ?? "").matchAll(RE_CANDIDATO_A_DOMINIO)) {
+    if (m[0].length > DOMINIO_MAX || !m[0].includes(".")) continue;
+    const d = m[0].toLowerCase().replace(/^[.-]+/, "").replace(/[.-]+$/, "").replace(/^www\./, "");
+    if (!DOMINIO_VALIDO.test(d)) continue;
+    // Ignora IPs e versões (0.0.0.0, 1.2.3): TLD de domínio real nunca é só números
+    if (/^\d+$/.test(d.slice(d.lastIndexOf(".") + 1))) continue;
+    out.add(d);
   }
-  return out;
+  return [...out];
 }
 
 async function resolverCanal(message, ctx) {
@@ -230,13 +242,7 @@ async function resolverCanal(message, ctx) {
 }
 
 // Um domínio está bloqueado se ele ou um domínio-pai estiver na lista
-function dominioBloqueado(dominio, blockedDomains) {
-  const partes = dominio.split(".");
-  for (let i = 0; i < partes.length - 1; i++) {
-    if (blockedDomains.has(partes.slice(i).join("."))) return true;
-  }
-  return false;
-}
+const dominioBloqueado = (dominio, blockedDomains) => estaNaLista(dominio, blockedDomains);
 
 // a digital de "mensagem só de risada" (nunca é igual a uma digital de texto: estas só têm letra,
 // número e espaço — de qualquer escrita desde o P6 — e nunca um caractere de controle)
@@ -381,6 +387,9 @@ export async function aplicarPunicao(ctx, opts) {
   // (P5) punição AUTOMÁTICA (ninguém da staff decidindo) que pode ser desfeita: lembrada para a segunda
   // análise do dono, se a staff a desfizer ou se ela falhar (quarentena) — segunda-analise.js
   const paraSegunda = !podeAplicar && pol.modo !== "avisar" && pol.modo !== "apagar" ? segunda.lembrarDoAutomod(opts, sidP) : null;
+  // (13 nov 2026, P7b) a amostra diária do dono: a decisão AUTOMÁTICA de julgamento (`opts.amostra`: o sentinela
+  // e o anti-ódio; regra fixa — convite, link, caixa alta, spam — não vai) passa pela fila, que sorteia. Só mede (R13).
+  if (!podeAplicar && opts.amostra === true) amostraDoDono(segunda.casoDoAutomod(opts, sidP), { origem: "detector", acao: pol.modo === "avisar" ? "alertado" : "punido" });
 
   const linhaNota = (nota != null)
     ? `\n**${tr(ctx, "Nota", "Score", "Puntuación")}:** ${nota.toFixed(1)}/10` : "";
@@ -606,6 +615,33 @@ export async function aplicarPunicao(ctx, opts) {
 // Padrão de dano (desafios, humilhação, doxxing): nada foi punido, mas a
 // soma das mensagens de uma pessoa merece olho humano. Mostra os trechos,
 // porque é a conversa inteira — não uma frase — que conta a história.
+// ── A amostra diária do dono do bot (P7b, 13 nov 2026) ──
+// Antes só o perfil e os temas chegavam à fila (revisao.js): o automod das mensagens e o sentinela de imagem
+// nunca chamavam `registrarCaso`, e mensagem não punida nunca passava por `amostrar` — o dono quase não tinha
+// o que julgar. Aqui a fila decide tudo (fração, tetos, sorteio do dia); desligada, não grava nada. O que o
+// dono responde só mede e treina: nada volta para cá (R13). Erro na fila nunca muda a moderação.
+function amostraDoDono(dados, extra) {
+  if (!dados) return null;
+  try { return revisao.registrarCaso({ ...dados, ...extra }).codigo; }
+  catch (e) { registrarErro("AUTOMOD:amostra", e); return null; }
+}
+// A imagem que o sentinela de imagem pontuou (imagem.js chama por `aoPontuar`): a que ele decidiu alertar é
+// uma decisão; a que passou, só se o sorteio das não punidas a pegar. Vai o link de origem no Stoat (o dono
+// abre lá; nada é copiado) e um resumo do anexo — nunca a descrição do modelo.
+const CATEGORIAS_DE_IMAGEM = new Set(["sexual", "gore", "arma", "odio"]);
+export async function amostraDaImagem(ctx, { userId, canalId, messageId, url, digital }, r) {
+  const serverId = ctx?.serverId ?? null;
+  if (!serverId || !r) return null;
+  const alertou = r.alertar === true && !!(await canalDaStaff(ctx));   // sem canal da staff o alerta não sai: não é "alertado"
+  if (!alertou && !revisao.amostrar({ serverId })) return null;
+  const cat = (r.categorias ?? []).find((c) => CATEGORIAS_DE_IMAGEM.has(c));
+  return amostraDoDono({
+    tipo: "imagem", categoria: cat ? `imagem:${cat}` : "imagem", serverId, userId, canalId, msgId: messageId ?? null,
+    nota: typeof r.nota === "number" ? Math.round(r.nota * 10) / 100 : null, detector: "imagem",
+    evidencia: { link: url, impressao: digital ? `imagem:${digital}` : null },
+  }, alertou ? { origem: "detector", acao: "alertado", certeza: "media" } : { origem: "amostra", acao: "nenhuma", certeza: "baixa" });
+}
+
 async function alertarPadraoDano(ctx, { server = null, userId, p }) {
   const { config, sendEmbed, COR, PREFIXO } = ctx;
   // (31 out 2026, R9) sem canal da staff, o alerta NÃO cai no canal público
@@ -982,12 +1018,12 @@ async function analisarMensagem(message, ctx, opts = {}) {
   // chave vira a categoria do caso (`automod:<chave>`) para a segunda análise do dono (área dados)
   const qual = (chave, params = {}) => ({ chave, params });
   const categoriaDe = (m) => `automod:${m.chave.toLowerCase()}`;
-  const barrar = async (pol, m, rotulo) => {
+  const barrar = async (pol, m, rotulo, { amostra = false } = {}) => {
     dbg(ctx, `  ✗ BLOQUEADA por ${rotulo}`);
     // quem apaga é o aplicarPunicao, uma vez só (15 out 2026: antes apagava
     // aqui E lá). Regra fixa apaga até no modo avisar — e agora o aviso diz isso.
     await aplicarPunicao(ctx, { server, channel: canal, message, userId, pol, motivo: motivoDe(m.chave, m.params), regraFixa: true,
-      tipo: "mensagem", categoria: categoriaDe(m) });
+      tipo: "mensagem", categoria: categoriaDe(m), amostra });
     return true;
   };
 
@@ -1012,7 +1048,8 @@ async function analisarMensagem(message, ctx, opts = {}) {
     const termo = rajada.acharOdio(content, am.antiOdio?.termos ?? []);
     dbg(ctx, `  [anti-ódio] ${termo ? "ACHOU termo da lista" : "nada"}`);
     // o termo não vai para o motivo: a punição é publicada no canal
-    if (termo) return barrar(am.antiOdio?.punicao, qual("odio"), "anti-ódio");
+    // (P7b) o anti-ódio é julgamento (lista de termos, pode errar): vai à amostra do dono; convite e link, não
+    if (termo) return barrar(am.antiOdio?.punicao, qual("odio"), "anti-ódio", { amostra: true });
   }
 
   // ── Enxurrada de emoji (o ataque colava ~170 emojis por mensagem) ──
@@ -1087,6 +1124,9 @@ async function analisarMensagem(message, ctx, opts = {}) {
   }
 
   // ── Conteúdo proibido (scorecard único: golpe/+18/gore/ilícito/CSAM) ──
+  // (P7b) para a amostra do dono: a nota que o sentinela deu (null = ele não olhou esta mensagem) e se o
+  // alerta à staff desta mensagem já entrou como caso
+  let notaSentinela = null, jaNaAmostra = false;
   if (am.antiScam?.enabled) {
     const rate = taxaPorSegundo(estado, userId, ctx.serverId ?? server?.id);
     // (P5) o classificador de texto (se houver o arquivo do modelo e CLASSIFICADOR_TEXTO≠0): as
@@ -1123,14 +1163,25 @@ async function analisarMensagem(message, ctx, opts = {}) {
         await alertarAdministracao(ctx, {
           server, canal, userId, sinal, faixa, nivel, nota: r.nota,
         });
+        // (P7b) alertada à staff e não punida: uma decisão do sentinela (a punida entra pelo aplicarPunicao).
+        // Sem canal da staff o alerta não saiu: não é "alertado" (a mensagem segue para o sorteio das não punidas)
+        if (r.nota < limiar && await canalDaStaff(ctx, server)) {
+          jaNaAmostra = true;
+          amostraDoDono(segunda.casoDoAutomod({ message, userId, nota: r.nota, tipo: "mensagem", categoria: categoriaDoConteudo(r.features) }, sid),
+            { origem: "detector", acao: "alertado", certeza: "media" });
+        }
       }
     }
+    notaSentinela = r.nota;
 
     if (r.nota >= limiar) {
       dbg(ctx, `  ✗ CONTEÚDO PROIBIDO (nota ${r.nota.toFixed(1)} ≥ ${limiar})`);
       await aplicarPunicao(ctx, { server, channel: canal, message, userId,
         pol: am.antiScam.punicao, motivo: motivoDe("conteudo"), nota: r.nota, grave: r.grave,
-        tipo: "mensagem", categoria: categoriaDoConteudo(r.features) });
+        tipo: "mensagem", categoria: categoriaDoConteudo(r.features),
+        // (13 nov 2026, P7b) o texto GRAVE não vai à amostra do dono: ele decidiu não ir atrás desse material, e o
+        // trecho iria à DM dele; a punição e o aviso à staff do servidor seguem iguais
+        amostra: !r.grave });
       return true;
     }
   } else {
@@ -1280,7 +1331,8 @@ async function analisarMensagem(message, ctx, opts = {}) {
   // Fica no FIM: o que já foi barrado não ocupa a fila do modelo.
   if (!soConteudo && imagemSentinela.deveAnalisar(config, sid, userId)) {
     for (const img of imagemSentinela.imagensDa(message)) {
-      imagemSentinela.agendar({ ctx, userId, canalId: message.channelId, messageId: message.id, url: img.url, digital: img.digital });
+      const tarefa = { ctx, userId, canalId: message.channelId, messageId: message.id, url: img.url, digital: img.digital };
+      imagemSentinela.agendar({ ...tarefa, aoPontuar: (r) => amostraDaImagem(ctx, tarefa, r) });   // (P7b) a amostra do dono
     }
   }
 
@@ -1290,11 +1342,20 @@ async function analisarMensagem(message, ctx, opts = {}) {
   // segundo plano: a mensagem não espera. Fica no FIM (15 out 2026): antes
   // rodava antes dos outros filtros, e a mesma mensagem levava dois avisos —
   // um do tema e outro do caps/link/etc.
-  if (!soConteudo && assuntos.temasAtivos(am.antiAssuntos).length) {
+  // (P7) `opts.temas`: a edição e o comando (soConteudo) também passam pelos temas — antes só a mensagem
+  // nova: editar para o tema proibido, ou escrevê-lo depois de `&ping`, passava
+  if ((!soConteudo || opts.temas === true) && assuntos.temasAtivos(am.antiAssuntos).length) {
     const p = assuntos.verificar({ ctx, server, canal, message, userId,
       aplicarPunicao: (opts) => aplicarPunicao(ctx, opts) });
     ultimaVerificacaoDeAssunto = p;
     p.catch((e) => console.error("[ASSUNTOS]", descreverErro(e)));
+  }
+
+  // (P7b) a amostra do dono: a mensagem que o sentinela olhou e ninguém puniu — uma chamada barata por
+  // mensagem (o sorteio de REVISAO_AMOSTRA vem antes de qualquer trabalho; 98% param no número sorteado)
+  if (!soConteudo && notaSentinela !== null && !jaNaAmostra && revisao.amostrar({ serverId: sid })) {
+    amostraDoDono(segunda.casoDoAutomod({ message, userId, nota: notaSentinela, tipo: "mensagem", categoria: "sentinela" }, sid),
+      { origem: "amostra", acao: "nenhuma", certeza: "baixa" });
   }
 
   dbg(ctx, "  ✓ Nenhuma violação detectada");

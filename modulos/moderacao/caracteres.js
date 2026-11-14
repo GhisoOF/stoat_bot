@@ -241,7 +241,11 @@ export const RISADA_SEGUIDA = { vezes: 3, janelaMs: 60_000 };
 // ("# Regras do servidor") e sigla ("# FAQ") passam.
 export const TITULO_MIN_LETRAS = 4;
 export function tituloComGrito(conteudo, limiar = 0.7) {
-  const titulos = String(conteudo ?? "").matchAll(/^ {0,3}#{1,6}[ \t]+(.+)$/gm);
+  // (P7, 12 nov 2026) antes a busca rodava no texto cru, e "# INSTALL" DENTRO de um bloco de código
+  // (comentário de shell/python) contava como título gigante em caixa alta. Código não é título: sai
+  // antes (os mesmos dois cortes do `textoHumano`; a quebra de linha fica, o título é por linha).
+  const semCodigo = String(conteudo ?? "").replace(/```[\s\S]*?```/g, "\n").replace(/`[^`\n]*`/g, " ");
+  const titulos = semCodigo.matchAll(/^ {0,3}#{1,6}[ \t]+(.+)$/gm);
   for (const [, resto] of titulos) {
     const t = textoHumano(resto);
     if (ehSoRisada(t)) return { tipo: "risada" };

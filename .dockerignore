@@ -36,5 +36,6 @@ blocklist-cache.bin
 /log-segredo.key
 /bateria-imagens.jsonl
 /bateria-treino.jsonl
+/bateria-frases.jsonl
 /bateria-aviso.chave
 /classificador-texto.json

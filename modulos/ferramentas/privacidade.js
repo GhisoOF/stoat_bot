@@ -2,6 +2,8 @@
 //
 // O que a Judy guarda sobre quem pergunta, e tudo o que a pessoa faz com isso num
 // lugar só: sair/voltar do XP e apagar tudo, em todos os servidores.
+// (P7b, 13 nov 2026) Os tickets: a tela mostra quantos a pessoa abriu e de quando; o apagar tira o motivo em
+// texto livre que ela escreveu (o registro do ticket fica para a staff, sem o texto — e a resposta diz).
 // (P4, 2 nov 2026) O chat IA saiu, e com ele a memória, o fio da conversa, o
 // sair/voltar da conversa, o perfil, o mapear, a gentileza extra e o esquecer: a Judy
 // não guarda mais nada de conversa.
@@ -65,11 +67,17 @@ export async function cmdPrivacidade(message, args, ctx) {
       const r = retencao.dadosDaPessoa(uid, { apagar: true });
       const total = r.reduce((t, x) => t + x.n, 0);
       console.info(`[PRIVACIDADE] ${uid} apagou os próprios dados (${total} registro(s))`);
-      return enviar(`🗑️ Apaguei **${total}** registro(s) seus.`, `🗑️ I erased **${total}** record(s) of yours.`, `🗑️ Borré **${total}** registro(s) tuyos.`);
+      // (13 nov 2026, P7b) quem tinha motivo escrito em ticket fica sabendo o que saiu e o que ficou
+      const motivos = r.find((x) => x.id === "ticketsMotivo")?.n ?? 0;
+      const tk = motivos ? [" O motivo que você escreveu nos seus tickets saiu; o registro deles fica para a staff, sem o texto.",
+        " The reason you wrote in your tickets is gone; their record stays for the staff, without the text.",
+        " El motivo que escribiste en tus tickets se borró; su registro queda para el staff, sin el texto."] : ["", "", ""];
+      return enviar(`🗑️ Apaguei **${total}** registro(s) seus.${tk[0]}`, `🗑️ I erased **${total}** record(s) of yours.${tk[1]}`, `🗑️ Borré **${total}** registro(s) tuyos.${tk[2]}`);
     }
     if (args.length > 1) return uso();
     const r = retencao.dadosDaPessoa(uid);
     const codigo = aleatorio.codigo("0123456789ABCDEF", 4);
+    for (const [k, v] of pedidosApagar) if (v.ate < Date.now()) pedidosApagar.delete(k);   // (P7) os vencidos saem: o Map não cresce sem fim
     pedidosApagar.set(uid, { codigo, ate: Date.now() + PRAZO_APAGAR_MS });
     const lista = (l) => r.map((x) => `• ${x.rotulo[l]}: **${x.n}**`).join("\n");
     const tela = (l, titulo, fica, confirma) => ({ title: titulo, colour: COR.aviso, description: [
@@ -84,14 +92,22 @@ export async function cmdPrivacidade(message, args, ctx) {
 
   // ── status (sem argumento): o que é guardado ── (as mesmas contas do `apagar`)
   const r = retencao.dadosDaPessoa(uid);
+  // (12 nov 2026, P7) e o que FICA depois do apagar, contado (antes a tela só mostrava o que o apagar apaga:
+  // quem tinha avisos, ban global e tickets via "XP: 0, saldo: 0"). Só as linhas com algum registro.
+  const fica = retencao.oQueFica(uid).filter((x) => x.n > 0);
+  // (13 nov 2026, P7b) os tickets que a pessoa abriu: quantos e de quando (na linha dos tickets)
+  const tk = retencao.ticketsDaPessoa(uid);
+  const SEUS = { pt: (n, de) => ` — você abriu **${n}**${de}`, en: (n, de) => ` — you opened **${n}**${de}`, es: (n, de) => ` — abriste **${n}**${de}` };
+  const deQuando = tk.abertos ? (tk.primeiro === tk.ultimo ? ` (${carimbo(tk.primeiro, "d")})` : ` (${carimbo(tk.primeiro, "d")} – ${carimbo(tk.ultimo, "d")})`) : "";
+  const linhaDoQueFica = (x, l) => `• ${x.rotulo[l]}: **${x.n}**${x.id === "tickets" && tk.abertos ? SEUS[l](tk.abertos, deQuando) : ""}`;
   const fora = serverId ? db.xpFora(serverId, uid) : false;
   const xp = serverId ? db.getXp(serverId, uid).xp : 0;
   const T = {
-    pt: { titulo: "🔒 Sua privacidade com a Judy", guarda: "O que ela guarda sobre você",
+    pt: { titulo: "🔒 Sua privacidade com a Judy", guarda: "O que ela guarda sobre você", fica: "O que o apagar não apaga",
       xp: fora ? "XP neste servidor: **fora** (não conta)" : `XP neste servidor: **${xp}**`, politica: "Política de privacidade" },
-    en: { titulo: "🔒 Your privacy with Judy", guarda: "What she keeps about you",
+    en: { titulo: "🔒 Your privacy with Judy", guarda: "What she keeps about you", fica: "What delete doesn't erase",
       xp: fora ? "XP on this server: **out** (doesn't count)" : `XP on this server: **${xp}**`, politica: "Privacy policy" },
-    es: { titulo: "🔒 Tu privacidad con Judy", guarda: "Lo que guarda sobre ti",
+    es: { titulo: "🔒 Tu privacidad con Judy", guarda: "Lo que guarda sobre ti", fica: "Lo que borrar no borra",
       xp: fora ? "XP en este servidor: **fuera** (no cuenta)" : `XP en este servidor: **${xp}**`, politica: "Política de privacidad" },
   };
   const emb = (l) => {
@@ -100,6 +116,7 @@ export async function cmdPrivacidade(message, args, ctx) {
       ...(serverId ? [t.xp, ""] : []),
       `**${t.guarda}**`,
       ...r.map((x) => `• ${x.rotulo[l]}: **${x.n}**`),
+      ...(fica.length ? ["", `**${t.fica}**`, ...fica.map((x) => linhaDoQueFica(x, l))] : []),
       "",
       `📄 [${t.politica}](<${URL_POLITICA}>)`,
     ].join("\n") };

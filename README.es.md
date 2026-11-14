@@ -106,6 +106,7 @@ Generado del registro de comandos (`modulos/comandos/`); `&ayuda <comando>` expl
 | `&servidores` | dónde está el bot, el informe por hora, avisos a todos los servidores |
 | `&caso` | la muestra diaria de la moderación (por DM) |
 | `&bateria` | imágenes etiquetadas para la batería de prueba de la visión (por DM) |
+| `&frase` | frases de ejemplo para entrenar el clasificador de texto (por DM) |
 <!-- /gerado:comandos -->
 
 ## Variables de entorno
@@ -153,7 +154,8 @@ Generadas del `.env.example` (donde cada una se explica por completo).
 | `PAGINAS_DIAS` | `7` | Botões ◀ ▶ das mensagens paginadas continuam valendo por estes dias, mesmo depois de o bot reiniciar. |
 | `REVISAO_POR_DIA` | `10` | Casos da amostra que chegam por DM ao dono do bot (o primeiro dos SUPER_ADMINS) por dia. |
 | `REVISAO_HORA` | `21` | A hora (UTC, 0–23) da rodada diária: resumo, limiares recalculados e os casos do dia. |
-| `REVISAO_AMOSTRA` | `0.02` | A fração das decisões dos detectores (e do que não puniram) que vira amostra (0–0.1). |
+| `REVISAO_AMOSTRA_DECISOES` | `1` | A fração das DECISÕES dos detectores (punidas, alertadas à staff) que entra na amostra (0–1). |
+| `REVISAO_AMOSTRA` | `0.02` | A fração do que os detectores NÃO puniram (mensagens comuns, perfis, imagens) que vira amostra (0–0.1). |
 | `REVISAO_PROBLEMAS_POR_DIA` | `10` | Casos da segunda análise que chegam por DM ao dono do bot por dia (1–100), à parte da amostra. |
 | `RELATORIO_SERVIDOR` | — | O servidor do dono do bot. |
 | `BATERIA_AVISO_PORTA` | `8097` | Porta interna por onde a bateria de teste do dono avisa o bot, que repassa à DM dele. |
@@ -177,6 +179,92 @@ Generadas del `.env.example` (donde cada una se explica por completo).
 | `LOG_MAX_ARQUIVOS` | `5` | — |
 | `MEMORIA_LIMITE` | `24g` | Memória máxima do container do bot (os modelos da moderação incluídos). |
 | `DIAS_APOS_SAIDA` | `30` | Dias depois de a Judy sair de um servidor até os dados dele serem apagados. |
+| `STOAT_API` | `https://api.stoat.chat` | Endereço da API do Stoat (instância própria). |
+| `CDN_URL` | `https://cdn.stoatusercontent.com` | CDN dos anexos do Stoat (de onde a visão lê as imagens). |
+| `AUTUMN_URL` | — | Para onde o bot sobe anexos (vazio = o que a API anuncia). |
+| `STATUS_TEXT` | — | Texto do status do bot (vazio = "prefix: &"). |
+| `INATIVIDADE_MS` | `600000` | Sem evento nenhum do Stoat por este tempo (ms), o bot reinicia. |
+| `HEARTBEAT_MS` | `300000` | Intervalo (ms) da linha "[VIVO]" no log. |
+| `LOGIN_MAX_TENTATIVAS` | `10` | Tentativas de login antes de encerrar para o container ser recriado. |
+| `MSG_LOG` | `1` | Com a depuração do dono ligada, 0 tira do log o trecho de cada mensagem. |
+| `REDE_MAX_BYTES` | `5242880` | Teto (bytes) de qualquer resposta que o bot lê de fora (feeds, listas). |
+| `LOG_MIDIA_MAX_BYTES` | `10485760` | Teto (bytes) da mídia apagada que é copiada para o canal de log. |
+| `MEMBROS_CACHE_MS` | `600000` | Validade (ms) da lista de membros em memória. |
+| `STATS_JANELA_MIN` | `15` | Janela (min) da conta de mensagens por minuto do &servidores. |
+| `DNS_FALLBACK` | `1.1.1.1,8.8.8.8` | DNS públicos usados quando o DNS da máquina falha (serviço de IA). |
+| `IA_PORTA` | `8090` | Porta do serviço de IA embutido; o bot chama nesta mesma porta. |
+| `VOZ_PORTA` | `8091` | Porta do serviço de voz embutido; o bot chama nesta mesma porta. |
+| `LLAMA_PORTA` | `8082` | Porta do llama-server/llama-swap embutido (o LLM_URL do modo local). |
+| `VOZ_SERVICO_URL` | — | Endereço do serviço de voz, se rodar fora do container. |
+| `IA_CHAVE` | — | Chave do serviço de IA (sinônimo de IA_SERVICO_CHAVE). |
+| `LLM_MODEL` | — | Nome do modelo quando não há LLM_MODEL_JUIZ (servidor de modelos de fora). |
+| `LLAMA_BIN` | `/usr/local/bin/llama-server` | Caminho do llama-server na imagem. |
+| `SWAP_BIN` | `/usr/local/bin/llama-swap` | Caminho do llama-swap na imagem. |
+| `LLAMA_CACHE` | `/data/modelos` | Onde os modelos baixados ficam. |
+| `LLAMA_NGL` | `999` | Camadas do modelo na GPU (999 = todas; 0 = só CPU). |
+| `LLAMA_FLAGS` | — | Flags extras do llama-server (ex.: --temp 1.0 --top-p 0.95). |
+| `PIPER_BIN` | — | Binário do Piper (voz) fora do container. |
+| `PIPER_VOZES` | `/data/vozes` | Pasta das vozes do Piper. |
+| `PIPER_VOZ` | — | Voz padrão do Piper (vazio = a primeira de VOZES). |
+| `YTDLP_BIN` | `yt-dlp` | Binário do yt-dlp. |
+| `IMAGEM_HOSTS_PERMITIDOS` | — | Hosts extras de onde a visão aceita imagem (além do CDN do Stoat). |
+| `IMAGEM_LADO_VISAO` | `1280` | Lado máximo (px) da imagem entregue ao modelo. |
+| `IMAGEM_MAX_BYTES` | `8388608` | Teto (bytes) da imagem baixada para análise. |
+| `IMAGEM_MAX_PIXELS` | `32000000` | Teto de pixels decodificados. |
+| `IMAGEM_TIMEOUT_MS` | `120000` | Teto (ms) da análise de uma imagem. |
+| `IMAGEM_FILA_MAX` | `20` | Imagens esperando análise ao mesmo tempo (o excedente não é analisado). |
+| `AUTOMOD_DEBUG` | `0` | 1 liga o passo a passo do automod no log (sem o conteúdo das mensagens). |
+| `BLOCKLIST_MAX_MB` | `200` | Tamanho máximo (MB) de uma lista de bloqueio de links. |
+| `LIMPAR_TUDO_MAX` | `5000` | Teto de mensagens do `&limpar tudo`. |
+| `LIMPAR_BUSCA_MAX` | `500` | Quantas mensagens do canal o `&limpar @pessoa` olha para achar as dela. |
+| `RAID_JANELA_MS` | `900000` | Anti-raid: janela (ms) em que as contas novas são contadas. |
+| `RAID_MIN_CONTAS` | `3` | Anti-raid: quantas contas novas na janela ligam a proteção. |
+| `RAID_DURACAO_MS` | `1800000` | Anti-raid: quanto tempo (ms) a proteção fica ligada. |
+| `QUARENTENA_MS` | `1800000` | Quarentena (ms) de quem a punição não conseguiu silenciar. |
+| `SENTINELA_JANELA_MS` | `600000` | Sentinela: janela (ms) dos sinais somados por pessoa. |
+| `SENTINELA_MIN_SINAIS` | `3` | Sentinela: sinais na janela para alertar a staff. |
+| `SENTINELA_RECARGA_MS` | `1800000` | Sentinela: intervalo mínimo (ms) entre alertas da mesma pessoa. |
+| `SENTINELA_DANO_JANELA_MS` | `43200000` | Padrão de dano: janela (ms) das mensagens somadas por pessoa. |
+| `SENTINELA_DANO_LIMIAR` | `4` | Padrão de dano: soma que gera o alerta. |
+| `SENTINELA_DANO_RECARGA_MS` | `21600000` | Padrão de dano: intervalo mínimo (ms) entre alertas da mesma pessoa. |
+| `BANGLOBAL_IMPORT_MS` | `21600000` | Intervalo (ms) da sincronização dos bans de cada servidor. |
+| `BANGLOBAL_IMPORT_BOOT_MS` | `60000` | Espera (ms) depois do boot até a primeira sincronização. |
+| `BANGLOBAL_ESPACO_MS` | `3000` | Respiro (ms) entre um servidor e outro na sincronização. |
+| `BANGLOBAL_PROPAGAR_ESPERA_MS` | `1500` | Espera (ms) depois de uma saída para conferir se foi ban. |
+| `BANGLOBAL_BOT_CACHE_MS` | `1800000` | Por quanto tempo (ms) vale o "não é bot" de uma conta. |
+| `BANGLOBAL_DISCOVER_URL` | `https://stt.gg/discover/bots` | Página pública de bots usada para não listar bots. |
+| `BANGLOBAL_DISCOVER_MS` | `21600000` | Validade (ms) da leitura dessa página. |
+| `TTS_SERVIDORES` | — | Quais servidores podem usar a voz/TTS (ids separados por vírgula; * = todos; vazio = nenhum). |
+| `TTS_COOLDOWN_MS` | `0` | Intervalo mínimo (ms) entre leituras do TTS por pessoa. |
+| `TTS_MAX_CHARS` | `400` | Tamanho máximo do texto lido pelo TTS. |
+| `TTS_TIMEOUT_MS` | `40000` | Teto (ms) de um pedido ao serviço de voz. |
+| `RSS_INTERVALO_MS` | `3600000` | Intervalo (ms) entre as buscas dos feeds RSS. |
+| `RSS_MAX_ITENS` | `50` | Itens lidos por feed a cada busca. |
+| `RSS_MAX_BYTES` | `3145728` | Teto (bytes) de um feed. |
+| `RR_PAUSA_MS` | `750` | Pausa (ms) entre reações do painel de cargos por reação. |
+| `TICKET_MAX_MSGS` | `1000` | Mensagens na transcrição de um ticket. |
+| `TICKET_VIGIA_MS` | `15000` | Intervalo (ms) da vigia das reações dos tickets. |
+| `XP_RECONFERIR_MS` | `21600000` | Intervalo (ms) para reconferir os cargos de nível. |
+| `XP_DEBUG` | `0` | 1 liga o detalhe do XP no log. |
+| `WEBHOOK_PORTA` | `8095` | Porta do receptor de webhooks. |
+| `WEBHOOK_ESCUTA` | `127.0.0.1` | Endereço em que o receptor escuta dentro do container. |
+| `WEBHOOK_URL_BASE` | — | Endereço público dos ganchos (o do funnel), mostrado ao criar um. |
+| `WEBHOOK_TETO_MIN` | `30` | Publicações por minuto de cada gancho. |
+| `WEBHOOK_MAX_CONEXOES` | `64` | Conexões simultâneas do receptor. |
+| `MUSICA_DUCK` | `0.2` | Volume da música enquanto o TTS fala (0.05 a 1). |
+| `MUSICA_ESPERA_INICIO_MS` | `20000` | Espera (ms) até o áudio de uma música começar. |
+| `MUSICA_MAX_FILA` | `200` | Músicas na fila por servidor. |
+| `MUSICA_YT_CLIENTES` | `android,tv` | Clientes do YouTube que o yt-dlp usa. |
+| `SPOTIFY_ID` | — | Credenciais do Spotify (para ler playlists). |
+| `SPOTIFY_SECRET` | — | — |
+| `VOZ_DEBUG` | `0` | 1 liga o detalhe da voz no log. |
+| `VOZ_ENTRAR_TIMEOUT_MS` | `20000` | Teto (ms) para entrar numa call. |
+| `VOZ_JOIN_TIMEOUT_MS` | `25000` | Teto (ms) da conexão com a call. |
+| `VOZ_FALA_MAX_MS` | `45000` | Teto (ms) de uma fala do TTS. |
+| `VOZ_MAX_FILA` | `5` | Falas esperando na fila do TTS. |
+| `VOZ_LIVEKIT_URL` | — | Endereço do LiveKit (vazio = o que o Stoat anuncia). |
+| `VOZ_NODE_LIVEKIT` | — | Nome do nó do LiveKit a usar (vazio = o primeiro). |
+| `LIVEKIT_LOG_LEVEL` | `warn` | Nível do log do LiveKit. |
 <!-- /gerado:variaveis -->
 
 ## Desarrollo

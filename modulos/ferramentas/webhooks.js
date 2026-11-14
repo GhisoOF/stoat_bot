@@ -49,10 +49,24 @@ const SERVIDORES_PERMITIDOS = (process.env.WEBHOOK_SERVIDORES || "*").split(",")
 export function servidorPodeTerWebhook(serverId) {
   return SERVIDORES_PERMITIDOS.includes("*") || SERVIDORES_PERMITIDOS.includes(serverId);
 }
-// O link "abrir ↗" do embed vem do corpo do pedido: só http(s)
+// O link "abrir ↗" do embed vem do corpo do pedido: só http(s), com teto de tamanho, e
+// (12 nov 2026, P7) sem os caracteres que fecham o destino do link e abrem outro: com
+// `url: "https://a.exemplo/x)[Entrar](https://outro/login"` a mensagem saía com DOIS links, o
+// segundo com o rótulo escolhido por quem mandou. Eles viram %XX (o endereço continua o mesmo).
+const MAX_LINK = 500;
 export function linkSeguro(url) {
-  try { const u = new URL(String(url ?? "")); return /^https?:$/.test(u.protocol) ? u.href : null; } catch { return null; }
+  try {
+    const u = new URL(String(url ?? "").slice(0, MAX_LINK * 4));
+    if (!/^https?:$/.test(u.protocol)) return null;
+    const href = u.href.replace(/[()[\]<>\\\s]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`);
+    return href.length <= MAX_LINK ? href : null;
+  } catch { return null; }
 }
+// (P7) campo do corpo com o tipo errado (`commits: "texto"`, `fields: [null]`): o receptor responde 400
+// (antes: exceção, HTTP 500 e uma linha de erro no log por pedido)
+export class CorpoInvalido extends Error {}
+const lista = (v) => { if (v == null) return []; if (!Array.isArray(v)) throw new CorpoInvalido("lista"); return v; };
+const objeto = (v) => { if (v == null || typeof v !== "object") throw new CorpoInvalido("objeto"); return v; };
 
 // ── Formatadores (puros, testáveis) ─────────────────────────────────────────
 const CORES = { ok: "#43B581", aviso: "#FAA61A", erro: "#F04747", info: "#5865F2", git: "#6e5494" };
@@ -67,9 +81,10 @@ export function formatarGitHub(evento, c) {
   }
   if (e === "push") {
     const branch = String(c?.ref ?? "").replace("refs/heads/", "");
-    const commits = (c?.commits ?? []).slice(0, 5)
-      .map((x) => `\`${(x.id ?? "").slice(0, 7)}\` ${String(x.message ?? "").split("\n")[0].slice(0, 80)} — _${x.author?.name ?? quem}_`);
-    const extra = (c?.commits?.length ?? 0) > 5 ? `\n…e mais ${c.commits.length - 5}` : "";
+    const todos = lista(c?.commits);
+    const commits = todos.slice(0, 5)
+      .map((x) => `\`${String(objeto(x).id ?? "").slice(0, 7)}\` ${String(x.message ?? "").split("\n")[0].slice(0, 80)} — _${x.author?.name ?? quem}_`);
+    const extra = todos.length > 5 ? `\n…e mais ${todos.length - 5}` : "";
     if (!commits.length) return null;   // push de tag/branch delete sem commits: silêncio
     return { titulo: `📦 ${repo} — push em ${branch}`, descricao: commits.join("\n") + extra, cor: CORES.git, url: c?.compare };
   }
@@ -120,7 +135,8 @@ export function formatarDiscord(c) {
   const emb = Array.isArray(c?.embeds) ? c.embeds[0] : null;
   const titulo = emb?.title ? String(emb.title).slice(0, 100) : null;
   if (emb?.description) partes.push(String(emb.description).slice(0, 900));
-  for (const f of (emb?.fields ?? []).slice(0, 8)) {
+  for (const f of lista(emb?.fields).slice(0, 8)) {
+    objeto(f);
     partes.push(`**${String(f.name ?? "").slice(0, 60)}:** ${String(f.value ?? "").slice(0, 200)}`);
   }
   if (emb?.footer?.text) partes.push(`_${String(emb.footer.text).slice(0, 120)}_`);
@@ -139,7 +155,7 @@ export function formatarGenerico(c) {
   const texto = c.message ?? c.msg ?? c.text ?? c.body ?? c.description ?? null;
   if (texto) return { titulo: String(titulo).slice(0, 100), descricao: String(texto).slice(0, 900), cor: CORES.info };
   const linhas = Object.entries(c).slice(0, 10)
-    .map(([k, v]) => `**${k}:** ${typeof v === "object" ? JSON.stringify(v).slice(0, 120) : String(v).slice(0, 160)}`);
+    .map(([k, v]) => `**${String(k).slice(0, 60)}:** ${typeof v === "object" ? String(JSON.stringify(v)).slice(0, 120) : String(v).slice(0, 160)}`);
   return { titulo: String(titulo).slice(0, 100), descricao: linhas.join("\n"), cor: CORES.info };
 }
 
@@ -183,7 +199,31 @@ function estourou(ganchoId, teto = TETO_POR_MIN) {
   usoRecente.set(ganchoId, lista);
   return lista.length > teto;
 }
-export function _zerarTetos() { usoRecente.clear(); }   // só testes
+export function _zerarTetos() { usoRecente.clear(); errosPorOrigem.clear(); }   // só testes
+
+// (12 nov 2026, P7) Token errado: o teto é POR ORIGEM e só vale para quem errou. Antes era um contador
+// global conferido antes do token: 1 pedido errado por segundo, de qualquer lugar da internet, fazia TODOS
+// os ganchos de todos os servidores responderem 429, também para quem tinha o token certo.
+// A origem é o endereço da conexão; quando a conexão vem de um proxy local (o funnel, a ponte do Docker),
+// o último endereço do X-Forwarded-For (o que o proxy viu). Quem tem o token certo nunca é barrado por erro.
+const errosPorOrigem = new Map();   // origem → timestamps do último minuto
+const MAX_ORIGENS = 2000;
+const ehLocal = (ip) => /^(?:::ffff:)?(?:127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)|^::1$|^f[cd]/i.test(String(ip ?? ""));
+export function origemDoPedido(req) {
+  const ip = String(req?.socket?.remoteAddress ?? "?");
+  if (!ehLocal(ip)) return ip;
+  const xff = String(req?.headers?.["x-forwarded-for"] ?? "").split(",").map((x) => x.trim()).filter(Boolean).at(-1);
+  return xff && /^[0-9a-fA-F:.]{2,45}$/.test(xff) ? xff : ip;
+}
+// conta um erro da origem; true = ela já passou do teto (leva 429 em vez de 401)
+function errouDemais(origem, agora = Date.now()) {
+  const l = (errosPorOrigem.get(origem) ?? []).filter((t) => agora - t < 60_000);
+  if (l.length < TETO_ERROS_MIN + 1) l.push(agora);
+  errosPorOrigem.delete(origem); errosPorOrigem.set(origem, l);   // a mais recente no fim
+  if (errosPorOrigem.size > MAX_ORIGENS) errosPorOrigem.delete(errosPorOrigem.keys().next().value);
+  return l.length > TETO_ERROS_MIN;
+}
+export const _origensComErro = () => errosPorOrigem.size;   // só testes
 
 function tokenConfere(a, b) {
   const A = Buffer.from(String(a ?? "")), B = Buffer.from(String(b ?? ""));
@@ -218,30 +258,52 @@ export function pararReceptorSeVazio() {
 }
 export const receptorLigado = () => !!receptor;
 
+// (12 nov 2026, P7) Prazos por conexão (slowloris): 64 conexões abertas sem mandar nada derrubavam os
+// pedidos legítimos por ~30 s a cada leva (o Node só varria os prazos a cada 30 s e recusava a conexão NOVA).
+// Agora: cabeçalho em 5 s (a conexão que não mandou pedido nenhum nesse prazo cai), pedido inteiro em 10 s,
+// conferidos a cada segundo; e, com a casa cheia, quem sai é a conexão mais antiga que ainda não mandou
+// um pedido — nunca a nova.
+const PRAZO_CABECALHO_MS = 5_000, PRAZO_PEDIDO_MS = 10_000;
 function criarReceptor(ctx) {
-  const srv = createServer((req, res) => {
-    const fim = (codigo, obj) => { res.writeHead(codigo, { "Content-Type": "application/json", "X-Content-Type-Options": "nosniff" }); res.end(JSON.stringify(obj)); };
+  const conexoes = new Set();   // em ordem de chegada
+  const srv = createServer({ connectionsCheckingInterval: 1_000 }, (req, res) => {
+    req.socket.__comPedido = true;
+    const fim = (codigo, obj, fechar = false) => {
+      if (res.headersSent || res.writableEnded) return;
+      if (fechar) res.setHeader("Connection", "close");
+      res.writeHead(codigo, { "Content-Type": "application/json", "X-Content-Type-Options": "nosniff" }); res.end(JSON.stringify(obj));
+    };
     const m = req.url?.match(/^\/gancho\/(\d+)\/([A-Za-z0-9_-]+)$/);
-    if (!m || req.method !== "POST") return fim(404, { erro: "use POST /gancho/<id>/<token>" });
-    // quem erra o token demais (varredura) leva 429 antes de tocar no banco
-    if ((usoRecente.get("__erros__") ?? []).filter((t) => Date.now() - t < 60_000).length >= TETO_ERROS_MIN) return fim(429, { erro: "tentativas demais" });
-    if (Number(req.headers["content-length"] || 0) > MAX_CORPO) { res.setHeader("Connection", "close"); return fim(413, { erro: "corpo grande demais" }); }
+    if (!m || req.method !== "POST") return fim(404, { erro: "use POST /gancho/<id>/<token>" }, true);
+    // (P7) o token está na URL: é conferido ANTES de ler o corpo (antes lia até 256 KB de qualquer um).
+    // Quem erra leva 401 (429 depois de errar demais, só ela) e a conexão fecha sem ler nada.
+    let gancho = null;
+    try { gancho = db.ganchoPorId(Number(m[1])); } catch (e) { registrarErro("WEBHOOK", e); return fim(500, { erro: "falha ao publicar" }, true); }
+    if (!gancho || !tokenConfere(gancho.token, m[2])) {
+      return errouDemais(origemDoPedido(req)) ? fim(429, { erro: "tentativas demais" }, true) : fim(401, { erro: "gancho ou token inválido" }, true);
+    }
+    if (Number(req.headers["content-length"] || 0) > MAX_CORPO) return fim(413, { erro: "corpo grande demais" }, true);
 
-    let corpo = "", estourouCorpo = false;
-    req.on("data", (d) => { corpo += d; if (corpo.length > MAX_CORPO) { estourouCorpo = true; req.destroy(); } });
+    // (P7) o corpo é juntado em BYTES e decodificado no fim: `corpo += pedaço` cortava o caractere de
+    // vários bytes que caía entre dois pedaços ("a��ão"); o teto também é em bytes
+    const pedacos = []; let bytes = 0, estourouCorpo = false;
+    req.on("data", (d) => { bytes += d.length; if (bytes > MAX_CORPO) { estourouCorpo = true; req.destroy(); } else pedacos.push(d); });
+    req.on("error", () => {});
     req.on("end", async () => {
       if (estourouCorpo) return;
       try {
-        const gancho = db.ganchoPorId(Number(m[1]));
-        if (!gancho || !tokenConfere(gancho.token, m[2])) { estourou("__erros__", Infinity); return fim(401, { erro: "gancho ou token inválido" }); }
         // (31 out 2026) o teto global só conta DEPOIS do token: antes, uma
         // varredura com token errado gastava o teto de todos e travava os ganchos de verdade
         if (estourou("__todos__", TETO_GLOBAL_MIN)) return fim(429, { erro: "calma: teto de publicações por minuto atingido" });
         if (estourou(gancho.id)) return fim(429, { erro: "calma: teto de publicações por minuto atingido" });
 
-        const json = desembrulharCorpo(corpo);
-
-        const { evento, embed } = formatar(Object.fromEntries(Object.entries(req.headers)), json);
+        // (P7) corpo que os formatadores não conseguem ler é erro de QUEM MANDOU: 400, sem linha de erro
+        // no log (antes: 500 e um erro por pedido — quem tinha um token enchia o log)
+        let evento, embed;
+        try {
+          const json = desembrulharCorpo(Buffer.concat(pedacos).toString("utf8"));
+          ({ evento, embed } = formatar(Object.fromEntries(Object.entries(req.headers)), json));
+        } catch { return fim(400, { erro: "corpo inválido" }); }
         const eventos = gancho.eventos ? gancho.eventos.split(",").map((x) => x.trim()).filter(Boolean) : [];
         if (eventos.length && !eventos.includes(evento) && evento !== "ping") {
           return fim(200, { ok: true, ignorado: `evento "${evento}" fora do filtro deste gancho` });
@@ -274,11 +336,27 @@ function criarReceptor(ctx) {
     });
   });
   // pedido lento ou pendurado não segura conexão aberta (slowloris)
-  srv.headersTimeout = 10_000;
-  srv.requestTimeout = 15_000;
-  srv.keepAliveTimeout = 5_000;
+  srv.headersTimeout = PRAZO_CABECALHO_MS;
+  srv.requestTimeout = PRAZO_PEDIDO_MS;
+  srv.keepAliveTimeout = 2_000;
   srv.maxHeadersCount = 50;
-  srv.maxConnections = MAX_CONEXOES;
+  srv.maxConnections = MAX_CONEXOES * 2;   // o teto de verdade é o de baixo; este é só a última barreira
+  srv.on("connection", (s) => {
+    conexoes.add(s);
+    s.on("error", () => {});
+    // o prazo é um timer NOSSO: o `socket.setTimeout` não dispara na conexão que nunca mandou um byte quando
+    // passa do headersTimeout (medido no Node 22), e era essa a conexão pendurada
+    const prazo = setTimeout(() => { if (!s.__comPedido) s.destroy(); }, PRAZO_CABECALHO_MS);
+    prazo.unref?.();
+    s.on("close", () => { clearTimeout(prazo); conexoes.delete(s); });
+    if (conexoes.size > MAX_CONEXOES) {
+      // a mais antiga que ainda não mandou pedido nenhum (pendurada); se todas mandaram, a própria nova
+      let sai = s;
+      for (const c of conexoes) if (!c.__comPedido && c !== s) { sai = c; break; }
+      sai.destroy();
+    }
+  });
+  srv.on("close", () => { for (const s of conexoes) s.destroy(); conexoes.clear(); });
   srv.on("error", (e) => { registrarErro("WEBHOOK", `o receptor não subiu: ${e?.code ?? e?.message}`); if (receptor === srv) receptor = null; });
   srv.listen(PORTA, BIND, () => console.log(`[WEBHOOK] receptor de pé em ${BIND}:${PORTA} (POST /gancho/<id>/<token>)`));
   return srv;
@@ -349,6 +427,9 @@ export async function cmdWebhook(message, args, ctx) {
 
   if (!sub || ["ajuda", "help"].includes(sub)) return erroDeUso(ctx, message.channel, "webhook", "Faltou o subcomando.", "Missing the subcommand.", "Falta el subcomando.");
 
+  // (12 nov 2026, P7, R6) a lista também é só de quem gere: antes qualquer membro via nomes, canais e usos
+  if (!podeGerir) return semPermissao(ctx, message.channel, "ManageMessages");
+
   // `list`, `create`, `remove`, `test`… chegam traduzidos pelo registro (fase 3)
   if (sub === "lista") {
     const ganchos = db.listarGanchos(serverId);
@@ -358,8 +439,6 @@ export async function cmdWebhook(message, args, ctx) {
       ganchos.map((g) => `**${g.nome}** → <#${g.canalId}> · events: ${g.eventos || "all"} · ${g.usos} use(s)`).join("\n"),
       ganchos.map((g) => `**${g.nome}** → <#${g.canalId}> · eventos: ${g.eventos || "todos"} · ${g.usos} uso(s)`).join("\n"), COR.info);
   }
-
-  if (!podeGerir) return semPermissao(ctx, message.channel, "ManageMessages");
 
   const nome = String(args[1] ?? "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 32);
   const acharGancho = () => db.listarGanchos(serverId).find((g) => g.nome === nome);

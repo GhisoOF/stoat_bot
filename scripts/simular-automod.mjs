@@ -11,10 +11,23 @@
 
 import { analisarConteudo } from "../modulos/moderacao/scorecard.js";
 import { analisarCaracteres } from "../modulos/moderacao/caracteres.js";
-import { registrarDano, esquecerSinais } from "../modulos/moderacao/confianca.js";
+import { registrarDano, esquecerSinais, limiarPara } from "../modulos/moderacao/confianca.js";
+import { limiarBase } from "../modulos/moderacao/automod-engine.js";
 import { sufixo } from "../modulos/core/aleatorio.js";
 
-const LIMIAR = 6;          // sensibilidade "media" (o padrão)
+// (P7, 13 nov 2026, decisão do dono — achado C1) antes: `const LIMIAR = 6`, um número próprio que já não era o
+// do bot (a média é 6,5 desde 12 out, 6,25 a 7,0 pela antiguidade): o simulador dizia "bloquear" para o que o bot
+// só punia em quem tinha entrado há menos de 1 dia. agora: o limiar vem do motor (`limiarBase`, DRY) e passa pela
+// mesma conta de antiguidade do bot (`confianca.limiarPara`, pelo tempo no servidor); "bloquear" é ser punida na
+// sensibilidade média em TODAS as antiguidades, a do veterano inclusive (o limiar mais alto).
+const DIA = 86_400_000;
+// [rótulo, há quanto tempo entrou no servidor] — uma por faixa de `confianca.faixaPorTempo`
+export const ANTIGUIDADES = [["entrou há 2 h", DIA / 12], ["há 3 dias", 3 * DIA], ["há 15 dias", 15 * DIA], ["há 60 dias", 60 * DIA]];
+export function limiares(sensibilidade = "media", agora = Date.now()) {
+  // a conta "sim-membro" não é um ULID: a idade da conta fica desconhecida (ajuste 0) e só a antiguidade conta
+  return ANTIGUIDADES.map(([rotulo, ha]) => ({ rotulo,
+    limiar: limiarPara("sim", "sim-membro", limiarBase(sensibilidade), { xpAtivo: false, entrouEm: agora - ha, agora }).limiar }));
+}
 const ALERTA = 4;          // a partir daqui o sentinela avisa a staff
 
 // Cada caso: [grupo, rótulo, texto, esperado]
@@ -121,8 +134,10 @@ export function simularConversa(msgs, minutos) {
 export function avaliar(texto) {
   const r = analisarConteudo(texto, { rate: 1, repetidas: 1 });
   const car = analisarCaracteres(texto);
-  const veredito = r.nota >= LIMIAR || r.grave ? "bloquear" : r.nota >= ALERTA ? "alertar" : "passar";
-  return { nota: r.nota, grave: r.grave, sinais: r.sinais, caracteres: car?.motivo ?? null, veredito };
+  // o motor pune com `nota >= limiar` e nada mais (o `grave` do texto só muda o aviso, não a decisão)
+  const porAntiguidade = limiares("media").map((l) => ({ ...l, punida: r.nota >= l.limiar }));
+  const veredito = porAntiguidade.every((l) => l.punida) ? "bloquear" : r.nota >= ALERTA ? "alertar" : "passar";
+  return { nota: r.nota, grave: r.grave, sinais: r.sinais, caracteres: car?.motivo ?? null, veredito, porAntiguidade };
 }
 
 // Um veredito só é FALHA quando erra para o lado errado:
@@ -157,7 +172,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       console.log(`${marca} ${l.nota.padStart(4)}  ${l.grupo.padEnd(6)} ${l.rotulo.padEnd(28)} esperado=${l.esperado.padEnd(8)} obtido=${l.obtido.padEnd(8)} ${l.c !== "ok" ? l.c : ""}`);
     }
   }
-  console.log(`\n${cont.ok} ok · ${cont.BRECHA} brecha(s) · ${cont["FALSO POSITIVO"]} falso(s) positivo(s) · ${cont.impreciso} impreciso(s)`);
+  console.log(`\nlimiar da sensibilidade média, do motor: ${limiares("media").map((l) => `${l.rotulo} ${l.limiar}`).join(" · ")}`);
+  console.log(`${cont.ok} ok · ${cont.BRECHA} brecha(s) · ${cont["FALSO POSITIVO"]} falso(s) positivo(s) · ${cont.impreciso} impreciso(s)`);
 
   console.log("\n── conversas inteiras (padrão acumulado por pessoa) ──");
   for (const [rotulo, esperado, msgs, min] of CONVERSAS) {

@@ -16,6 +16,7 @@ import http from "node:http";
 import https from "node:https";
 import zlib from "node:zlib";
 import { Readable } from "node:stream";
+import { numeroDoEnv } from "./env.js";
 
 const ZWSP = "\u200b";
 export function semPingEmMassa(texto, { maxMencoes = 3 } = {}) {
@@ -30,6 +31,20 @@ export function semPingEmMassa(texto, { maxMencoes = 3 } = {}) {
   return t;
 }
 
+// (P7) Texto de usuário que vai DENTRO de um `código` numa mensagem da Judy (o log "Comando usado", o
+// "você quis dizer"): sem crase (ela fecha o código, e o que vem depois vira markdown — link mascarado,
+// negrito — numa mensagem do bot), sem caractere de controle, numa linha só e com teto.
+export function paraCodigo(texto, max = 300) {
+  const t = String(texto ?? "").replace(/[`\u0000-\u001F\u007F\u2028\u2029]/g, " ").replace(/\s+/g, " ").trim();
+  return t.length > max ? t.slice(0, max - 1) + "…" : t;
+}
+
+// (P7) Uma URL que vai em TEXTO COMUM (o link da imagem do `&embed` e das boas-vindas): `@`, `<` e `>`
+// codificados — `https://x/@everyone/<%CARGO>.png` deixava de ser link para virar ping.
+export function urlSemMencao(url) {
+  return String(url ?? "").replace(/@/g, "%40").replace(/</g, "%3C").replace(/>/g, "%3E");
+}
+
 // Texto que vem DE FORA (webhook, RSS, transcrição, título de feed, motivo
 // digitado): um neutralizador só (DRY). Tira o ping em massa, desmascara link
 // ("[github.com](http://outro)" vira "github.com (http://outro)"), tira o
@@ -38,6 +53,11 @@ export function textoDeFora(texto, { max = 2000, maxMencoes = 3 } = {}) {
   if (texto == null) return "";
   let t = String(texto).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "");
   t = t.replace(/\[([^\]\n]{0,200})\]\((\S{1,500}?)\)/g, (_m, rotulo, url) => `${rotulo} (${url})`);
+  // (P7, C9) as formas de link mascarado que a regex acima não casa — título (`[a](url "t")`), espaço
+  // depois do `(`, colchete aninhado, rótulo em duas linhas ou com mais de 200 caracteres, destino entre
+  // `<>`, link por referência (`[a][r]` + `[r]: url`): todas precisam do par `](`, `][` ou `]:`. Um
+  // caractere de largura zero no meio do par desfaz o link sem mudar o que se lê.
+  t = t.replace(/\](?=[(\[:])/g, `]${ZWSP}`);
   t = semPingEmMassa(t, { maxMencoes });
   return t.length > max ? t.slice(0, max - 1) + "…" : t;
 }
@@ -155,7 +175,7 @@ export function erroEmEspanhol(texto) {
   return t;
 }
 
-export const MAX_RESPOSTA = Number(process.env.REDE_MAX_BYTES || 5 * 1024 * 1024);
+export const MAX_RESPOSTA = numeroDoEnv("REDE_MAX_BYTES");
 
 // GET mínimo, com cara de fetch (status, ok, headers.get, text, body) — só o
 // que os chamadores usam. `text()` tem teto: um feed infinito não enche a RAM.
@@ -170,7 +190,13 @@ function requisitar(url, { headers = {}, signal, resolver, ehInterno, timeoutMs 
       const enc = String(res.headers["content-encoding"] ?? "").toLowerCase();
       const descomprimir = enc === "gzip" ? zlib.createGunzip() : enc === "deflate" ? zlib.createInflate() : enc === "br" ? zlib.createBrotliDecompress() : null;
       const corpo = descomprimir ? res.pipe(descomprimir) : res;
-      if (descomprimir) res.on("error", (e) => descomprimir.destroy(e));
+      if (descomprimir) {
+        res.on("error", (e) => descomprimir.destroy(e));
+        // (P7, C8) resposta comprimida que NINGUÉM lê (redirect, erro HTTP) com gzip inválido ou cortado:
+        // o `error` do descompressor não tinha ouvinte e virava uncaughtException ("[FATAL]" no log e no
+        // relatório). Quem lê (`text()`, `for await`) continua recebendo o erro pelo próprio fluxo.
+        descomprimir.on("error", () => {});
+      }
       resolve({
         status: res.statusCode, ok: res.statusCode >= 200 && res.statusCode < 300,
         headers: { get: (n) => { const v = res.headers[String(n).toLowerCase()]; return Array.isArray(v) ? v.join(", ") : (v ?? null); } },
@@ -184,7 +210,8 @@ function requisitar(url, { headers = {}, signal, resolver, ehInterno, timeoutMs 
           }
           return Buffer.concat(partes).toString("utf8");
         },
-        descartar() { res.resume(); },
+        // os dois fluxos: só o `resume()` deixava o descompressor aberto com o resto do corpo
+        descartar() { try { res.unpipe?.(); descomprimir?.destroy(); } catch { /* já fechado */ } res.resume(); },
       });
     });
     req.on("timeout", () => req.destroy(new Error("tempo esgotado")));

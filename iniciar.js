@@ -4,7 +4,8 @@ import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "nod
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
-import { iaLigada, modoIA, numero, problemasDoEnv, avisosDoEnv, MODELO_LOCAL_PADRAO } from "./modulos/core/env.js";
+import "dotenv/config";   // (P7) fora do Docker, o iniciar.js validava e decidia sem o .env que o main.js lê
+import { iaLigada, modoIA, numero, numeroDoEnv, ligado, problemasDoEnv, avisosDoEnv, urlPadraoDaIA, urlPadraoDaVoz, MODELO_LOCAL_PADRAO } from "./modulos/core/env.js";
 import { avisoSemTrava } from "./modulos/core/modelos-sem-trava.js";
 import { montarConfigSwap, flagsDoLlama, modeloValido } from "./modulos/core/llama-swap-config.js";
 
@@ -67,7 +68,7 @@ export function problemasDoBoot() {
   tentar(() => flagsDoLlama(process.env.LLAMA_FLAGS));
   tentar(() => numero("LLAMA_NGL", 999, { min: 0, max: 9999, inteiro: true }));
   for (const v of ["LLAMA_CTX", "LLAMA_CTX_MODERACAO"]) tentar(() => numero(v, 8192, { min: 256, max: 4_194_304, inteiro: true }));
-  for (const v of ["LLAMA_PORTA", "IA_PORTA", "VOZ_PORTA"]) tentar(() => numero(v, 8082, { min: 1024, max: 65535, inteiro: true }));
+  // (P7) as três portas estão na tabela do env.js (NUMEROS): o problemasDoEnv() acima já as conferiu
   tentar(() => numero("IA_TTL", 3600, { min: 1, max: 604_800, inteiro: true }));
   if (!/^\/[\w.\/-]+$/.test(LLAMA_BIN)) p.push("LLAMA_BIN tem de ser um caminho absoluto simples");
   if (iaLigada() && modoIA() === "local") {
@@ -77,7 +78,7 @@ export function problemasDoBoot() {
       if (m && !modeloValido(m)) p.push(`${v}: use usuario/repositorio:quantizacao do Hugging Face (ex.: ${MODELO_LOCAL_PADRAO})`);
     }
   }
-  if (process.env.VOZ_ATIVA === "1") {
+  if (ligado("VOZ_ATIVA", false)) {
     const ruins = [...vozesPedidas(), ...(process.env.PIPER_VOZ ? [process.env.PIPER_VOZ] : [])].filter((n) => !urlDaVoz(n));
     if (ruins.length) p.push(`VOZES/PIPER_VOZ: "${ruins.join(", ").slice(0, 80)}" fora do padrão idioma_REGIAO-pessoa-qualidade (ex.: pt_BR-faber-medium)`);
   }
@@ -160,7 +161,7 @@ function baixarModelo(m, cache) {
 async function subirIA(plano) {
   const ngl = String(numero("LLAMA_NGL", 999));
   const ctx = String(numero("LLAMA_CTX", 8192));
-  const portaLlama = String(numero("LLAMA_PORTA", 8082));
+  const portaLlama = String(numeroDoEnv("LLAMA_PORTA"));
   const flagsExtra = flagsDoLlama(process.env.LLAMA_FLAGS);  // ex.: "--temp 1.0 --top-p 0.95 --top-k 64" (Gemma) — cada família tem o seu
   if (!existsSync(LLAMA_BIN)) {
     console.error(`[INICIAR] IA_MODO=local mas ${LLAMA_BIN} não existe nesta imagem — a IA vai falhar. Aponte LLM_URL para um servidor externo, ou use IA=0.`);
@@ -273,12 +274,15 @@ if (PRINCIPAL) {
   process.on("SIGTERM", () => encerrar(0));
   process.on("SIGINT", () => encerrar(0));
 
-  const IA_EMBUTIDA = iaLigada() && process.env.IA_EMBUTIDA !== "0";
-  const VOZ_ATIVA = process.env.VOZ_ATIVA === "1";
+  // (P7, C11) o liga/desliga pelo leitor único (env.ligado): antes VOZ_ATIVA=true|sim|on passava na
+  // validação e a voz ficava DESLIGADA (`=== "1"`), e IA_EMBUTIDA=off queria dizer ligado (`!== "0"`)
+  const IA_EMBUTIDA = iaLigada() && ligado("IA_EMBUTIDA", true);
+  const VOZ_ATIVA = ligado("VOZ_ATIVA", false);
 
-  // Padrões de localhost quando os serviços estão embutidos.
-  if (IA_EMBUTIDA && !process.env.IA_SERVICO_URL) process.env.IA_SERVICO_URL = "http://127.0.0.1:8090";
-  if (VOZ_ATIVA && !process.env.VOZ_SERVICO_URL) process.env.VOZ_SERVICO_URL = "http://127.0.0.1:8091";
+  // Padrões de localhost quando os serviços estão embutidos. (P7, C10) Na MESMA porta em que o serviço
+  // sobe: antes IA_PORTA=18190 mudava o ia-servico e o bot seguia chamando a 8090.
+  if (IA_EMBUTIDA && !process.env.IA_SERVICO_URL) process.env.IA_SERVICO_URL = urlPadraoDaIA();
+  if (VOZ_ATIVA && !process.env.VOZ_SERVICO_URL) process.env.VOZ_SERVICO_URL = urlPadraoDaVoz();
 
   // Chave dos serviços internos (15 out 2026): sem VOZ_CHAVE/IA_SERVICO_CHAVE no
   // .env, qualquer processo que alcançasse 127.0.0.1:8090/8091 mandava a Judy
@@ -310,7 +314,7 @@ if (PRINCIPAL) {
     if (plano.visao) process.env.LLM_MODEL_VISAO = plano.nomes.visao;
   }
 
-  if (IA_EMBUTIDA) subir("ia-servico", "./ia-servico", "servidor.js", { ambiente: ENV_FILHO.iaServico, env: { PORTA: process.env.IA_PORTA || "8090" } });
+  if (IA_EMBUTIDA) subir("ia-servico", "./ia-servico", "servidor.js", { ambiente: ENV_FILHO.iaServico, env: { PORTA: String(numeroDoEnv("IA_PORTA")) } });
   // O bot é o processo principal: se ele sair, tudo sai. Ele leva o ambiente
   // inteiro (é quem usa o .env), com as chaves dos serviços que este boot gerou.
   // Sobe ANTES dos downloads (P2): a moderação não espera os modelos.
@@ -341,7 +345,7 @@ if (PRINCIPAL) {
       flags: ["--no-experimental-global-navigator"],
       ambiente: ENV_FILHO.vozServico,
       env: {
-        VOZ_PORTA: process.env.VOZ_PORTA || "8091",
+        VOZ_PORTA: String(numeroDoEnv("VOZ_PORTA")),
         // A primeira voz da lista vira a padrão, salvo PIPER_VOZ explícito.
         PIPER_VOZ: process.env.PIPER_VOZ || pedidos[0] || "pt_BR-faber-medium",
       },

@@ -124,9 +124,9 @@ export default {
     },
     parametros: [
       { nome: { pt: "Modos", en: "Modes", es: "Modos" }, desc: {
-        pt: "`off` ignora · `avisar` alerta a staff quando um banido entra · `imediato` bane quem foi banido em outro servidor · `consenso` bane só com 3+ servidores diferentes",
-        en: "`off` ignores · `warn` alerts the staff when a banned user joins · `instant` bans whoever was banned on another server · `consensus` bans only with 3+ different servers",
-        es: "`off` ignora · `warn` avisa al staff cuando entra un baneado · `instant` banea a quien fue baneado en otro servidor · `consensus` banea solo con 3+ servidores distintos" } },
+        pt: "`off` ignora · `avisar` alerta a staff quando um banido entra · `imediato` bane quem foi banido em outro servidor · `consenso` bane só com 3+ servidores de donos diferentes · staff do servidor e bots nunca são banidos pela lista",
+        en: "`off` ignores · `warn` alerts the staff when a banned user joins · `instant` bans whoever was banned on another server · `consensus` bans only with 3+ servers with different owners · server staff and bots are never banned by the list",
+        es: "`off` ignora · `warn` avisa al staff cuando entra un baneado · `instant` banea a quien fue baneado en otro servidor · `consensus` banea solo con 3+ servidores de dueños distintos · el staff del servidor y los bots nunca son baneados por la lista" } },
       { nome: { pt: "Como indicar alguém", en: "How to point at someone", es: "Cómo señalar a alguien" }, desc: {
         pt: "menção · ID · link do perfil · nome · `Nome#0000`. Nome ambíguo: eu mostro os candidatos em vez de escolher",
         en: "mention · ID · profile link · name · `Name#0000`. Ambiguous name: I show the candidates instead of picking",

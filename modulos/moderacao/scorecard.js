@@ -49,13 +49,29 @@ const LEX_SCAM = [
 ];
 
 // CTA / contato fora da plataforma / pagamento / phishing
-const LEX_CTA = [
+// (P7, 12 nov 2026) duas metades, a mesma lista de sempre (LEX_CTA = as duas juntas, na contagem `cta`):
+//   • CONTATO/pagamento — por onde falar ou pagar (whatsapp, telegram, pv, pix…). É o que gente comum
+//     escreve para combinar a pizza; sem nenhum sinal de CONTEÚDO na mensagem, conta UMA vez só
+//     (ver `extrairFeatures`): "me chama no whatsapp ou no telegram que eu te passo o pix" dava cta×3 = 6,5
+//     e punia membro antigo só com sinais neutros;
+//   • AÇÃO — o imperativo do phishing ("verifique sua conta", "clique aqui", "senha", "claim your…"):
+//     continua contando cada um, como antes.
+const LEX_CTA_CONTATO = [
   /\b(whats\s*app|telegram|t\.me\/|wa\.me\/)\b/i,
   /\bcham\w+\s+(no|na)\s+(whats|zap|telegram|dm|pv|inbox|priv)/i,
   /\b(me\s+)?(chama|chame|cham|chamar)\s+(na\s+)?(dm|pv|inbox|priv)/i,
   /\b(dm|inbox|pm)\s+me\b/i,
   /\bpix\b/i,
   /\b(deposit\w*|transfir\w*|envie?\s*(r\$|\$|\d))/i,
+  // 15 out 2026: o convite para o privado, em inglês e português
+  /\b(send|drop|shoot)\s+me\s+(a\s+)?(dm|pm|message|msg|text)\b/i,
+  /\b(message|text|contact|reach|hit\s+up)\s+me\b/i,
+  /\b(if|whoever)\s+(you\s+are|you'?re|is|are)\s+interest(ed)?\b/i,
+  /\b(se\s+(tiver|tem|estiver)\s+interess\w+|quem\s+(tiver\s+)?interess\w+|interessad[oa]s?\s+(me\s+)?(chama|chamem|mand\w+))/i,
+  // 17 out 2026 (bateria): espanhol
+  /\b(escr[íi]beme|h[áa]blame|mand[áa]me\s+un\s+mensaje)\b|\bpor\s+(md|privado|dm)\b/i,
+];
+const LEX_CTA_ACAO = [
   /\bverifi\w+\s+(sua\s+)?conta\b/i,
   /\bsua\s+conta\s+(foi|ser[áa]|est[áa])\b/i,
   /\bconta\s+(suspens|bloquead|banid)/i,
@@ -63,20 +79,60 @@ const LEX_CTA = [
   /\b(login|senha|password|verify\s+your\s+account)\b/i,
   // inglês (13 out 2026): o golpe do "nitro grátis" em servidor em inglês
   /\b(claim|redeem)\s+(your|it|now|here|the|this)\b/i,
-  // 15 out 2026: o convite para o privado, em inglês e português
-  /\b(send|drop|shoot)\s+me\s+(a\s+)?(dm|pm|message|msg|text)\b/i,
-  /\b(message|text|contact|reach|hit\s+up)\s+me\b/i,
-  /\b(if|whoever)\s+(you\s+are|you'?re|is|are)\s+interest(ed)?\b/i,
-  /\b(se\s+(tiver|tem|estiver)\s+interess\w+|quem\s+(tiver\s+)?interess\w+|interessad[oa]s?\s+(me\s+)?(chama|chamem|mand\w+))/i,
   // 17 out 2026 (bateria): espanhol e o "link na bio"
   /\b(haz\s+clic|hacer\s+clic|haced\s+clic|hac[ée]is\s+clic|pincha|pinchad|pulsa)\s+(aqu[íi]|en\s+el\s+enlace|el\s+enlace)(?![a-z0-9_])/i,
-  /\b(escr[íi]beme|h[áa]blame|mand[áa]me\s+un\s+mensaje)\b|\bpor\s+(md|privado|dm)\b/i,
   /\b(click|hit|tap|open)\s+(on\s+)?(this|the|my)\s+link\b/i,
   /\blink\s+(in|na|en\s+la)\s+(bio|descri[çc][ãa]o)\b/i,
   // 3ª rodada (17 out 2026): "clicar nesse link", "só clica e ganha", "si haces clic"
   /\b(clica|clicar|clicka|clicke|clique)\s+(aqui|n?esse\s+link|n?este\s+link|no\s+link|e\s+(ganha|pega|resgata))\b/i,
   /\b(si\s+)?(haces|hagas|hac[ée]is)\s+clic\b|\bsi\s+clicas\b/i,
 ];
+// os termos de `contato` do lexico-extra.js entram aqui (e na metade CONTATO: é o nome da chave)
+const LEX_CTA = [...LEX_CTA_CONTATO, ...LEX_CTA_ACAO];
+const CTA_CONTATO = new Set(LEX_CTA_CONTATO);
+
+// (14 nov 2026, P7) O nome da plataforma de contato DISFARÇADO — "txlx_grxm" (telegram), "wh*ts*pp",
+// "d1sc0rd", "s.n.a.p.c.h.a.t". Caso real que passou com nota baixa, de conta nova e sem foto:
+// "Bored? Let's have fun a little on txlx_grxm. <usuário>." — a isca de bot de spam. Ninguém escreve o
+// nome da plataforma assim sem querer escapar de um filtro: o disfarce é a evidência (sinal
+// `contato_disfarcado`), e o nome conta como contato (`cta`).
+//   • cada VOGAL do nome aceita ela mesma ou um substituto (x, *, _, ., -, #, @, ! ou um dígito);
+//   • entre duas letras cabe UM separador (espaço, _, ., -, *, ·, •);
+//   • é disfarce com pelo menos uma vogal trocada, ou com 2+ separadores (letras separadas).
+// O nome escrito certo não casa aqui como disfarce (é só o `cta` de sempre, quando é contato), nem com
+// UM separador ("whats app", "tele-gram", "snap_chat"), nem o markdown em volta ("_telegram_",
+// "**discord**"), nem palavra que só começa igual ("telegrama", "discordo", "instagramável": o nome tem
+// de acabar ali). As consoantes são fixas e cada posição casa no máximo 2 caracteres: a regex não tem
+// repetição aberta — o custo é linear no tamanho do texto (R10). Roda sobre o texto CRU (a
+// normalização do sentinela desfaria o disfarce antes de dar para ver que ele existia).
+const PLATAFORMAS_DE_CONTATO = ["telegram", "whatsapp", "discord", "snapchat", "instagram", "tiktok", "facebook", "messenger", "onlyfans", "skype", "wechat", "kik"];
+const VOGAL_TROCADA = String.raw`x*_.\-#@!0-9`;
+const SEPARADOR_DE_LETRA = String.raw`[ _.\-*·•]?`;
+const RE_PLATAFORMA = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:` + PLATAFORMAS_DE_CONTATO.map((nome) => {
+  // nome curto ("kik"): sem separador e só x, * ou dígito no lugar da vogal — "k-k", "k.k" e "k k" não são nada
+  const curto = nome.length < 5;
+  return `(${[...nome].map((c) => (/[aeiouy]/.test(c) ? `[${c}${curto ? "x*0-9" : VOGAL_TROCADA}]` : c)).join(curto ? "" : SEPARADOR_DE_LETRA)})`;
+}).join("|") + String.raw`)(?![\p{L}\p{N}])`, "giu");
+const RE_SEPARADOR_DE_LETRA = /[ _.\-*·•]/g;
+// → quantos nomes de plataforma disfarçados há no texto (0 ou 1 basta a quem chama)
+export function contatoDisfarcado(texto) {
+  const cru = String(texto ?? "");
+  if (cru.length < 3) return 0;
+  // letras "fancy" viram normais e os invisíveis saem (o mesmo começo da normalização do sentinela)
+  const t = cru.normalize("NFKC").replace(/[\u00AD\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/g, "").toLowerCase();
+  RE_PLATAFORMA.lastIndex = 0;
+  for (let m; (m = RE_PLATAFORMA.exec(t)) !== null;) {
+    const i = m.findIndex((g, k) => k > 0 && g !== undefined);
+    const nome = PLATAFORMAS_DE_CONTATO[i - 1], achado = m[0];
+    if (achado === nome) continue;                                    // escrito certo: não é disfarce
+    const semSeparador = achado.replace(RE_SEPARADOR_DE_LETRA, "");
+    const separadores = achado.length - semSeparador.length;
+    // vogal trocada: tirando os separadores ENTRE letras, o que sobrou ainda não é o nome
+    // ("tele_gram" → "telegram": 1 separador, nenhuma troca; "txlx_grxm" → "txlxgrxm": 3 trocas)
+    if (semSeparador !== nome || separadores >= 2) return 1;
+  }
+  return 0;
+}
 
 // Pedido de dados de pagamento/conta da vítima — "me manda sua conta pra
 // receber", "send your bank info", "dame tus datos" (17 out 2026, bateria).
@@ -129,18 +185,35 @@ const LEX_GORE = [
   /\bv[íi]deo\s+de\s+morte\b/i,
 ];
 
+// (P7, 12 nov 2026) O bloco `grave` (abuso infantil) em duas listas. Antes era uma só, e palavra comum
+// contava como termo grave: "meu pokemon tem 3000 cp, quer trade?", "this video is for all ages, click
+// here to watch", "buy toys for little kids at the store", "family fun video collection" davam
+// `grave` + `oferta` → nota 7–10, o bloco público "Conteúdo grave… abuso infantil" e a escada até o ban.
+//   • LEX_GRAVE: o termo INEQUÍVOCO — conta sozinho, exatamente como antes (nada saiu daqui);
+//   • LEX_GRAVE_AMBIGUO: o termo em código que também é fala do dia a dia ("cp" de jogo e de terminal,
+//     "all ages", "little kids", "family videos", "brother and sister"). Só conta como `grave` com
+//     CONTEXTO na mesma mensagem: um sinal sexual (`adulto` ou RE_SEXUAL) ou um termo inequívoco. Com o
+//     contexto, pesa e conjuga igual a antes ("cp nudes folder for trade" segue GRAVE, nota 10).
+// O que deixou de ser pego só por estas palavras continua pontuando pelos outros sinais (oferta, link
+// de arquivo, contato): não vira GRAVE sem o contexto.
 const LEX_GRAVE = [
-  /\ball\s+ages\b/i,
-  /\b(little|young|under-?age|pre-?teens?)\s+(girls?|boys?|kids?|ones?|teens?)\b/i,
+  /\b(under-?age|pre-?teens?)\s+(girls?|boys?|kids?|ones?|teens?)\b/i,
   /\b(underage|jailbait|lolit[ao]|loli|shota|preteen|cunny|toddlercon|lolicon|shotacon)\b/i,
-  /\b(cp|c[\W_]?p|childp)\b/i,
+  /\bchildp\b/i,
+  /\bincest\b/i,
+  /\b(rape|estupro|abuso\s+(infantil|de\s+menor)|pedofil|pedô|pedo)\b/i,
+];
+const LEX_GRAVE_AMBIGUO = [
+  /\ball\s+ages\b/i,
+  /\b(little|young)\s+(girls?|boys?|kids?|ones?|teens?)\b/i,
+  /\b(cp|c[\W_]?p)\b/i,
   /\b(brother|bro)\s*(and|&|\/|\+)\s*sister\b/i,
   /\b(mom|mother)\s*(and|&|\/|\+)\s*son\b/i,
   /\b(dad|father)\s*(and|&|\/|\+)\s*(daughter|son)\b/i,
-  /\bincest\b/i,
-  /\b(rape|estupro|abuso\s+(infantil|de\s+menor)|pedofil|pedô|pedo)\b/i,
   /\bfamily\s+(fun|content|vids?|videos?|collection)\b/i,
 ];
+// o sinal sexual que dá contexto ao termo ambíguo, além do léxico `adulto` (que já conta)
+const RE_SEXUAL = /\b(sex|sexo|sexy|sexual|xxx|naked|nu[ao]s?|pelad[ao]s?|lewds?|er[óo]tic\w*|horny)\b/i;
 
 // A conta/identidade tem de ser a da vítima
 const LEX_CONTA_ALHEIA = [
@@ -471,7 +544,9 @@ export function aplicarLexicoExtra(extra = {}) {
   for (const [nome, lista] of Object.entries(LISTAS_EXTRA)) {
     for (const x of extra[nome] ?? []) {
       if (!(x instanceof RegExp) && !String(x ?? "").trim()) continue;
-      lista.push(comoRegex(x)); n++;
+      const re = comoRegex(x);
+      lista.push(re); n++;
+      if (nome === "contato") CTA_CONTATO.add(re);
     }
   }
   const g = (extra.grupos ?? []).length, i = (extra.insultos ?? []).length, v = (extra.violentos ?? []).length;
@@ -519,6 +594,10 @@ export const PESOS = {
   scam:            1.5,
   oferta:          2,
   cta:             2,
+  // (14 nov 2026, P7) o nome da plataforma de contato disfarçado ("txlx_grxm"): disfarçar é a evidência.
+  // 3 + o contato (2) + o imperativo (0,5) = 5,5: pune a conta nova (piso 3,5; criada hoje, 4,75) e
+  // sozinho não pune quem está no servidor há 1 dia ou mais na sensibilidade média (6,25 a 7,0)
+  contato_disfarcado: 3,
   urgencia:        0.5,   // 12 out 2026: sinais de CONTEXTO pesam menos (mais suave)
   link_filehost:   2.5,
   link_encurtador: 2,
@@ -547,10 +626,14 @@ export const PESOS = {
   link_mascarado:  2,
   link_ofuscado:   1.5,
   // ódio e ameaça: a injúria sozinha pesa; a conjunção condena
-  injuria:         3.5,   // sozinha não pune membro antigo (limiar 6); pune conta nova
-  odio:            6,     // grupo + insulto, "bando de <grupo>", senzala…
+  injuria:         3.5,   // sozinha não pune membro antigo (limiar 6,5 na sensibilidade média); pune conta nova
+  // (P7, 13 nov 2026, decisão do dono — achado C1) antes: `odio`, `ameaca` e `extorsao` valiam 6, calibrados para o
+  // limiar 6 da sensibilidade média; desde 12 out a média é 6,5 (6,25 a 7,0 pela antiguidade) e a regra clara só
+  // punia quem tinha entrado há menos de 1 dia. agora: 7 — pune na média em qualquer antiguidade (7 ≥ 7,0) e segue
+  // abaixo da sensibilidade baixa (7,25 a 8,0). O limiar global não mudou.
+  odio:            7,     // grupo + insulto, "bando de <grupo>", senzala…
   simbolo_odio:    2.5,   // por ocorrência, até 3 — uma parede de 卐 condena
-  ameaca:          6,     // "estuprar e matar", "sei onde você mora"
+  ameaca:          7,     // "estuprar e matar", "sei onde você mora"
   conj_topico_link: 2,          // golpe/+18/gore + link encurtado, de arquivo ou mascarado
   conj_grave_oferta:   6,  // grave + oferta = anúncio de material → topo
   conj_grave_contexto: 5,  // grave + link/cta/venda = contexto suspeito → alerta
@@ -571,7 +654,7 @@ export const PESOS = {
   conj_golpe_dados: 3,    // brinde/promessa de dinheiro + pedido dos dados da vítima
   // ameaça condicional e exposição (P5, 3 nov 2026) — a estrutura, sem palavrão
   // (revisão do P5) antes: conj_exposicao 6, conj_cobranca_ameaca 4; agora só a extorsão pune
-  extorsao:             6,   // condição/prazo + exigência + "eu vazo/vou mandar" um dado do alvo (como `ameaca`)
+  extorsao:             7,   // condição/prazo + exigência + "eu vazo/vou mandar" um dado do alvo (como `ameaca`)
   exposicao:            3,   // "vou vazar suas fotos", "vou mandar onde você mora pro grupo" — sozinha < 3,5
   ultimato:             1,   // cobrança com condição/alternativa ("paga até sexta ou…") — contexto
   // o classificador de texto (P5): já vem em pontos (ver TETO_CLASSIFICADOR)
@@ -650,7 +733,47 @@ function desfazerHomoglifos(t) {
 }
 const LEET = { "4": "a", "@": "a", "3": "e", "1": "i", "!": "i", "0": "o", "5": "s", "$": "s", "7": "t", "8": "b", "9": "g" };
 
+// (P7, 12 nov 2026, R10/R11) O ponto disfarçado sem custo quadrático. Antes:
+//   t.replace(/\s*[\[\(\{]\s*(?:\.|dot|ponto)\s*[\]\)\}]\s*/gi, ".")
+// e o `\s*` da ponta refazia a corrida de espaços a partir de CADA espaço: 2.000 quebras de linha
+// custavam 3 ms, 8.000 custavam 42 ms. Agora a regex só casa o miolo ("[.]", "(dot)", "{ ponto }") e
+// o espaço em volta é aparado à mão — o resultado é o mesmo, caractere por caractere.
+const RE_PONTO_DISFARCADO = /[\[\(\{]\s*(?:\.|dot|ponto)\s*[\]\)\}]/gi;
+const RE_ESPACO = /\s/;
+function juntarPontoDisfarcado(t) {
+  if (!/[\[\(\{]/.test(t)) return t;
+  let saida = "", fim = 0;
+  for (const m of t.matchAll(RE_PONTO_DISFARCADO)) {
+    if (m.index < fim) continue;   // (não acontece: os casamentos não se sobrepõem — e o espaço aparado nunca tem colchete)
+    let a = m.index, b = m.index + m[0].length;
+    while (a > fim && RE_ESPACO.test(t[a - 1])) a--;
+    while (b < t.length && RE_ESPACO.test(t[b])) b++;
+    saida += t.slice(fim, a) + ".";
+    fim = b;
+  }
+  return saida + t.slice(fim);
+}
+
+// (P7, R11) A mesma mensagem era normalizada ~8 vezes (convite, sentinela ×3, sinais do classificador,
+// e uma por tema proibido). Agora uma vez: as últimas MEMO_MAX entradas ficam guardadas por no máximo
+// MEMO_MS — só na memória do processo, com teto, e nunca o texto com mais de MEMO_TEXTO_MAX caracteres.
+const MEMO_MAX = 16, MEMO_MS = 60_000, MEMO_TEXTO_MAX = 4000;
+const memo = new Map();   // texto → { saida, t }
+export function _zerarMemo() { memo.clear(); }
 export function normalizarParaAnalise(texto) {
+  const cru = String(texto ?? "");
+  if (cru.length > MEMO_TEXTO_MAX) return normalizarSemMemo(cru);
+  const agora = Date.now();
+  const guardado = memo.get(cru);
+  if (guardado && agora - guardado.t < MEMO_MS) return guardado.saida;
+  const saida = normalizarSemMemo(cru);
+  memo.delete(cru);
+  // o que venceu sai (as entradas estão em ordem de chegada) e o teto vale sempre
+  for (const [k, v] of memo) { if (agora - v.t < MEMO_MS && memo.size < MEMO_MAX) break; memo.delete(k); }
+  memo.set(cru, { saida, t: agora });
+  return saida;
+}
+function normalizarSemMemo(texto) {
   let t = String(texto ?? "");
 
   // letras "fancy" (𝐠𝐚𝐧𝐡𝐞, ｇａｎｈｅ) → normais
@@ -658,7 +781,7 @@ export function normalizarParaAnalise(texto) {
   // invisíveis: espaço de largura zero, joiner, hífen suave, marca de direção
   t = t.replace(/[\u00AD\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/g, "");
   // link disfarçado: bit[.]ly · bit(.)ly · bit (ponto) ly · bit . ly / x
-  t = t.replace(/\s*[\[\(\{]\s*(?:\.|dot|ponto)\s*[\]\)\}]\s*/gi, ".");
+  t = juntarPontoDisfarcado(t);
   t = t.replace(/([\p{L}\p{N}])\s+\.\s+([\p{L}\p{N}])/gu, "$1.$2");
   t = t.replace(/(\.[a-z]{2,})\s*\/\s*(\S)/gi, "$1/$2");
 
@@ -706,6 +829,8 @@ const CONTEXTO = new Set([...NEUTROS, "urgencia", "link_simples", "ultimato"]);
 // (revisão do P5) o que a fala relatada / o pedido de ajuda zera
 const FAMILIA_EXTORSAO = ["extorsao", "exposicao", "ultimato", "coercao", "vazar", "dados_pessoais", "dox"];
 
+const CONTEXTO_E_DISFARCE = new Set([...CONTEXTO, "contato_disfarcado"]);
+
 // (P6) Há sinal de CONTEÚDO (peso positivo) fora de `livres`?
 const temSinalFora = (f, livres) => Object.entries(f).some(([k, v]) => v > 0 && !livres.has(k) && (PESOS[k] ?? 0) > 0);
 
@@ -726,17 +851,28 @@ function extrairFeatures(texto, opts = {}) {
     f.link_ofuscado = 1;
   }
   // Link mascarado: o texto que aparece não mostra o domínio de destino.
-  for (const m of cru.matchAll(/\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)/gi)) {
+  // (P7, R10) só com "](" no texto, e o rótulo com teto: antes "[ [ [ [ …" refazia a busca do "]" a partir de
+  // cada colchete (2.000 caracteres: 1 ms; 8.000: 12 ms)
+  if (cru.includes("](")) for (const m of cru.matchAll(/\[([^\]]{0,500})\]\((https?:\/\/[^)\s]+)\)/gi)) {
     const host = (m[2].match(/^https?:\/\/([^/]+)/i)?.[1] ?? "").toLowerCase();
     if (host && !m[1].toLowerCase().includes(host.replace(/^www\./, ""))) { f.link_mascarado = 1; break; }
   }
 
-  f.grave   = contar(t, LEX_GRAVE, 2);
   f.adulto  = contar(t, LEX_ADULTO, 3);
+  // (P7) o termo ambíguo só conta com contexto: sinal sexual ou termo inequívoco (ver LEX_GRAVE_AMBIGUO)
+  const graveCerto = contar(t, LEX_GRAVE, 2);
+  f.grave   = graveCerto > 0 || f.adulto > 0 || RE_SEXUAL.test(t)
+    ? Math.min(2, graveCerto + contar(t, LEX_GRAVE_AMBIGUO, 2)) : 0;
   f.gore    = contar(t, LEX_GORE, 3);
   f.scam    = contar(t, LEX_SCAM, 3);
   f.oferta  = contar(t, LEX_OFERTA, 3);
-  f.cta     = contar(t, LEX_CTA, 3);
+  // (P7) contato × ação (ver LEX_CTA_CONTATO): a soma é a de sempre; o teto do contato sozinho vem depois
+  let ctaContato = 0, ctaAcao = 0;
+  for (const re of LEX_CTA) if (re.test(t)) { if (CTA_CONTATO.has(re)) ctaContato++; else ctaAcao++; }
+  // (14 nov 2026, P7) o nome da plataforma disfarçado É um contato: conta uma vez, e só se nenhuma
+  // forma de contato casou (o "t3l3gr4m" que a normalização já lê como "telegram" não conta em dobro)
+  if (contatoDisfarcado(cru)) { f.contato_disfarcado = 1; if (!ctaContato) ctaContato = 1; }
+  f.cta     = Math.min(3, ctaContato + ctaAcao);
   f.urgencia = contar(t, LEX_URGENCIA, 2);
   f.recrutamento   = contar(t, LEX_RECRUTAMENTO, 2);
   f.conta_alheia   = contar(t, LEX_CONTA_ALHEIA, 2);
@@ -819,6 +955,15 @@ function extrairFeatures(texto, opts = {}) {
   // engine (analisarDuplicata, com folga e limite próprios), que continua pegando — o sentinela
   // não precisa somar de novo.
   if (f.duplicata && !temSinalFora(f, CONTEXTO)) f.duplicata = 0;
+  // (P7, 12 nov 2026) antes: três formas de CONTATO ("whatsapp", "telegram", "pix") somavam 6 pontos
+  // sozinhas e, com o imperativo (0,5), chegavam ao limiar da sensibilidade média (6,5) — só sinais
+  // neutros puniam quem combinava a pizza. Agora, sem sinal de CONTEÚDO na mensagem, o contato conta
+  // uma vez (2 + 0,5 = 2,5, abaixo do piso 3,5). Com conteúdo (golpe, +18, link de arquivo…) soma como
+  // sempre, e a AÇÃO do phishing ("verifique sua conta", "clique aqui", "senha") nunca entrou neste teto.
+  // (14 nov 2026, P7) o disfarce do nome da plataforma é conteúdo (destrava o classificador e a
+  // repetição), mas não solta este teto: disfarce + três formas de contato somaria 9,5 e puniria o
+  // veterano só com contato — com o teto fica em 5,5 (ver PESOS.contato_disfarcado)
+  if (ctaContato > 1 && !temSinalFora(f, CONTEXTO_E_DISFARCE)) f.cta = Math.min(3, ctaAcao + 1);
 
   // Conjunções (o "E" que o somatório linear sozinho não captura)
   const temContexto = (f.oferta > 0 || f.cta > 0 || f.link_filehost || f.link_encurtador || f.link_convite || f.link_simples || f.afirmacao > 0);
@@ -857,6 +1002,9 @@ function extrairFeatures(texto, opts = {}) {
   // A interrogação suaviza golpe ("isso é golpe?"), mas não suaviza ódio:
   // "vc é um ciganinho né?" continua sendo uma injúria.
   if (f.injuria || f.odio || f.simbolo_odio || f.ameaca || f.extorsao || f.exposicao) f.pergunta = 0;
+  // (14 nov 2026, P7) nem o contato disfarçado: "Bored? … on txlx_grxm" é isca, não dúvida (a
+  // interrogação tirava 3 e a frase do caso real ficava em 2,5, abaixo do piso)
+  if (f.contato_disfarcado) f.pergunta = 0;
   // (revisão do P5, R3) o classificador só soma com OUTRO sinal de conteúdo: contexto (repetição,
   // contato, imperativo, urgência, link comum, ultimato) não destrava — "bora jogar mais tarde" 3× ou
   // "… chama no zap" com o classificador errando não punem
@@ -908,7 +1056,7 @@ export function analisarConteudo(texto, opts = {}) {
 // ou grave (ilícito/abuso). Os pontos do classificador vão para a família da classe dele. Só sinal de
 // contexto (afirmação, urgência, repetição…) → "sentinela".
 const FAMILIAS = {
-  golpe: ["scam", "oferta", "cta", "link_filehost", "link_encurtador", "link_mascarado", "link_ofuscado", "mass_ping",
+  golpe: ["scam", "oferta", "cta", "contato_disfarcado", "link_filehost", "link_encurtador", "link_mascarado", "link_ofuscado", "mass_ping",
     "recrutamento", "conta_alheia", "divisao_lucro", "mula", "pretexto_conta", "pedido_dados", "conj_emprego_conta",
     "conj_mula_conta", "conj_pretexto_ganho", "conj_mula_ganho", "conj_recrutamento_lucro", "conj_ganho_recrutamento",
     "conj_golpe_dados", "conj_topico_link", "conj_topico_cta"],

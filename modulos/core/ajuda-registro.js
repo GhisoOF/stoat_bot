@@ -106,19 +106,14 @@ export function parteSolta(palavra) {
   return null;
 }
 
-// Palavra solta que abre uma página de dentro (`apelidos` no nó da página): `&help chat` → `config › ia`
-export const APELIDOS_DE_PAGINA = (() => {
-  const m = {};
-  const descer = (id, no, cam) => { for (const [k, v] of Object.entries(no?.paginas ?? {})) { for (const a of v.apelidos ?? []) m[String(a).toLowerCase()] ??= { id, caminho: [...cam, k] }; descer(id, v, [...cam, k]); } };
-  for (const c of REGISTRO) descer(c.id, c.ajuda, []);
-  return m;
-})();
-
 // O que a pessoa pediu ao &help: o índice, um grupo, um comando (com o caminho), ou nada
 export function resolverPedido(args = []) {
   const palavras = args.map((a) => String(a ?? ""));
   const w = (palavras[0] ?? "").toLowerCase();
   if (!w || /^\d+$/.test(w)) return { tipo: "indice" };
+  // (P7) `&help constructor`, `&help __proto__`: nome de propriedade de todo objeto não é comando nem
+  // grupo (as tabelas abaixo são objetos comuns: achavam o protótipo e a ajuda estourava)
+  if (w in Object.prototype) return { tipo: "nada", palavra: w };
   // 1) o nome do comando (id ou nome de tela) — `&help xp`, `&help automod`
   //    (P2: antes o grupo vencia e o `&help xp` abria o grupo Diversão)
   // 2) um atalho de mais de uma palavra vence o comando vivo (`&help chat sair`)
@@ -133,10 +128,8 @@ export function resolverPedido(args = []) {
   if (g) return { tipo: "grupo", grupo: g };
   // 4) um apelido
   if (COMANDO_EXTRA[w]) return { tipo: "comando", id: COMANDO_EXTRA[w], ...resolverCaminho(COMANDO_EXTRA[w], palavras.slice(1)) };
-  // 5) uma palavra que é apelido de uma página de dentro (`&help chat` → `config › ia`)
-  const ap = APELIDOS_DE_PAGINA[w];
-  if (ap) return { tipo: "comando", id: ap.id, ...resolverCaminho(ap.id, palavras.slice(1), ap.caminho) };
-  // 6) uma parte de um comando com níveis, pedida sozinha
+  // 5) uma parte de um comando com níveis, pedida sozinha
+  //    (12 nov 2026, P7: a tabela APELIDOS_DE_PAGINA saiu — nenhuma página tinha `apelidos`, ela era sempre {})
   const p = parteSolta(w);
   if (p) return { tipo: "comando", id: p.id, ...resolverCaminho(p.id, palavras.slice(1), p.caminho) };
   return { tipo: "nada", palavra: w };

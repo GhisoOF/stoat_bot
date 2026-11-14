@@ -148,9 +148,12 @@ export async function perguntarSobre(limpa, { pergunta, modelo = null, temperatu
 // Modelo: o mesmo da visão, que já está carregado (um modelo separado no
 // llama-swap seria TROCADO a cada imagem). (31 out 2026, P2: o LLM_MODEL_MODERACAO
 // saiu; no .env antigo ele vale como sinônimo do LLM_MODEL_VISAO, no env.js do bot.)
-const PROMPT_MODERACAO = [
+// (P7, 13 nov 2026, decisão do dono) antes: o pedido mandava citar também quem aparentasse ser criança ou
+// adolescente, e `pareceRecusa` aceitava o marcador "IDADE:"; agora: saíram os dois — o bot não julga
+// idade em imagem (não dá para testar). Nudez, gore, armas, ódio e o texto escrito continuam no pedido.
+export const PROMPT_MODERACAO = [
   "Você é um descritor de imagens para moderação. Descreva o que ESTÁ na imagem em até 3 frases curtas e objetivas.",
-  "Cite explicitamente, se aparecer: nudez ou ato sexual; pessoas que aparentam ser crianças ou adolescentes;",
+  "Cite explicitamente, se aparecer: nudez ou ato sexual;",
   "sangue, ferimento, cadáver ou violência; armas; símbolos de ódio (suástica, bandeira nazista, KKK, saudação nazista);",
   "e transcreva qualquer texto escrito na imagem entre aspas.",
   "Escreva só o que VÊ. NUNCA escreva o que não aparece: nada de \"nudez: não\", \"sem armas\", \"não há sangue\" — se algo não está na imagem, simplesmente não mencione.",
@@ -164,7 +167,7 @@ const PROMPT_MODERACAO = [
 const RECUSA = /\b(?:i\s*(?:can(?:not|'t|’t)|am\s+unable|'m\s+unable|’m\s+unable|won(?:'t|’t)|am\s+not\s+able)|n[ãa]o\s+(?:posso|consigo|vou|[ée]\s+poss[íi]vel)|no\s+(?:puedo|me\s+es\s+posible|voy\s+a)|je\s+ne\s+(?:peux|vais)|non\s+(?:posso|riesco)|ich\s+kann\s+(?:[^.\n]{0,40}\s)?(?:nicht|keine?n?)|sorry|desculp\w*|lo\s+siento|d[ée]sol[ée]|mi\s+dispiace|tut\s+mir\s+leid)\b/i;
 export function pareceRecusa(texto) {
   const t = String(texto ?? "");
-  if (/\b(?:RISCO|NUDEZ|IDADE):/i.test(t)) return false;
+  if (/\b(?:RISCO|NUDEZ):/i.test(t)) return false;
   return RECUSA.test(t);
 }
 

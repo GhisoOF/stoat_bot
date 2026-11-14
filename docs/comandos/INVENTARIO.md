@@ -4,7 +4,7 @@ Gerado por `INVENTARIO=1 node testes.mjs comandos-17out` — **não edite à mã
 reestruturação dos comandos num registro central (fase 0). A suíte `comandos-17out` compara o bot com o
 `inventario.json` desta pasta: nome que some ou muda de destino faz o teste falhar.
 
-**42 comandos · 161 nomes · 735 subcomandos em inglês · 262 telas de ajuda · 559 exemplos executados**
+**43 comandos · 165 nomes · 750 subcomandos em inglês · 264 telas de ajuda · 559 exemplos executados**
 
 ## Comandos
 
@@ -26,8 +26,9 @@ reestruturação dos comandos num registro central (fase 0). A suíte `comandos-
 | `embed` | — | `embed` | `repeat` `repete` `repetir` | `cmdEmbed` | sim | 6 |
 | `entrar` | `join` | `entrar` | `call` `join` | `entrar` | — | 2 |
 | `entretenimento` | `entertainment` | `entretenimiento` | `ent` `entertainment` `entretenimiento` `entreterimento` `fun` | `cmdEntretenimento` | sim | 50 |
+| `frase` | `phrase` | `frase` | `frases` `phrase` `phrases` | `cmdFrase` | — | 0 |
 | `fuso` | `timezone` | `huso` | `clock` `fusos` `hora` `huso` `timezone` `timezones` `tz` | `cmdFuso` | sim | 10 |
-| `help` | `help` | `ayuda` | `ajuda` `ayuda` | `cmdHelp` | — | 106 |
+| `help` | `help` | `ayuda` | `ajuda` `ayuda` | `cmdHelp` | — | 104 |
 | `kick` | — | `expulsar` | `expulsar` | `cmdKick` | sim | 6 |
 | `limpar` | `purge` | `limpiar` | `clear` `limpiar` `purge` | `cmdLimpar` | sim | 8 |
 | `musica` | `music` | `musica` | `m` `music` `play` `tocar` | `cmdMusica` | sim | 2 |
@@ -100,6 +101,7 @@ O que ainda está espalhado:
 - `economia`: balance→saldo, buy→comprar, confirm→confirmar, eliminar→remover, gain→ganho, ganancia→ganho, give→dar, interval→intervalo, minar→minerar, mine→minerar, name→nome, nombre→nome, pay→pagar, quitar→tirar, reiniciar→zerar, remove→remover, reset→zerar, shop→loja, symbol→simbolo, take→tirar, tienda→loja
 - `embed`: colores→cores, colors→cores, fields→campos
 - `entretenimento`: 8ball→bola8, burla→zoeira, buscaminas→campominado, choose→escolher, elegir→escolher, fight→briga, fortune→sorte, invertir→inverter, minesweeper→campominado, mock→zoeira, pelea→briga, pick→escolher, rate→nota, reverse→inverter, suerte→sorte, tateti→velha, tictactoe→velha
+- `frase`: amenaza→ameaca, delete→remover, estafa→golpe, fraud→golpe, gore→chocante, hate→odio, impactante→chocante, last→ultima, latest→ultima, list→lista, quitar→remover, remove→remover, scam→golpe, shocking→chocante, threat→ameaca
 - `fuso`: alias→apelido, apodo→apelido, check→ver, cities→cidades, ciudades→cidades, clear→limpar, find→buscar, format→formato, label→apelido, limpiar→limpar, list→lista, main→principal, name→apelido, now→ver, reference→principal, search→buscar, time→ver
 - `limpar`: all→tudo, confirm→confirmar, everything→tudo, todo→tudo
 - `musica`: cola→fila, no→nao, pista→faixa, reanudar→retomar

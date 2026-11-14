@@ -7,6 +7,7 @@ import { tr, lingua, idiomaDe } from "../core/i18n.js";
 import { canalDesteServidor, podeEscreverNoCanal } from "./pertence.js";
 import { descreverErro, registrarErro } from "../core/erros.js";
 import { erroDeUso, semPermissao } from "./punir.js";
+import { semPingEmMassa, urlSemMencao } from "../core/seguranca.js";
 
 // Converte "#RRGGBB" ou nome comum em cor aceita pelo embed
 
@@ -119,7 +120,9 @@ export async function cmdEmbed(message, args, ctx) {
   const exibicao = imagemValidada ? comoExibir(imagemValidada) : null;
   const payload = { embeds: [embed] };
   if (exibicao?.modo === "media") payload.embeds = [{ ...embed, media: exibicao.id }];
-  else if (exibicao?.modo === "link") payload.content = formatarLinkConteudo(exibicao.url, true);
+  // (P7) o link da imagem sai em TEXTO COMUM, que notifica menção: `imagem: https://x/@everyone/<%cargo>.png`
+  // (basta ManageMessages) ia cru — agora a URL codifica `@ < >` e o texto passa pelo semPingEmMassa
+  else if (exibicao?.modo === "link") payload.content = semPingEmMassa(formatarLinkConteudo(urlSemMencao(exibicao.url), true), { maxMencoes: 0 });
 
   try {
     await canalDestino.sendMessage(payload);

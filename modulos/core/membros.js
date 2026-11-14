@@ -1,5 +1,6 @@
 
-const CACHE_MS = Number(process.env.MEMBROS_CACHE_MS || 10 * 60_000);   // 10 min
+import { numeroDoEnv } from "./env.js";
+const CACHE_MS = numeroDoEnv("MEMBROS_CACHE_MS");   // 10 min
 const TIMEOUT_MS = 8000;
 
 const cache = new Map();   // serverId → { lista, n, quando }

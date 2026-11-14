@@ -1,7 +1,7 @@
 node_modules/
 # Segredos e config de máquina — NUNCA versionados.
-# O padrão `.env` do Git só cobre a raiz; os subdiretórios precisam ser
-# listados. Sem isso o token do ia-servico entraria no repositório.
+# O padrão `.env` (sem barra) vale em qualquer pasta do repositório: cobre também
+# ia-servico/.env e voz-servico/.env. (Quem só cobre a raiz é o .dockerignore.)
 .env
 .env.*
 !.env.example
@@ -33,5 +33,6 @@ blocklist-cache.bin
 /log-segredo.key
 /bateria-imagens.jsonl
 /bateria-treino.jsonl
+/bateria-frases.jsonl
 /bateria-aviso.chave
 /classificador-texto.json

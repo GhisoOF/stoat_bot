@@ -53,7 +53,10 @@ export function lembrarPunicao(dados, { agora = Date.now() } = {}) {
 // "automod:ruido" (spam, caps, repetição…). A nota do automod é de 0 a 10; o caso guarda de 0 a 1.
 // Sem texto (só imagem, só anexo) → nada.
 const CATEGORIA = /^[a-z0-9][a-z0-9:_-]{0,39}$/;
-export function lembrarDoAutomod(opts = {}, serverId = null, { agora = Date.now() } = {}) {
+// (13 nov 2026, P7b) `casoDoAutomod`: os dados do caso, no formato do revisao.registrarCaso — a mesma
+// conta para a segunda análise (aqui) e para a amostra diária do dono (automod-engine.js). Antes ela
+// morava dentro do `lembrarDoAutomod`.
+export function casoDoAutomod(opts = {}, serverId = null) {
   const m = opts.message;
   const texto = typeof m?.content === "string" ? m.content : "";
   if (!texto.trim() || !serverId || !opts.userId) return null;
@@ -61,11 +64,15 @@ export function lembrarDoAutomod(opts = {}, serverId = null, { agora = Date.now(
   const categoria = CATEGORIA.test(String(opts.categoria ?? "")) ? String(opts.categoria)
     : opts.ruido ? "automod:ruido" : opts.regraFixa ? "automod:regra" : typeof opts.nota === "number" ? "sentinela" : "automod";
   const nota = typeof opts.nota === "number" && Number.isFinite(opts.nota) ? Math.round(opts.nota * 10) / 100 : null;
-  return lembrarPunicao({
+  return {
     tipo, categoria, serverId, userId: opts.userId, canalId: m?.channelId ?? null, msgId: m?.id ?? null,
     certeza: "alta", nota, detector: `automod:${categoria}`,
     evidencia: { texto, trecho: revisao.trechoSeguro(texto) },
-  }, { agora });
+  };
+}
+export function lembrarDoAutomod(opts = {}, serverId = null, { agora = Date.now() } = {}) {
+  const dados = casoDoAutomod(opts, serverId);
+  return dados ? lembrarPunicao(dados, { agora }) : null;
 }
 // A staff puniu à mão depois: o que ela desfizer é dela, não do automod
 export function esquecerPunicao(serverId, userId) {

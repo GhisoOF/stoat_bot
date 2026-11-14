@@ -12,7 +12,8 @@ import { classesAcima } from "./classificador-texto.js";   // (P5) o `test` dá 
 import { registrarErro } from "../core/erros.js";
 import { tr, lingua, idiomaDe } from "../core/i18n.js";
 import { maisParecido } from "../core/parecido.js";
-import { erroDeUso, semPermissao } from "./punir.js";
+import { erroDeUso, semPermissao, acimaDeVoce, resolverAlvo, responderAlvoRuim } from "./punir.js";
+import { podeAgirSobre } from "../core/hierarquia.js";
 import { hostDe } from "../core/config-store.js";
 import { resolverUsuario, resolverCanal } from "../core/ids.js";
 import { banir } from "../core/banir.js";
@@ -46,6 +47,12 @@ export async function cmdWarnings(message, args, ctx) {
       { title: "❌ No encontré a esa persona", description: `No encontré \`${alvo.texto.slice(0, 60)}\` en el servidor.\n\`${citar("warn.lista", "es", PREFIXO)} <@usuario|id|nombre>\``, colour: COR.erro }));
   }
   const targetId = alvo.id ?? message.authorId;
+  // (P7, C2 — R6/R9) os avisos de OUTRA pessoa (a contagem, se está silenciada e o último motivo escrito
+  // pela staff) são da staff: a ajuda dizia ManageMessages, mas o handler não conferia — qualquer membro
+  // lia os de qualquer um. Os próprios, todo mundo vê.
+  if (targetId !== message.authorId && !ctx.membroTemPermissao?.(message, server, "ManageMessages")) {
+    return semPermissao(ctx, message.channel, "ManageMessages");
+  }
   const pol = config.automod.punicao ?? {};
   const count  = db.contarAvisos(serverId, targetId, { validadeMs: engine.validadeDosAvisos(pol) });
   const degraus = engine.escadaDePunicao(pol);
@@ -62,9 +69,10 @@ export async function cmdWarnings(message, args, ctx) {
   const dias = Math.round(engine.validadeDosAvisos(pol) / 86_400_000);
   if (count && dias) linhas.push(tr(ctx, `_Zeram depois de ${dias} dias sem um novo._`, `_They reset after ${dias} days without a new one._`, `_Se reinician tras ${dias} días sin uno nuevo._`));
   if (silenciado) linhas.push(tr(ctx,
-    "🔇 Está **silenciado** (o cargo é reaplicado se sair e voltar).",
-    "🔇 They are **silenced** (the role is re-applied if they leave and come back).",
-    "🔇 Está **silenciado** (el rol se vuelve a aplicar si sale y vuelve)."));
+    // (P7) o cargo de silêncio saiu em 1 out: o que volta é o silêncio (o timeout do Stoat)
+    "🔇 Está **silenciado** (o silêncio é reaplicado se sair e voltar).",
+    "🔇 They are **silenced** (the silence is re-applied if they leave and come back).",
+    "🔇 Está **silenciado** (el silencio se vuelve a aplicar si sale y vuelve)."));
   await sendEmbed(message.channel, {
     title: tr(ctx, "📋 Avisos", "📋 Warnings", "📋 Avisos"),
     description: linhas.join("\n"),
@@ -89,6 +97,10 @@ export async function cmdClearwarnings(message, args, ctx) {
       { title: alvo.vazio ? "❌ ¿De quién?" : "❌ No encontré a esa persona",
         description: `${alvo.vazio ? "" : `No encontré \`${alvo.texto.slice(0, 60)}\` en el servidor.\n`}\`${citar("warn.limpar", "es", PREFIXO)} <@usuario|id|nombre>\``, colour: COR.erro }));
   const targetId = alvo.id;
+  // (P7, C2) a hierarquia de sempre: quem tem ManagePermissions zerava os PRÓPRIOS avisos e os de quem
+  // está acima dele (o dono do servidor e o dono do bot passam, como em toda ação)
+  const pode = await podeAgirSobre(server, message, targetId, ctx);
+  if (!pode.ok) return acimaDeVoce(ctx, message.channel, pode);
 
   const tinha = db.zerarAvisos(ctx.serverId, targetId);
   liberarQuarentena(ctx.serverId, targetId);
@@ -210,7 +222,7 @@ export async function cmdAutomod(message, args, ctx) {
   let sub = args[0]?.toLowerCase();
   // As partes com tabela própria moram aqui dentro: `&automod blocklist …`
   const FILHOS = { blocklist: cmdBlocklist, bloqueio: cmdBlocklist, whitelist: cmdWhitelist, permitidos: cmdWhitelist, punicao: cmdPunicao, "punição": cmdPunicao, castigo: cmdPunicao };
-  if (FILHOS[sub]) return FILHOS[sub](message, args.slice(1), ctx);
+  if (Object.hasOwn(FILHOS, sub)) return FILHOS[sub](message, args.slice(1), ctx);   // (P7) `&automod __proto__` estourava
   if (sub === "antiscam") sub = "sentinela";
   // `&automod antiodio add …` e `&automod sentinela odio add …`: o nome antigo do filter
   if ((sub === "antiodio" && ["add", "remover", "lista"].includes(args[1]?.toLowerCase()))
@@ -1022,13 +1034,29 @@ export async function cmdScam(message, args, ctx) {
   if (sub === "ban") return (await import("./punir.js")).cmdBan(message, args.slice(1), ctx);
 
   if (sub === "dismiss") {
-    const uid = String(val ?? "").replace(/[<@>]/g, "").trim() || null;   // o ID escrito (numa resposta, o mentionIds é outra pessoa)
-    if (!uid) return sendEmbed(message.channel, tr(ctx,
+    if (!String(val ?? "").trim()) return sendEmbed(message.channel, tr(ctx,
       { title: "❌ Uso", description: `\`${citarInterno("automod.sentinela.liberar", PREFIXO)} <@pessoa|id>\``, colour: COR.erro },
       { title: "❌ Usage", description: `\`${citarInterno("automod.sentinela.liberar", PREFIXO)} <@user|id>\``, colour: COR.erro },
       { title: "❌ Uso", description: `\`${citar("automod.sentinela.liberar", "es", PREFIXO)} <@usuario|id>\``, colour: COR.erro }));
+    // (P7, C1 — R6/R9) o alvo pelo caminho de toda punição: a pessoa ESCRITA (menção, ID ou nome de quem é
+    // daqui), a hierarquia (quem pede acima do alvo) e alguém que tenha o que liberar. Antes o texto
+    // digitado virava o "ID" como estava (`liberar [clique](https://x)` respondia "✅ Liberado" e punha o
+    // link no log; ID inexistente também), e quem tinha ManagePermissions tirava o silêncio de quem
+    // estava ACIMA dele — o `&untimeout` recusava o mesmo pedido.
+    const alvoLib = await resolverAlvo(message, [val], server, ctx);
+    if (!alvoLib.id) return responderAlvoRuim(ctx, message.channel, "automod", alvoLib);
+    const uid = alvoLib.id;
+    const podeLib = await podeAgirSobre(server, message, uid, ctx);
+    if (!podeLib.ok) return acimaDeVoce(ctx, message.channel, podeLib);
+    const membroLib = await server?.fetchMember?.(uid)?.catch?.(() => null) ?? null;
+    if (!membroLib && !db.lerPunicao(ctx.serverId, uid)) {
+      return sendEmbed(message.channel, { colour: COR.erro, description: tr(ctx,
+        `❌ Nada a liberar: <@${uid}> não está no servidor nem tem punição aqui.`,
+        `❌ Nothing to release: <@${uid}> isn't in the server and has no punishment here.`,
+        `❌ Nada que liberar: <@${uid}> no está en el servidor ni tiene castigo aquí.`) });
+    }
     try {
-      await tirarTimeout(server, uid);
+      if (membroLib) await tirarTimeout(server, uid);
       // quem foi silenciado ainda com o cargo antigo
       if (pol.silenceRoleId) await removerCargoSilence(server, uid, pol.silenceRoleId, ctx).catch(() => {});
       db.limparPunicao(ctx.serverId, uid);   // some do banco: não reaplica ao reentrar

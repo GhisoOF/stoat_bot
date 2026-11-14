@@ -8,13 +8,54 @@ let erros = 0;
 const falha = (msg) => { console.error("  ✗ " + msg); erros++; };
 
 // extrai caminhos de import relativos de um arquivo
-function importsLocais(caminho) {
-  const src = readFileSync(caminho, "utf8");
-  const re = /from\s+["'](\.\.?\/[^"']+)["']/g;
-  const achados = [];
-  let m;
-  while ((m = re.exec(src))) achados.push(m[1]);
-  return achados;
+// (12 nov 2026, P7) antes só o import estático com `from` era conferido: o import dinâmico (o carregamento
+// sob demanda da R11) e o import solto, só pelo efeito, passavam quebrados, e o erro só aparecia em
+// produção, na primeira vez que o caminho rodava. Agora as três formas — fora de comentário.
+const semComentarios = (src) => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/[^\n]*/g, "$1");
+const RE_IMPORTS = [
+  /\bfrom\s+["'](\.\.?\/[^"']+)["']/g,              // estático (import … from, export … from)
+  /\bimport\s*\(\s*["'](\.\.?\/[^"']+)["']\s*\)/g,   // dinâmico
+  /\bimport\s+["'](\.\.?\/[^"']+)["']/g,             // solto, só pelo efeito
+];
+function importsLocaisDoTexto(texto) {
+  const src = semComentarios(texto);
+  const achados = new Set();
+  for (const re of RE_IMPORTS) for (const m of src.matchAll(re)) achados.add(m[1]);
+  return [...achados];
+}
+const importsLocais = (caminho) => importsLocaisDoTexto(readFileSync(caminho, "utf8"));
+function conferirImports(f) {
+  for (const imp of importsLocais(f)) {
+    const alvo = resolve(dirname(f), imp);
+    if (!existsSync(alvo) || !statSync(alvo).isFile()) falha(`${f.slice(RAIZ.length + 1)} importa "${imp}" mas o arquivo não existe`);
+  }
+}
+
+// (P7) a sintaxe de TODOS os arquivos num processo filho só (antes: um `node --check` por arquivo, ~150
+// processos e 7 s por rodada — sob carga, as suítes que rodam o verificador passavam do limite de tempo).
+// O filho compila cada arquivo como módulo, sem executar nada. Se ele não responder direito, volta ao
+// `node --check` arquivo por arquivo.
+const CONFERIDOR = `
+  import { SourceTextModule } from "node:vm"; import { readFileSync } from "node:fs";
+  const ruins = {};
+  for (const f of JSON.parse(readFileSync(0, "utf8"))) {
+    try { new SourceTextModule(readFileSync(f, "utf8"), { identifier: f }); }
+    catch (e) { ruins[f] = String(e?.name ?? "SyntaxError") + ": " + String(e?.message ?? e); }
+  }
+  process.stdout.write(JSON.stringify(ruins));`;
+function sintaxeRuim(arquivos) {
+  try {
+    const saida = execFileSync(process.execPath, ["--experimental-vm-modules", "--no-warnings", "--input-type=module", "-e", CONFERIDOR],
+      { input: JSON.stringify(arquivos), stdio: ["pipe", "pipe", "pipe"], encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+    const ruins = JSON.parse(saida);
+    if (ruins && typeof ruins === "object") return new Map(Object.entries(ruins));
+  } catch { /* sem o conferidor rápido (versão do Node): cai no --check, arquivo por arquivo */ }
+  const ruins = new Map();
+  for (const f of arquivos) {
+    try { execFileSync(process.execPath, ["--check", f], { stdio: "pipe" }); }
+    catch (e) { ruins.set(f, e.stderr?.toString().split("\n").find((l) => /Error/.test(l)) ?? e.message); }
+  }
+  return ruins;
 }
 
 // 1) main.js existe e seus imports resolvem
@@ -22,10 +63,7 @@ const mainPath = join(RAIZ, "main.js");
 if (!existsSync(mainPath)) {
   falha("main.js não existe na raiz!");
 } else {
-  for (const imp of importsLocais(mainPath)) {
-    const alvo = resolve(RAIZ, imp);
-    if (!existsSync(alvo)) falha(`main.js importa "${imp}" mas o arquivo não existe`);
-  }
+  conferirImports(mainPath);
 }
 
 // 2) todos os .js de modulos/: sintaxe + imports relativos
@@ -47,34 +85,31 @@ if (!existsSync(modulosDir)) {
 } else {
   const arquivos = listarJs(modulosDir);
   if (arquivos.length < 10) falha(`modulos/ tem só ${arquivos.length} arquivo(s) .js — estrutura incompleta?`);
-  for (const f of arquivos) {
-    try {
-      execFileSync(process.execPath, ["--check", f], { stdio: "pipe" });
-    } catch (e) {
-      falha(`sintaxe inválida em ${f}: ${e.stderr?.toString().split("\n")[0] ?? e.message}`);
-      continue;
-    }
-    for (const imp of importsLocais(f)) {
-      const alvo = resolve(dirname(f), imp);
-      if (!existsSync(alvo)) falha(`${f} importa "${imp}" mas o arquivo não existe`);
-    }
+  const ruins = sintaxeRuim([mainPath, ...arquivos].filter(existsSync));
+  for (const f of [mainPath, ...arquivos]) {
+    if (ruins.has(f)) { falha(`sintaxe inválida em ${f.slice(RAIZ.length + 1)}: ${ruins.get(f)}`); continue; }
+    if (f !== mainPath) conferirImports(f);
   }
-  console.log(`  ✓ ${arquivos.length} módulos verificados`);
+  console.log(`  ✓ ${arquivos.length} módulos verificados (sintaxe e imports, também os dinâmicos)`);
 }
 
 // 2b) o iniciar.js e os serviços embutidos (ia-servico, voz-servico): sintaxe
 //     (31 out 2026). Antes só modulos/ era conferido, e um erro de sintaxe no
 //     iniciar.js ou num serviço passava pelo build e derrubava o container.
+//     (12 nov 2026, P7) e os imports relativos deles (estáticos e dinâmicos), como os dos módulos;
+//     os scripts de build (scripts/*.js) entram na mesma conferência.
 {
-  const arquivos = [join(RAIZ, "iniciar.js"), ...listarJs(join(RAIZ, "ia-servico")), ...listarJs(join(RAIZ, "voz-servico"))];
+  const arquivos = [join(RAIZ, "iniciar.js"), ...listarJs(join(RAIZ, "ia-servico")), ...listarJs(join(RAIZ, "voz-servico")), ...listarJs(join(RAIZ, "scripts"))];
   for (const s of ["ia-servico/servidor.js", "voz-servico/servidor.js"]) if (!existsSync(join(RAIZ, s))) falha(`${s} não existe`);
+  const ruins = sintaxeRuim(arquivos.filter(existsSync));
   let n = 0;
   for (const f of arquivos) {
     if (!existsSync(f)) { falha(`${f.slice(RAIZ.length + 1)} não existe`); continue; }
-    try { execFileSync(process.execPath, ["--check", f], { stdio: "pipe" }); n++; }
-    catch (e) { falha(`sintaxe inválida em ${f.slice(RAIZ.length + 1)}: ${e.stderr?.toString().split("\n")[0] ?? e.message}`); }
+    if (ruins.has(f)) { falha(`sintaxe inválida em ${f.slice(RAIZ.length + 1)}: ${ruins.get(f)}`); continue; }
+    n++;
+    conferirImports(f);
   }
-  console.log(`  ✓ iniciar.js e serviços: ${n} arquivo(s) com sintaxe válida`);
+  console.log(`  ✓ iniciar.js, serviços e scripts: ${n} arquivo(s) com sintaxe e imports válidos`);
 }
 
 // 3) o registro de comandos: cada entrada aponta (`modulo` + `funcao`) para um

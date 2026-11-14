@@ -7,7 +7,7 @@ services:
     container_name: stoat-bot
     restart: unless-stopped
     # O .env inteiro entra no container. Antes, só as variáveis listadas aqui
-    # uma a uma chegavam: das 165 que o código lê, 28 passavam — e ajustar
+    # uma a uma chegavam: a maior parte das que o código lê ficava de fora — e ajustar
     # LLAMA_CTX, SPOTIFY_ID, STOAT_API ou CDN_URL no .env não fazia
     # efeito nenhum, sem aviso. Este arquivo deixou de ser uma lista para
     # manter em dia. (O .env é obrigatório: `cp .env.example .env`.)
@@ -29,7 +29,7 @@ services:
       - WEBHOOK_PORTA=${WEBHOOK_PORTA:-8095}
       - WEBHOOK_ESCUTA=0.0.0.0          # dentro do container; a exposição na máquina é o WEBHOOK_BIND da porta abaixo
       - LLAMA_NGL=${LLAMA_NGL:-999}     # camadas do modelo na GPU (IA_MODO=local)
-      - LLAMA_CTX=${LLAMA_CTX:-}        # contexto do modelo local (tokens; vazio = 4096)
+      - LLAMA_CTX=${LLAMA_CTX:-}        # contexto do modelo local (tokens; vazio = 8192, o padrão do iniciar.js)
     extra_hosts:
       - "host.docker.internal:host-gateway"
     # Endurecimento (31 out 2026, R10/R11): o processo roda como `node`, sem
@@ -57,8 +57,8 @@ services:
       - "${WEBHOOK_BIND:-127.0.0.1}:${WEBHOOK_PORTA:-8095}:${WEBHOOK_PORTA:-8095}"
     volumes:
       - stoat_data:/data
-    # Privacidade (20 out 2026): o log tem o conteúdo das mensagens (os IDs saem
-    # como pseudônimo). Sem limite, o Docker guardava tudo para sempre. Aqui fica
+    # Privacidade (20 out 2026): o log tem eventos e erros, com os IDs como pseudônimo (trechos
+    # das mensagens só com a depuração ligada pelo dono, `&automod debug`). Sem limite, o Docker guardava tudo para sempre. Aqui fica
     # no máximo LOG_MAX_TAMANHO × LOG_MAX_ARQUIVOS (50 MB) — o mais antigo sai antes.
     logging:
       driver: json-file

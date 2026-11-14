@@ -3,6 +3,8 @@
 // o bot só edita quem está abaixo do cargo mais alto dele, e só dá cargos que
 // também estão abaixo (crates/delta/src/routes/servers/member_edit.rs).
 
+import { tipoDoErro } from "./erros.js";
+
 export const idsDeCargos = (membro) => (membro?.roles ?? []).map((r) => r?.id ?? r).filter(Boolean);
 
 export function cargoDe(server, id) {
@@ -55,13 +57,29 @@ export async function podeUsarCargo(server, message, roleId, ctx) {
     es: `<%${roleId}> está **al mismo nivel o por encima** de tu rol más alto — solo puedes usar roles por debajo del tuyo` };
 }
 
+// O erro diz "não existe"? (o tipo NotFound do Stoat, em qualquer formato, ou o HTTP 404)
+function naoEncontrado(e) {
+  if (tipoDoErro(e) === "NotFound") return true;
+  const status = e?.response?.status ?? e?.status ?? null;
+  return status === 404 || /\bNotFound\b/.test(typeof e === "string" ? e : String(e?.message ?? ""));
+}
+
 // Pode agir (expulsar, banir, silenciar) sobre esta pessoa? → { ok } ou { ok:false, pt, en }
 export async function podeAgirSobre(server, message, alvoId, ctx) {
   if (alvoId && server?.ownerId === alvoId && message?.authorId !== alvoId) {
     return { ok: false, pt: "ninguém age sobre o dono do servidor", en: "nobody can act on the server owner", es: "nadie puede actuar sobre el dueño del servidor" };
   }
   if (passaSempre(server, message, ctx)) return { ok: true };
-  const alvo = await server?.fetchMember?.(alvoId)?.catch?.(() => null) ?? null;
+  // (P7, C4 — R9) falha FECHADA: só "não é membro" (NotFound, ou a busca devolveu nada) segue. Antes
+  // qualquer erro da busca (429 do balde /servers, timeout, 5xx) virava "não é membro" e o moderador de
+  // cargo baixo passava na hierarquia contra um admin que estava fora do cache.
+  let alvo = null;
+  try { alvo = await server?.fetchMember?.(alvoId) ?? null; }
+  catch (e) {
+    if (!naoEncontrado(e)) {
+      return { ok: false, pt: "não consegui conferir os cargos da pessoa — tente de novo", en: "I couldn't check that person's roles — try again", es: "no pude comprobar los roles de la persona — inténtalo de nuevo" };
+    }
+  }
   if (!alvo) return { ok: true };   // não é membro (ban por ID de quem já saiu)
   const autor = await membroDeQuemPede(server, message);
   if (!autor) return { ok: false, pt: "não consegui conferir os seus cargos — tente de novo", en: "I couldn't check your roles — try again", es: "no pude comprobar tus roles — inténtalo de nuevo" };
@@ -88,12 +106,73 @@ export function semCargosApagados(server, ids) {
 }
 
 const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
-// `calcular(atuais)` devolve a lista nova de cargos (ex.: atuais + 1, atuais − 1)
-export async function editarCargos(server, membro, calcular, { tentativas = 3, esperaMs = 600 } = {}) {
+
+// ── Uma coisa de cada vez por chave (12 nov 2026, P7) ────────────────────────
+// A edição de cargos é "ler a lista → mandar a lista INTEIRA". Duas edições do mesmo membro ao mesmo
+// tempo liam a mesma lista velha e a segunda apagava a primeira (clicar 🔔 e 🎉 em seguida deixava só o
+// segundo cargo; o cargo do ticket sumia com uma reação; duas compras debitavam duas vezes).
+// `emSerie(chave, fn)`: cada `fn` da mesma chave só começa quando a anterior terminou (deu certo ou não).
+// A chave sai do Map quando a fila dela esvazia; quem está na frente e não volta em ESPERA_MAX_MS perde a
+// vez (uma chamada pendurada não tranca a pessoa para sempre).
+const filas = new Map();   // chave → a cauda da fila
+const ESPERA_MAX_MS = 30_000;
+export function emSerie(chave, fn) {
+  const anterior = filas.get(chave);
+  const vez = !anterior ? Promise.resolve() : new Promise((ok) => {
+    const t = setTimeout(ok, ESPERA_MAX_MS); t.unref?.();
+    anterior.then(() => { clearTimeout(t); ok(); });
+  });
+  const minha = vez.then(fn);
+  const cauda = minha.then(() => {}, () => {});
+  filas.set(chave, cauda);
+  cauda.then(() => { if (filas.get(chave) === cauda) filas.delete(chave); });
+  return minha;
+}
+export const _filasAbertas = () => filas.size;   // só testes
+
+// A lista que a stoat.js guarda do membro só muda quando o evento do servidor chega — DEPOIS de a
+// edição voltar. Por alguns segundos, a lista certa é a que nós mesmos acabamos de mandar: fica lembrada
+// e vale enquanto o cache continuar SENDO o de antes da nossa edição — a mesma lista (o mesmo objeto: a
+// stoat.js troca a lista inteira quando o evento chega) com o mesmo conteúdo. Se ele mudou, vale o cache.
+const lembradas = new Map();   // "servidor:membro" → { ref, antes, depois, em }
+const LEMBRA_MS = 15_000, MAX_LEMBRADAS = 500;
+const idDoMembro = (membro) => { const i = membro?.id?.user ?? membro?.user?.id ?? membro?.id ?? null; return typeof i === "string" && i ? i : null; };
+const chaveDoMembro = (server, membro) => { const u = idDoMembro(membro); return u && server?.id ? `${server.id}:${u}` : null; };
+const mesmaLista = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
+// os cargos do membro AGORA (com a nossa última edição, se o cache ainda não soube dela)
+export function cargosAtuais(server, membro, agora = Date.now()) {
+  const lidos = idsDeCargos(membro);
+  const k = chaveDoMembro(server, membro);
+  const l = k ? lembradas.get(k) : null;
+  if (!l) return lidos;
+  if (agora - l.em >= LEMBRA_MS || membro?.roles !== l.ref || !mesmaLista(lidos, l.antes)) { lembradas.delete(k); return lidos; }
+  return [...l.depois];
+}
+function lembrar(server, membro, antes, depois) {
+  const k = chaveDoMembro(server, membro);
+  if (!k) return;
+  lembradas.delete(k); lembradas.set(k, { ref: membro?.roles, antes, depois, em: Date.now() });
+  if (lembradas.size > MAX_LEMBRADAS) lembradas.delete(lembradas.keys().next().value);
+}
+// espera as edições de cargo desse membro que estão em andamento (quem vai CONFERIR os cargos antes de agir)
+export const esperarCargos = (server, membro) => { const k = chaveDoMembro(server, membro); return (k && filas.get(`cargos:${k}`)) || Promise.resolve(); };
+
+// `calcular(atuais)` devolve a lista nova de cargos (ex.: atuais + 1, atuais − 1). Recebe SEMPRE a lista
+// de depois da edição anterior do mesmo membro (fila por servidor:membro) — calcule a partir dela, nunca
+// de uma lista lida antes de chamar.
+export function editarCargos(server, membro, calcular, opcoes = {}) {
+  const k = chaveDoMembro(server, membro);
+  return k ? emSerie(`cargos:${k}`, () => editarAgora(server, membro, calcular, opcoes)) : editarAgora(server, membro, calcular, opcoes);
+}
+async function editarAgora(server, membro, calcular, { tentativas = 3, esperaMs = 600 } = {}) {
   for (let t = 1; ; t++) {
-    const atuais = semCargosApagados(server, idsDeCargos(membro));
+    const lidos = idsDeCargos(membro);
+    const atuais = semCargosApagados(server, cargosAtuais(server, membro));
     try {
-      return await membro.edit({ roles: [...new Set(calcular(atuais))] });
+      const novos = [...new Set(calcular(atuais))];
+      const r = await membro.edit({ roles: novos });
+      lembrar(server, membro, lidos, novos);
+      return r;
     } catch (e) {
       const corpo = typeof e === "string" ? e : (e?.message ?? JSON.stringify(e?.response?.data ?? e ?? ""));
       if (!/InvalidRole/.test(corpo) || t >= tentativas) throw e;

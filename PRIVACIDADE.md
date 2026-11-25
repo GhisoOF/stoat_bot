@@ -106,8 +106,10 @@ subida. As cópias de segurança de antes saem no prazo delas (30 dias).
   memória do processo (as últimas 3 horas; um reinício zera), sem pessoa, servidor,
   canal nem texto. Só o operador vê (relatório por hora e painel dos servidores, por
   mensagem privada).
-- **Imagens**, quando um servidor liga o filtro de imagens: classificadores de imagem
-  pequenos (na máquina do operador, sem modelo de linguagem) dão notas à imagem — nudez
+- **Imagens**, nos servidores com o filtro de imagens ligado (ele vem ligado; a staff
+  desliga com `&automod sentinela imagens off`): classificadores de imagem
+  pequenos (na máquina do operador, sem modelo de linguagem) dão notas a cada imagem
+  enviada, de qualquer conta (com mais rigor para contas novas) — nudez
   e as categorias que o operador treinou em imagens que ele mesmo reuniu e rotulou;
   nenhuma imagem de usuário treina esses classificadores. Onde o operador configurou um
   modelo de visão, ele pode descrever a imagem no lugar das notas. Nada é guardado. Se a
@@ -295,8 +297,10 @@ before go after their usual period (30 days).
   process memory (the last 3 hours; a restart clears them), with no person, server,
   channel or text. Only the operator sees them (hourly report and servers panel, by
   direct message).
-- **Images**, when a server enables the image filter: small image classifiers (on the
-  operator's machine, no language model) score the image — nudity and the categories the
+- **Images**, on servers with the image filter on (it comes on; staff turn it off with
+  `&automod sentinel images off`): small image classifiers (on the
+  operator's machine, no language model) score every image sent, from any account
+  (stricter for new accounts) — nudity and the categories the
   operator trained on images he gathered and labelled himself; no user image trains these
   classifiers. Where the operator configured a vision model, it may describe the image
   instead of the scores. Nothing is kept. If the image is flagged, the scores (or the
@@ -489,8 +493,10 @@ copias de seguridad de antes salen en su plazo (30 días).
   memoria del proceso (las últimas 3 horas; un reinicio los borra), sin persona,
   servidor, canal ni texto. Solo el operador los ve (informe por hora y panel de
   servidores, por mensaje privado).
-- **Imágenes**, cuando un servidor activa el filtro de imágenes: clasificadores de imagen
-  pequeños (en la máquina del operador, sin modelo de lenguaje) dan notas a la imagen —
+- **Imágenes**, en los servidores con el filtro de imágenes activado (viene activado; el
+  staff lo desactiva con `&automod centinela imagenes off`): clasificadores de imagen
+  pequeños (en la máquina del operador, sin modelo de lenguaje) dan notas a cada imagen
+  enviada, de cualquier cuenta (con más rigor para cuentas nuevas) —
   desnudez y las categorías que el operador entrenó con imágenes que él mismo reunió y
   etiquetó; ninguna imagen de usuario entrena estos clasificadores. Donde el operador
   configuró un modelo de visión, este puede describir la imagen en lugar de las notas. No

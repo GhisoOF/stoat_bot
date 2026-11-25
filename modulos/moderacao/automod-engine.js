@@ -1290,7 +1290,9 @@ async function analisarMensagem(message, ctx, opts = {}) {
   // Fica no FIM: o que já foi barrado não ocupa a fila do modelo.
   if (!soConteudo && imagemSentinela.deveAnalisar(config, sid, userId)) {
     for (const img of imagemSentinela.imagensDa(message)) {
-      const tarefa = { ctx, userId, canalId: message.channelId, messageId: message.id, url: img.url, digital: img.digital };
+      // (25 nov 2026) o rigor da visão leve vem da confiança na pessoa (tempo de conta e de casa), como no texto
+      const tarefa = { ctx, userId, canalId: message.channelId, messageId: message.id, url: img.url, digital: img.digital,
+        rigor: imagemSentinela.rigorDe(config, sid, userId, message.member?.joinedAt ?? null) };
       imagemSentinela.agendar(tarefa);
     }
   }

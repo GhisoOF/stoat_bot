@@ -103,10 +103,31 @@ export function pontuarDescricao(descricao, { riscoModelo = false, recusou = fal
 //   • `concordam` = a cabeça de sexual passou do limiar "sozinho" E o de nudez também marcou: dois
 //     modelos diferentes dizendo o mesmo. Hoje isso só muda o texto do alerta (nada é apagado nem
 //     punido sozinho: num servidor adulto a imagem pode ser permitida — quem decide é a staff).
-export const NSFW_LIMIAR = 0.5;
+//
+// (25 nov 2026, decisão do dono) TODAS as contas são analisadas — conta antiga também é roubada —, e o
+// rigor vem do mesmo sistema de confiança do sentinela de texto (confianca.js: tempo de conta, faixa por
+// nível ou tempo no servidor, onda de contas novas):
+//   • rigor "alto" (conta criada hoje, recém-chegado, conhecido, conta nova em onda): os limiares de
+//     CONFIRMAÇÃO da medição (pegam ~90% do alvo; algum alerta à toa) e nudez a partir de 0,5;
+//   • rigor "normal" (quem já tem tempo de casa): só o limiar "SOZINHO" de cada cabeça (o que, na medição,
+//     não marcou NENHUMA imagem livre) e nudez só a partir de 0,9. Cabeça sem limiar "sozinho" fica calada.
+// Sem isso, analisar todo mundo encheria a staff de alerta à toa (símbolo de ódio: 4% das imagens comuns
+// no limiar de confirmação).
+export const NSFW_LIMIAR = 0.5, NSFW_LIMIAR_NORMAL = 0.9;
+export const RIGORES = Object.freeze(["alto", "normal"]);
+// → "alto" | "normal" para esta pessoa neste servidor (a mesma conta do limiar do sentinela de texto)
+export function rigorDe(config, serverId, userId, entrouEm = null, agora = Date.now()) {
+  if (confianca.contaNova(serverId, userId, agora)) return "alto";
+  const BASE = 6;
+  const { limiar } = confianca.limiarPara(serverId, userId, BASE, { ativo: config?.automod?.antiScam?.porAntiguidade !== false,
+    xpAtivo: config?.xp?.enabled === true, entrouEm, agora });
+  return limiar - BASE <= -0.5 ? "alto" : "normal";
+}
 const ROTULO_DO_ALVO = { "sexual-nudez": "sexual", "simbolo-odio": "odio" };
 const num01 = (x) => (typeof x === "number" && Number.isFinite(x) && x >= 0 && x <= 1 ? x : null);
-export function decidirLeve(j) {
+export function decidirLeve(j, { rigor = "alto" } = {}) {
+  const normal = rigor === "normal";
+  const corteNudez = normal ? NSFW_LIMIAR_NORMAL : NSFW_LIMIAR;
   const nsfw = num01(j?.nsfw) ?? 0;
   const notas = [], categorias = [];
   let maior = nsfw, concordam = false;
@@ -118,16 +139,17 @@ export function decidirLeve(j) {
     if (a.acao !== "sozinho" && a.acao !== "confirmar") continue;   // "nenhuma": a medição disse que não serve
     notas.push(`${rotulo} ${p.toFixed(2)}`);
     maior = Math.max(maior, p);
-    const corte = num01(a.confirmacao);
+    const sozinho = num01(a.sozinho), confirmacao = num01(a.confirmacao);
+    // normal: o limiar "sozinho" (nunca abaixo do de confirmação); alto: o de confirmação
+    const corte = normal ? (sozinho === null ? null : Math.max(sozinho, confirmacao ?? 0)) : confirmacao;
     if (corte !== null && p >= corte) marcar(rotulo);
-    const sozinho = num01(a.sozinho);
     if (rotulo === "sexual" && a.acao === "sozinho" && sozinho !== null && p >= sozinho && nsfw >= NSFW_LIMIAR) concordam = true;
   }
   notas.push(`nudez ${nsfw.toFixed(2)}`);
-  if (nsfw >= NSFW_LIMIAR) marcar("sexual");
+  if (nsfw >= corteNudez) marcar("sexual");
   const alertar = categorias.length > 0;
   const nota = alertar ? Math.max(ALERTA, 10 * maior) : Math.min(ALERTA - 0.1, 10 * maior);
-  return { nota: Math.min(10, nota), alertar, categorias, sinaisTexto: [], notas, concordam };
+  return { nota: Math.min(10, nota), alertar, categorias, sinaisTexto: [], notas, concordam, rigor: normal ? "normal" : "alto" };
 }
 // Qual visão olha a imagem: IMAGEM_VISAO=auto (padrão: a leve; sem ela pronta, o modelo de visão, se
 // houver) · leve (só a leve) · llm (só o modelo de visão, como antes do P8)
@@ -136,12 +158,14 @@ export function modoDaVisao() {
   return m === "leve" || m === "llm" ? m : "auto";
 }
 
-// Quem é analisado: conta nova (ou qualquer conta de < 7 dias durante uma
-// onda), ou todo mundo se `automod.antiImagem.todos` estiver ligado. O modelo
-// roda na mesma máquina do bot; analisar toda imagem de todo mundo pesa.
+// Quem é analisado. (25 nov 2026, decisão do dono) antes: só conta nova (ou qualquer conta de < 7 dias
+// durante uma onda), ou todo mundo com `automod.antiImagem.todos` — o modelo de visão (LLM) pesava. agora:
+// com a visão leve (~0,1 s por imagem), TODAS as contas, com o rigor do `rigorDe`. Só com o modelo de
+// visão (IMAGEM_VISAO=llm ou VISAO_LEVE=0), a regra antiga continua valendo.
 export function deveAnalisar(config, serverId, userId) {
   const cfg = config?.automod?.antiImagem ?? {};
   if (cfg.enabled === false || !modelo.temVisaoDeImagem()) return false;   // (P8) a leve OU o modelo de visão
+  if (modelo.visaoLeve() && modoDaVisao() !== "llm") return true;
   return cfg.todos === true || confianca.contaNova(serverId, userId);
 }
 
@@ -221,7 +245,9 @@ const esperando = new Set();   // as mesmas chaves, enquanto a imagem espera ou 
 let descartadas = 0, ultimoAvisoFila = 0;
 export function agendar(tarefa) {
   const agora = Date.now();
-  const chave = tarefa.digital && !tarefa.digital.startsWith("?:") ? `${tarefa.ctx?.serverId ?? "?"}:${tarefa.digital}` : null;
+  // (25 nov 2026) a chave leva o rigor: a imagem que não apitou para um veterano (limiar mais alto) é analisada
+  // de novo quando vem de uma conta nova
+  const chave = tarefa.digital && !tarefa.digital.startsWith("?:") ? `${tarefa.ctx?.serverId ?? "?"}:${tarefa.rigor === "normal" ? "n" : "a"}:${tarefa.digital}` : null;
   if (chave) {
     for (const [k, t] of vistas) if (agora - t > VISTA_MS) vistas.delete(k);
     if (vistas.has(chave) || esperando.has(chave)) return false;
@@ -259,7 +285,7 @@ async function processar() {
 export function _zerar() { vistas.clear(); esperando.clear(); fila.length = 0; descartadas = 0; ultimoAvisoFila = 0; }
 
 // → true se o modelo descreveu a imagem (com ou sem alerta); false se não deu para analisar
-async function analisarUma({ ctx, userId, canalId, messageId, url }) {
+async function analisarUma({ ctx, userId, canalId, messageId, url, rigor = "alto" }) {
   // (25 nov 2026, P8) primeiro a visão leve (sem LLM). Com as cabeças do dono ela decide sozinha. Sem ela
   // pronta (modelos a caminho, desligada) ou sem cabeça nenhuma, tenta a descrição do modelo de visão, como
   // antes; se também não houver, vale o que a leve deu (só a nota de nudez).
@@ -270,13 +296,13 @@ async function analisarUma({ ctx, userId, canalId, messageId, url }) {
     if (c && !c.erro && typeof c.nsfw === "number") leve = c;
     else if (c?.erro && c.codigo !== "indisponivel") console.warn(`[IMAGEM] visão leve: ${String(c.erro).slice(0, 120)}`);
   }
-  if (leve && (modo === "leve" || Object.keys(leve.alvos ?? {}).length > 0)) r = decidirLeve(leve);
+  if (leve && (modo === "leve" || Object.keys(leve.alvos ?? {}).length > 0)) r = decidirLeve(leve, { rigor });
   else if (modo !== "leve") {
     const d = await modelo.descreverImagem(url);
     if (d?.descricao && !d.erro) { j = d; r = pontuarDescricao(j.descricao, { riscoModelo: j.riscoModelo, recusou: j.recusou === true }); }
     else if (!leve) { console.warn(`[IMAGEM] não analisada: ${String(d?.erro ?? "sem descrição").slice(0, 120)}`); return false; }
   }
-  if (!r && leve) r = decidirLeve(leve);
+  if (!r && leve) r = decidirLeve(leve, { rigor });
   if (!r) return false;
   // (25 nov 2026, P8) antes: uma linha de log por imagem analisada, com o ID de quem enviou. A PRIVACIDADE diz
   // que a imagem que não apita não deixa registro "nem no log": agora só a que apita, e sem pessoa.

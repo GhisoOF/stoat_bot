@@ -3354,10 +3354,18 @@ function idCriadoHa(minutos) {
 }
 t("conta criada há 5 minutos: analisa", () =>
   assert.equal(img.deveAnalisar(cfg, "S", idCriadoHa(5)), true));
+// (25 nov 2026, P8, decisão do dono) antes: conta antiga nunca era analisada (o modelo de visão pesava). agora: com a
+// visão leve (o padrão) TODAS são — conta antiga também é roubada —, com o rigor da confiança; a regra de antes
+// continua valendo inteira quando só há o modelo de visão (IMAGEM_VISAO=llm), e é assim que estes dois rodam.
+const soLLM = (fn) => { process.env.IMAGEM_VISAO = "llm"; try { return fn(); } finally { delete process.env.IMAGEM_VISAO; } };
 t("conta criada há 30 dias: não analisa", () =>
-  assert.equal(img.deveAnalisar(cfg, "S", idCriadoHa(30 * 24 * 60)), false));
+  soLLM(() => assert.equal(img.deveAnalisar(cfg, "S", idCriadoHa(30 * 24 * 60)), false)));
 t("conta antiga, fora de raid: não analisa (poupa a máquina)", () =>
-  assert.equal(img.deveAnalisar(cfg, "S", "01KZE9V8CGHSBM2XZJ3QX07JSG"), false));
+  soLLM(() => assert.equal(img.deveAnalisar(cfg, "S", "01KZE9V8CGHSBM2XZJ3QX07JSG"), false)));
+t("(P8) com a visão leve, a conta de 30 dias e a antiga SÃO analisadas — e desligado continua não analisando ninguém", () => {
+  assert.equal(img.deveAnalisar(cfg, "S", idCriadoHa(30 * 24 * 60)), true); assert.equal(img.deveAnalisar(cfg, "S", "01KZE9V8CGHSBM2XZJ3QX07JSG"), true);
+  assert.equal(img.deveAnalisar({ automod: { antiImagem: { enabled: false } } }, "S", "01KZE9V8CGHSBM2XZJ3QX07JSG"), false);
+});
 t("`todos: true` analisa qualquer um", () =>
   assert.equal(img.deveAnalisar({ automod: { antiImagem: { enabled: true, todos: true } } }, "S", "01KZE9V8CGHSBM2XZJ3QX07JSG"), true));
 t("desligado não analisa ninguém", () =>
@@ -29211,6 +29219,9 @@ const modelo = await import("./modulos/moderacao/modelo.js");
 const db = await import("./modulos/core/db.js"); db.abrirBanco(process.env.DB_PATH);
 const { spawnSync } = await import("node:child_process");
 const A = (p, acao = "sozinho", sozinho = 0.67, confirmacao = 0.67) => ({ p, acao, sozinho, confirmacao });
+const DIA = 86400e3;
+// um ULID com a data de criação pedida (o bot lê a idade da conta do ID)
+const ulidDe = (ms) => { const B = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"; let t = Math.floor(ms), s = ""; for (let i = 0; i < 10; i++) { s = B[t % 32] + s; t = Math.floor(t / 32); } return s + "0".repeat(16); };
 await t("cada cabeça alerta a partir do limiar de CONFIRMAÇÃO do arquivo; abaixo dele, nada — e a nota passa de 4 só quando alerta", () => {
   const nada = imagem.decidirLeve({ nsfw: 0.01, alvos: { "sexual-nudez": A(0.66), gore: A(0.73, "sozinho", 0.76, 0.74), "simbolo-odio": A(0.49, "confirmar", 0.71, 0.5) } });
   assert.equal(nada.alertar, false); assert.deepEqual(nada.categorias, []); assert.ok(nada.nota < 4);
@@ -29367,20 +29378,86 @@ await t("serviço fora do ar na visão leve (a conexão cai): não derruba a fil
     imagem.agendar(tarefa("SRVA", "1011:10x10", 15)); await ate(() => cena.alertas.length === 2);
   });
 });
-await t("o dono vê só o NÚMERO do alerta (contadores), e quem é analisado não mudou: conta nova (ou todos, se a staff ligou), filtro desligado = ninguém", async () => {
+await t("o dono vê só o NÚMERO do alerta (contadores); com a visão leve TODAS as contas são analisadas (filtro desligado = ninguém) e, só com o modelo de visão, vale a regra de antes (conta nova ou `todos`)", async () => {
   await comBot(async () => { imagem.agendar(tarefa("SRVC", "1012:10x10", 16)); await ate(() => cena.alertas.length === 1); await parado(); });
   const cru = db.getDb().prepare("SELECT * FROM contadores_moderacao WHERE serverId = 'SRVC'").all();
   assert.equal(cru.length, 1); assert.equal(cru[0].detector, "imagem"); assert.equal(cru[0].evento, "alertadas"); assert.equal(cru[0].n, 1);
   assert.ok(!JSON.stringify(cru).includes(SEG));
   // deveAnalisar: a visão leve sozinha (sem modelo de visão) já liga o filtro; VISAO_LEVE=0 sem modelo de visão desliga
   assert.equal(modelo.temVisaoDeImagem(), true); assert.equal(modelo.visaoLeve(), true);
-  assert.equal(imagem.deveAnalisar({ automod: { antiImagem: { enabled: true, todos: true } } }, "S", "U"), true);
-  assert.equal(imagem.deveAnalisar({ automod: { antiImagem: { enabled: false, todos: true } } }, "S", "U"), false);
-  process.env.VISAO_LEVE = "0";
-  try {
-    assert.equal(modelo.temVisaoDeImagem(), false); assert.equal(imagem.deveAnalisar({ automod: { antiImagem: { enabled: true, todos: true } } }, "S", "U"), false);
-    process.env.LLM_MODEL_VISAO = "visao"; assert.equal(imagem.deveAnalisar({ automod: { antiImagem: { enabled: true, todos: true } } }, "S", "U"), true);
-  } finally { delete process.env.VISAO_LEVE; delete process.env.LLM_MODEL_VISAO; }
+  const VELHA = ulidDe(Date.now() - 400 * DIA), NOVA = ulidDe(Date.now() - 60_000);
+  const lig = (todos) => ({ automod: { antiImagem: { enabled: true, todos } } });
+  assert.equal(imagem.deveAnalisar(lig(false), "S", VELHA), true, "conta de mais de um ano, sem `todos`: analisada");
+  assert.equal(imagem.deveAnalisar(lig(false), "S", NOVA), true); assert.equal(imagem.deveAnalisar({}, "S", VELHA), true, "o filtro vem ligado");
+  assert.equal(imagem.deveAnalisar({ automod: { antiImagem: { enabled: false, todos: true } } }, "S", NOVA), false);
+  for (const env of [{ VISAO_LEVE: "0" }, { IMAGEM_VISAO: "llm" }]) {
+    Object.assign(process.env, env);
+    try {
+      if (env.VISAO_LEVE) { assert.equal(modelo.temVisaoDeImagem(), false); assert.equal(imagem.deveAnalisar(lig(true), "S", NOVA), false); }
+      process.env.LLM_MODEL_VISAO = "visao";
+      assert.equal(imagem.deveAnalisar(lig(false), "S", VELHA), false, `só o modelo de visão: conta antiga não (${JSON.stringify(env)})`);
+      assert.equal(imagem.deveAnalisar(lig(false), "S", NOVA), true); assert.equal(imagem.deveAnalisar(lig(true), "S", VELHA), true);
+    } finally { delete process.env.VISAO_LEVE; delete process.env.IMAGEM_VISAO; delete process.env.LLM_MODEL_VISAO; }
+  }
+});
+await t("o rigor vem da confiança na pessoa (a mesma do sentinela de texto): conta criada hoje, recém-chegado e conhecido = alto; quem tem tempo de casa = normal; onda de contas novas sobe o rigor de quem tem menos de 7 dias", async () => {
+  const confianca = await import("./modulos/moderacao/confianca.js");
+  const agora = Date.now(), ha = (ms) => new Date(agora - ms).toISOString();
+  const VELHA = ulidDe(agora - 400 * DIA), HOJE = ulidDe(agora - 3 * 3600e3), DIAS3 = ulidDe(agora - 3 * DIA);
+  const semXp = { xp: { enabled: false }, automod: { antiScam: {} } };
+  assert.deepEqual(imagem.RIGORES, ["alto", "normal"]);
+  assert.equal(imagem.rigorDe(semXp, "SRIG", HOJE, ha(400 * DIA), agora), "alto", "conta criada hoje, mesmo 'entrando' há muito");
+  assert.equal(imagem.rigorDe(semXp, "SRIG", VELHA, ha(3600e3), agora), "alto", "conta antiga que entrou há 1 h (recém-chegado)");
+  assert.equal(imagem.rigorDe(semXp, "SRIG", VELHA, ha(3 * DIA), agora), "normal", "3 dias de casa");
+  assert.equal(imagem.rigorDe(semXp, "SRIG", VELHA, ha(60 * DIA), agora), "normal", "veterano");
+  assert.equal(imagem.rigorDe(semXp, "SRIG", VELHA, null, agora), "normal", "sem saber quando entrou: neutro");
+  // com XP: nível 0 (recém-chegado) e 1–2 (conhecido) = alto; do 3 em diante = normal
+  const comXp = { xp: { enabled: true }, automod: { antiScam: {} } };
+  assert.equal(imagem.rigorDe(comXp, "SRIG", VELHA, ha(60 * DIA), agora), "alto", "nível 0");
+  // a confiança por antiguidade desligada pela staff: todo mundo no normal — menos a conta nova, sempre alto
+  const semAnt = { xp: { enabled: true }, automod: { antiScam: { porAntiguidade: false } } };
+  assert.equal(imagem.rigorDe(semAnt, "SRIG", VELHA, null, agora), "normal"); assert.equal(imagem.rigorDe(semAnt, "SRIG", HOJE, null, agora), "alto");
+  // onda: conta de 3 dias era normal e passa a alto enquanto a proteção vale
+  assert.equal(imagem.rigorDe(semXp, "SONDA", DIAS3, ha(3 * DIA), agora), "normal");
+  for (let i = 0; i < 12; i++) confianca.registrarEntrada("SONDA", ulidDe(agora - 60_000 - i), agora);
+  assert.equal(confianca.emModoRaid("SONDA", agora), true);
+  assert.equal(imagem.rigorDe(semXp, "SONDA", DIAS3, ha(3 * DIA), agora), "alto"); assert.equal(imagem.rigorDe(semXp, "SONDA", VELHA, ha(60 * DIA), agora), "normal");
+  // ID que não é ULID (idade desconhecida) não derruba: normal
+  assert.equal(imagem.rigorDe(semXp, "SRIG", "não-é-ulid", null, agora), "normal");
+});
+await t("rigor normal: a cabeça só alerta no limiar 'SOZINHO' (o que não marcou nenhuma imagem livre na medição), a nudez só a partir de 0,9 — e a mesma nota que alerta a conta nova não alerta o veterano", () => {
+  assert.equal(imagem.NSFW_LIMIAR_NORMAL, 0.9);
+  const odio = { "simbolo-odio": A(0.6, "confirmar", 0.71, 0.5) }, gore = { gore: A(0.75, "sozinho", 0.76, 0.74) };
+  for (const alvos of [odio, gore]) { assert.equal(imagem.decidirLeve({ nsfw: 0, alvos }, { rigor: "alto" }).alertar, true); assert.equal(imagem.decidirLeve({ nsfw: 0, alvos }, { rigor: "normal" }).alertar, false); }
+  assert.deepEqual(imagem.decidirLeve({ nsfw: 0, alvos: { "simbolo-odio": A(0.71, "confirmar", 0.71, 0.5) } }, { rigor: "normal" }).categorias, ["odio"]);
+  assert.deepEqual(imagem.decidirLeve({ nsfw: 0, alvos: { gore: A(0.76, "sozinho", 0.76, 0.74) } }, { rigor: "normal" }).categorias, ["gore"]);
+  // cabeça sem limiar "sozinho" (a medição não achou um): calada no normal, viva no alto
+  const semSozinho = { gore: A(0.99, "confirmar", null, 0.4) };
+  assert.equal(imagem.decidirLeve({ nsfw: 0, alvos: semSozinho }, { rigor: "normal" }).alertar, false); assert.equal(imagem.decidirLeve({ nsfw: 0, alvos: semSozinho }, { rigor: "alto" }).alertar, true);
+  // limiar "sozinho" abaixo do de confirmação (arquivo estranho): vale o maior
+  assert.equal(imagem.decidirLeve({ nsfw: 0, alvos: { gore: A(0.6, "sozinho", 0.5, 0.7) } }, { rigor: "normal" }).alertar, false);
+  // nudez
+  assert.equal(imagem.decidirLeve({ nsfw: 0.89, alvos: {} }, { rigor: "normal" }).alertar, false); assert.equal(imagem.decidirLeve({ nsfw: 0.89, alvos: {} }, { rigor: "alto" }).alertar, true);
+  assert.deepEqual(imagem.decidirLeve({ nsfw: 0.9, alvos: {} }, { rigor: "normal" }).categorias, ["sexual"]);
+  // a cabeça reprovada continua calada nos dois; o padrão (sem dizer o rigor) é o alto; rigor desconhecido = alto
+  assert.equal(imagem.decidirLeve({ nsfw: 0, alvos: { nojento: A(1, "nenhuma", 0.55, 0.09) } }, { rigor: "normal" }).alertar, false);
+  assert.equal(imagem.decidirLeve({ nsfw: 0.6, alvos: {} }).rigor, "alto"); assert.equal(imagem.decidirLeve({ nsfw: 0.6, alvos: {} }, { rigor: "qualquer" }).alertar, true);
+  assert.equal(imagem.decidirLeve({ nsfw: 0.6, alvos: {} }, { rigor: "normal" }).rigor, "normal");
+});
+await t("de ponta a ponta: a mesma imagem (nota entre os dois limiares) NÃO alerta vinda do veterano e alerta vinda da conta nova — e a 'já vista' do veterano não esconde a da conta nova; a conta roubada (nota alta) alerta mesmo sendo veterana", async () => {
+  await comBot(async () => {
+    cena.leve = { nsfw: 0.02, alvos: { "simbolo-odio": A(0.6, "confirmar", 0.71, 0.5) } };
+    assert.equal(imagem.agendar({ ...tarefa("SRVR", "2000:10x10", 20), rigor: "normal" }), true); await ate(() => cena.chamadas.length === 1); await parado();
+    assert.equal(cena.alertas.length, 0);
+    assert.equal(imagem.agendar({ ...tarefa("SRVR", "2000:10x10", 21), rigor: "normal" }), false, "a mesma, do mesmo rigor: já vista");
+    assert.equal(imagem.agendar({ ...tarefa("SRVR", "2000:10x10", 22), rigor: "alto" }), true, "a mesma, de conta nova: analisada"); await ate(() => cena.alertas.length === 1);
+    assert.match(cena.alertas[0].description, /odio 0\.60/);
+    cena.leve = { nsfw: 0.97, alvos: { "sexual-nudez": A(0.95) } };
+    imagem.agendar({ ...tarefa("SRVR", "2001:10x10", 23), rigor: "normal" }); await ate(() => cena.alertas.length === 2);
+    assert.match(cena.alertas[1].description, /os dois modelos concordam/);
+  });
+  // e o motor passa o rigor da pessoa à tarefa
+  assert.match(ler("modulos/moderacao/automod-engine.js"), /rigor: imagemSentinela\.rigorDe\(config, sid, userId, message\.member\?\.joinedAt \?\? null\) \};/);
 });
 
 // ── 6. o serviço, o processo e a documentação ───────────────────────────────
@@ -29412,15 +29489,15 @@ await t("R12: .env.example, PRIVACIDADE (pt/en/es), NOVIDADES e o resumo do &con
   const env = ler(".env.example");
   for (const v of ["VISAO_LEVE", "VISAO_LEVE_DIR", "VISAO_LEVE_CABECAS", "VISAO_LEVE_THREADS", "VISAO_LEVE_TTL_S", "VISAO_LEVE_BAIXAR", "IMAGEM_VISAO"]) assert.match(env, new RegExp(`^#${v}=`, "m"), v);
   const priv = ler("PRIVACIDADE.md");
-  for (const re of [/classificadores de imagem\s+pequenos \(na máquina do operador, sem modelo de linguagem\)/, /nenhuma imagem de usuário treina esses classificadores/, /ninguém é punido sozinho; a que não apita não deixa registro \(nem no log\)/,
-    /small image classifiers \(on the\s+operator's machine, no language model\)/, /no user image trains these\s+classifiers/, /nobody is punished\s+automatically; one that isn't flagged leaves no record \(not even in the log\)/,
-    /clasificadores de imagen\s+pequeños \(en la máquina del operador, sin modelo de lenguaje\)/, /ninguna imagen de usuario entrena estos clasificadores/, /nadie es sancionado automáticamente; la que no salta no\s+deja registro \(ni en el log\)/,
+  for (const re of [/classificadores de imagem\s+pequenos \(na máquina do operador, sem modelo de linguagem\) dão notas a cada imagem\s+enviada, de qualquer conta \(com mais rigor para contas novas\)/, /ele vem ligado; a staff\s+desliga com `&automod sentinela imagens off`/, /nenhuma imagem de usuário treina esses classificadores/, /ninguém é punido sozinho; a que não apita não deixa registro \(nem no log\)/,
+    /small image classifiers \(on the\s+operator's machine, no language model\) score every image sent, from any account\s+\(stricter for new accounts\)/, /it comes on; staff turn it off with\s+`&automod sentinel images off`/, /no user image trains these\s+classifiers/, /nobody is punished\s+automatically; one that isn't flagged leaves no record \(not even in the log\)/,
+    /clasificadores de imagen\s+pequeños \(en la máquina del operador, sin modelo de lenguaje\) dan notas a cada imagen\s+enviada, de cualquier cuenta \(con más rigor para cuentas nuevas\)/, /viene activado; el\s+staff lo desactiva con `&automod centinela imagenes off`/, /ninguna imagen de usuario entrena estos clasificadores/, /nadie es sancionado automáticamente; la que no salta no\s+deja registro \(ni en el log\)/,
     /Hugging Face e npm, versão fixa e\s+hash conferido\); nesse download não vai nenhum dado de usuário/, /no user data goes along with that download/, /en esa descarga no va ningún dato de usuario/]) assert.match(priv, re);
   const { NOVIDADES } = await import("./modulos/ferramentas/novidades.js");
   assert.equal(NOVIDADES[0].pacote, "P8");
-  assert.match(NOVIDADES[0].pt, /\*\*Imagens sem LLM:\*\*.*continua sem punir ninguém sozinho/); assert.match(NOVIDADES[0].en, /\*\*Images without an LLM:\*\*.*still punishes nobody on its own/); assert.match(NOVIDADES[0].es, /\*\*Imágenes sin LLM:\*\*.*sigue sin sancionar a nadie por sí sola/);
+  assert.match(NOVIDADES[0].pt, /\*\*Imagens sem LLM:\*\*.*de \*\*todas\*\* as contas.*com mais rigor para as novas.*continua sem punir ninguém sozinho/); assert.match(NOVIDADES[0].en, /\*\*Images without an LLM:\*\*.*from \*\*every\*\* account.*stricter for new ones.*still punishes nobody on its own/); assert.match(NOVIDADES[0].es, /\*\*Imágenes sin LLM:\*\*.*de \*\*todas\*\* las cuentas.*con más rigor para las nuevas.*sigue sin sancionar a nadie por sí sola/);
   const cfg = ler("modulos/moderacao/config-comando.js");
-  for (const re of [/classificadores de imagem \(ou pelo modelo de visão\); avisa a staff/, /image classifiers \(or the vision model\); alerts staff/, /clasificadores de imagen \(o el modelo de visión\); avisa al staff/]) assert.match(cfg, re);
+  for (const re of [/classificadores de imagem, com mais rigor para conta nova \(ou pelo modelo de visão, só contas novas\); avisa a staff/, /image classifiers, stricter for new accounts \(or by the vision model, new accounts only\); alerts staff/, /clasificadores de imagen, con más rigor para cuentas nuevas \(o por el modelo de visión, solo cuentas nuevas\); avisa al staff/]) assert.match(cfg, re);
 });
 await t("o &debug diz o estado da visão leve nos 3 idiomas (pronta com N alvos, baixando, indisponível) sem caminho nem erro cru", async () => {
   const src = ler("modulos/moderacao/debug-comando.js");

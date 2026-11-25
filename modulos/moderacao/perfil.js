@@ -15,7 +15,9 @@
 // alta → age (o padrão: silenciar ATÉ TROCAR); média/baixa → (31 out 2026, P3a, staff)
 // alerta à STAFF do servidor com ✅/❌ (casos-staff.js), sem punir — antes ia à fila do
 // dono. O que a staff DESTE servidor já julgou (✅/❌) vale antes da nota, só aqui.
-// A amostra do dono (revisao.js) só mede: nunca age sobre ninguém.
+// (24 nov 2026, P8 — notificação do Stoat) DESLIGADO por padrão: o perfil só é lido no servidor cuja staff
+// ligou o módulo (`ligado`). Nada do perfil vai ao dono do bot — a amostra saiu; ele vê só a contagem
+// (contadores.js: punidas, alertadas). O perfil que não apitou não deixa registro nenhum.
 //
 // De onde vem cada parte, sem chamar a API por servidor (decisão do dono):
 //   • nome, status e foto: o cache de usuários da stoat.js (evento userUpdate);
@@ -32,24 +34,23 @@ import * as cz from "./certeza.js";
 import { detectarArte, conhecido as arteConhecida, idiomaDoTexto } from "./arte-texto.js";
 import { parecido, hashUtil, sha256 } from "./hash.js";
 import { CONHECIDOS } from "./conhecidos.js";
-import { maisParecido, trechoSeguro } from "./revisao.js";
-import * as segunda from "./segunda-analise.js";
+import { maisParecido } from "./semelhanca.js";
+import * as contadores from "../core/contadores.js";
 import * as db from "../core/db.js";
 import * as log from "../core/log.js";
 import { tirarTimeout } from "./timeout.js";
 import { idiomaDe } from "../core/i18n.js";
 import { registrarErro } from "../core/erros.js";
-import * as aleatorio from "../core/aleatorio.js";
 
 export const CAMPOS_TEXTO = ["nome", "apelido", "status", "bio"];
 export const CAMPOS_IMAGEM = ["avatar", "avatarServidor", "banner"];
 const TAG = { avatar: "avatars", avatarServidor: "avatars", banner: "backgrounds" };
-// o que a NOTA pode punir sozinha (com certeza alta); o resto só vai à fila
+// o que a NOTA pode punir sozinha (com certeza alta); o resto só vai à staff
 export const PUNIVEIS = new Set(["sexual", "odio", "gore"]);
 // (31 out 2026, P3a, revisão) Um limiar por detector: os casos de TEXTO do perfil têm a
 // categoria prefixada (`perfil-texto:sexual`, `perfil-texto:odio`, `perfil-texto:golpe`,
 // `perfil-texto:arte-texto`), separada da de imagem (`sexual`, `odio`, `gore`) — a herança
-// (`vereditoParecido`) e o `limiar` da fila são por categoria, e o texto não calibra a imagem.
+// (`vereditoParecido`) e o `limiar` do servidor são por categoria, e o texto não calibra a imagem.
 export const PREFIXO_TEXTO = "perfil-texto:";
 export const categoriaDeTexto = (c) => `${PREFIXO_TEXTO}${c}`;
 const categoriaBase = (c) => String(c ?? "").replace(PREFIXO_TEXTO, "");
@@ -63,7 +64,8 @@ export function _trocarConhecidos(lista) { const antes = conhecidos; conhecidos 
 
 // O perfil é o mesmo módulo da foto (`&automod sentinela avatar`); o texto não
 // precisa do modelo de visão, as imagens precisam (avatar.temVisao).
-export const ligado = (config) => config?.automod?.antiAvatar?.enabled !== false;
+// (P8) só `true` liga: sem a chave, ou com qualquer outro valor, o perfil não é lido
+export const ligado = (config) => config?.automod?.antiAvatar?.enabled === true;
 
 const idDe = (a) => a?.id ?? a?._id ?? null;
 const vazio = (v) => v == null || (typeof v === "string" && !v.trim());
@@ -140,38 +142,38 @@ export const resumoArte = (arte) => {
     + (idioma ? ` · idioma: ${idioma}` : "");
 };
 
-// → { achado, visto, consultas }. `achado`: o que vai à decisão; `visto`: o que pode ir à
-// amostra; `consultas`: o que perguntar à herança de cada servidor (casos-staff.js).
+// → { achado, consultas }. `achado`: o que vai à decisão; `consultas`: o que perguntar à herança de
+// cada servidor (casos-staff.js). (P8) antes havia `visto` (o que não apitou, para a amostra do dono):
+// saiu — o texto do perfil que não apitou não é guardado nem passado adiante.
 // (31 out 2026, P3a, staff) antes a herança (do dono) era consultada aqui, uma vez para todos
 // os servidores; agora é por servidor, em `aplicarNoServidor`.
 export async function avaliarTexto(campo, texto) {
   const t = String(texto ?? "");
-  if (!t.trim()) return { achado: null, visto: null, consultas: [] };
+  if (!t.trim()) return { achado: null, consultas: [] };
   const arte = detectarArte(t);
   if (arte) {
-    // a arte em si nunca vai para a fila nem para a staff: o resumo, o hash e a impressão
+    // a arte em si nunca vai para a staff: o resumo, o hash e a impressão
     const evidencia = { trecho: resumoArte(arte), texto: t, hash: hashUtil(arte.conjunto.dhash) ? arte.conjunto.dhash : null };
     const k = arteConhecida(arte, conhecidos);
-    if (k) return { achado: { campo, tipo: "perfil-texto", categoria: categoriaDeTexto(k.categoria), nota: 1, motivos: ["arte em texto conhecida"], conhecido: k.id, herdado: null, evidencia }, visto: null, consultas: [] };
+    if (k) return { achado: { campo, tipo: "perfil-texto", categoria: categoriaDeTexto(k.categoria), nota: 1, motivos: ["arte em texto conhecida"], conhecido: k.id, herdado: null, evidencia }, consultas: [] };
     const categoria = categoriaDeTexto("arte-texto");
     // (revisão staff) a herança da staff numa arte só casa pelo sha256 EXATO do texto normalizado (a
     // tolerância do dHash fica só para a lista CONHECIDOS): o caso da staff guarda só esse sha256
     const exato = arte.impressoes?.[0] ?? null;
     return {
-      achado: { campo, tipo: "perfil-texto", categoria, nota: 0.6, motivos: ["arte em texto"], herdado: null, evidencia, evidenciaStaff: { hash: exato } }, visto: null,
+      achado: { campo, tipo: "perfil-texto", categoria, nota: 0.6, motivos: ["arte em texto"], herdado: null, evidencia, evidenciaStaff: { hash: exato } },
       consultas: exato ? [{ categoria, hash: exato }] : [],
     };
   }
   const n = notaDoTexto(t);
   const cat = n.categoria ? categoriaDeTexto(n.categoria) : null;
+  if (!cat) return { achado: null, consultas: [] };
   const evidencia = { trecho: t.slice(0, 300), texto: t };
-  const visto = { campo, tipo: "perfil-texto", categoria: cat ?? categoriaDeTexto("sexual"), nota: n.nota, evidencia };
-  if (!cat) return { achado: null, visto, consultas: [] };
-  return { achado: { campo, tipo: "perfil-texto", categoria: cat, nota: n.nota, motivos: n.motivos, herdado: null, evidencia }, visto, consultas: [{ categoria: cat, texto: t }] };
+  return { achado: { campo, tipo: "perfil-texto", categoria: cat, nota: n.nota, motivos: n.motivos, herdado: null, evidencia }, consultas: [{ categoria: cat, texto: t }] };
 }
 
 // ── A imagem ────────────────────────────────────────────────────────────────
-// A impressão de uma imagem para a fila é o próprio hash (ou o arquivo): a
+// A impressão de uma imagem para a herança da staff é o próprio hash (ou o arquivo): a
 // descrição do modelo vai como trecho, mas não pode virar a "impressão" (duas
 // imagens diferentes com descrições parecidas não são a mesma imagem).
 const impressaoDaImagem = (arquivo, hash) => (hash ? `dhash:${hash}` : `arquivo:${arquivo.id}`);
@@ -181,24 +183,23 @@ const impressaoDaImagem = (arquivo, hash) => (hash ? `dhash:${hash}` : `arquivo:
 // modelo (para todos os servidores); agora a herança é por servidor (`consultas`), depois.
 export async function avaliarImagem(campo, valor) {
   const arquivo = av.arquivoDe(valor, TAG[campo] ?? "avatars");
-  if (!arquivo) return { achado: null, visto: null, falhou: true, consultas: [] };
+  if (!arquivo) return { achado: null, falhou: true, consultas: [] };
   const h = await av.hashDaFoto(arquivo);
   const hash = hashUtil(h) ? h : null;
   const evidencia = { link: arquivo.url, hash, impressao: impressaoDaImagem(arquivo, hash) };
   const base = { campo, tipo: "perfil-imagem" };
   // 1. conhecido proibido (a lista do repositório, global)
   const k = hash ? conhecidos.find((c) => c.tipo === "perfil-imagem" && (c.dhash ?? []).some((r) => parecido(r, hash))) : null;
-  if (k) return { achado: { ...base, categoria: k.categoria, nota: 1, motivos: ["já conhecido (lista do bot)"], conhecido: k.id, herdado: null, evidencia }, visto: null, consultas: [] };
+  if (k) return { achado: { ...base, categoria: k.categoria, nota: 1, motivos: ["já conhecido (lista do bot)"], conhecido: k.id, herdado: null, evidencia }, consultas: [] };
   const consultas = CATEGORIAS_IMAGEM.map((categoria) => ({ categoria, hash, impressao: evidencia.impressao }));
   // 2. o modelo de visão
   const r = await av.analisarFoto(arquivo);
-  if (!r) return { achado: null, visto: null, falhou: true, consultas, evidencia };
+  if (!r) return { achado: null, falhou: true, consultas, evidencia };
   const comTrecho = { ...evidencia, trecho: String(r.descricao ?? "").slice(0, 300) };
-  const visto = { ...base, categoria: r.categoria ?? "sexual", nota: r.nota ?? 0, evidencia: comTrecho };
-  if (!r.categoria) return { achado: null, visto, consultas, evidencia: comTrecho };
+  if (!r.categoria) return { achado: null, consultas, evidencia: comTrecho };
   return {
     achado: { ...base, categoria: r.categoria, nota: r.nota, motivos: r.motivos, descricao: String(r.descricao ?? ""), herdado: null, evidencia: comTrecho },
-    visto, consultas,
+    consultas,
   };
 }
 
@@ -206,7 +207,7 @@ export async function avaliarImagem(campo, valor) {
 // não deu para analisar (imagem sem o modelo de visão, ou a análise falhou) — "não sei".
 // `consultas`: por parte, o que perguntar à herança de cada servidor.
 export async function avaliarValores(valores) {
-  const achados = [], vistos = [], incertos = [], consultas = [];
+  const achados = [], incertos = [], consultas = [];
   for (const [campo, valor] of Object.entries(valores ?? {})) {
     if (vazio(valor)) continue;   // apagou a parte: limpa
     let r = null;
@@ -215,13 +216,12 @@ export async function avaliarValores(valores) {
     else continue;
     if (r?.falhou) incertos.push(campo);
     if (r?.achado) achados.push(r.achado);
-    if (r?.visto) vistos.push(r.visto);
     if (r?.consultas?.length) {
       const tipo = CAMPOS_IMAGEM.includes(campo) ? "perfil-imagem" : "perfil-texto";
-      consultas.push({ campo, tipo, lista: r.consultas, evidencia: r.achado?.evidencia ?? r.visto?.evidencia ?? r.evidencia ?? {} });
+      consultas.push({ campo, tipo, lista: r.consultas, evidencia: r.achado?.evidencia ?? r.evidencia ?? {} });
     }
   }
-  return { achados, vistos, incertos, consultas };
+  return { achados, incertos, consultas };
 }
 
 // A herança DESTE servidor (o que a staff dele já julgou): o ✅ vale antes do ❌
@@ -249,10 +249,10 @@ async function comHeranca(aval, serverId) {
     else achados.push({ campo: c.campo, tipo: c.tipo, categoria: h.categoria, nota: null, motivos: [MOTIVO_STAFF], herdado: "certo", evidencia: c.evidencia });
     incertos.delete(c.campo);
   }
-  return { achados, vistos: aval?.vistos ?? [], incertos: [...incertos] };
+  return { achados, incertos: [...incertos] };
 }
 
-// ── A amostra do dono e o alerta à staff: um por pessoa, parte e conteúdo (6 h) ──
+// ── O alerta à staff: um por pessoa, parte e conteúdo (6 h) ──
 const registrados = new Map();   // chave → quando
 const REGISTRO_MS = 6 * 3600_000;
 const chaveDo = (userId, d) => `${userId}:${d.campo}:${d.evidencia?.hash ?? d.evidencia?.impressao ?? sha256(d.evidencia?.texto ?? d.evidencia?.link ?? "")}`;
@@ -262,13 +262,6 @@ function umaVez(chave, agora) {
   registrados.set(chave, agora);
   if (registrados.size > 5000) registrados.delete(registrados.keys().next().value);
   return true;
-}
-async function registrarUmaVez(d, { serverId, userId, acao, origem = "detector", certeza = d.certeza }, agora = Date.now()) {
-  if (!umaVez(`${origem}:${chaveDo(userId, d)}`, agora)) return { repetido: true };
-  return cz.registrar({
-    tipo: d.tipo, categoria: d.categoria, serverId, userId, canalId: null, msgId: null, origem,
-    certeza, nota: typeof d.nota === "number" ? d.nota : null, acao, evidencia: d.evidencia, detector: `perfil:${d.campo}`,
-  });
 }
 // O que o ✅ da staff faz, no alerta (a ação do módulo)
 const O_QUE_FAZ = {
@@ -296,7 +289,6 @@ export async function aplicarNoServidor({ ctx, server, userId, aval: avalBruta, 
   const herdada = await comHeranca(avalBruta, server.id);
   const aval = limpas?.size ? {
     achados: herdada.achados.filter((a) => !limpas.has(a.campo)),
-    vistos: herdada.vistos.filter((v) => !limpas.has(v.campo)),
     incertos: herdada.incertos.filter((c) => !limpas.has(c)),
   } : herdada;
   const decididos = [];
@@ -326,12 +318,11 @@ export async function aplicarNoServidor({ ctx, server, userId, aval: avalBruta, 
     const motivo = av.motivoDaPunicao(punir, L);
     ({ feito, ok, ate = null } = await av.aplicarAcao({ ctx, server, userId, acao, motivo, L }));
     if (ok && acao === "silenciar") db.perfilSilencioGravar(server.id, userId, [...restantes, ...punir.map((p) => p.campo)], motivo, Date.now(), ate);
-    // (P5) a punição automática do perfil: se a staff a desfizer, o caso vai à segunda análise do dono
-    if (ok && acao !== "alertar") {
-      const d = punir.find((p) => p.tipo === "perfil-texto") ?? punir[0];
-      segunda.lembrarPunicao({ tipo: d.tipo, categoria: d.categoria, serverId: server.id, userId, certeza: d.certeza ?? null,
-        nota: typeof d.nota === "number" ? d.nota : null, detector: `perfil:${d.campo}`,
-        evidencia: { ...(d.evidencia ?? {}), trecho: trechoSeguro(d.evidencia?.trecho) } });
+    // (P8) só a contagem do dono (o servidor, o dia, "perfil"): punida, ou alertada no modo `alertar`; a que
+    // pode ser desfeita fica lembrada (só o detector, na memória) para contar a "desfeita"
+    if (ok) {
+      contadores.contar(server.id, "perfil", acao === "alertar" ? "alertadas" : "punidas");
+      if (acao !== "alertar") contadores.lembrarAutomatica(server.id, userId, "perfil");
     }
     const alertouEm = await av.alertar(ctx, { server, userId, origem, achados: punir, feito, acao, L });
     await av.registrarNoLog(ctx, { userId, origem, motivo, feito, alertouEm, L });
@@ -342,18 +333,7 @@ export async function aplicarNoServidor({ ctx, server, userId, aval: avalBruta, 
   }
 
   // os casos duvidosos: alerta à staff deste servidor, com ✅/❌ (ninguém é punido)
-  const alertados = new Set();
-  for (const d of paraStaff) if ((await alertarDuvida({ ctx, server, userId, origem, d, L }))?.id) alertados.add(d);
-  // a amostra do dono (a fila sorteia): o punido e o que foi à staff — só para medir o acerto
-  for (const d of [...punir, ...paraStaff]) {
-    const acaoCaso = d.decisao !== "punir" ? (alertados.has(d) ? "alertado" : "nenhuma") : ok && acao !== "alertar" ? "punido" : "alertado";
-    await registrarUmaVez(d, { serverId: server.id, userId, acao: acaoCaso });
-  }
-  // a amostra aleatória (a fila decide): só do que não apitou nada
-  if (!decididos.length && aval?.vistos?.length && await cz.amostrar({ serverId: server.id })) {
-    const v = aleatorio.escolher(aval.vistos);
-    await registrarUmaVez(v, { serverId: server.id, userId, acao: "nenhuma", origem: "amostra", certeza: "baixa" });
-  }
+  for (const d of paraStaff) await alertarDuvida({ ctx, server, userId, origem, d, L });
   console.log(`[PERFIL] ${userId} em ${server.id} (${origem}; ${campos.join(",") || "—"}): ${punir.length ? `PUNIU [${punir.map((p) => `${p.campo}:${p.categoria}`).join(", ")}]` : paraStaff.length ? `staff [${paraStaff.map((p) => `${p.campo}:${p.categoria}:${p.certeza}`).join(", ")}]` : "ok"}${devolveu ? " · voz devolvida" : ""}`);
   return {
     apitou: punir.length > 0,
@@ -401,7 +381,9 @@ export async function verificarPerfil({ ctx, server, userId, member = null, user
 async function membroSilenciado(server, userId) {
   try { return await server.fetchMember(userId); } catch { return null; }
 }
-async function checarEmTodos({ user, userId, valores, client, criarContexto, origem, limpas = null }) {
+// (P8) Os servidores em que o perfil desta pessoa PODE ser lido: a staff ligou o módulo ali, a pessoa está
+// ali e não é isenta. Sem nenhum, nada do perfil é lido, guardado nem analisado.
+async function alvosDe({ user, userId, client, criarContexto }) {
   const alvos = [];
   const silenciada = new Set(db.perfilSilencioServidores(userId));
   for (const server of [...(client?.servers?.values?.() ?? [])]) {
@@ -412,6 +394,10 @@ async function checarEmTodos({ user, userId, valores, client, criarContexto, ori
     if (!ligado(ctx?.config) || av.isento(ctx, server, userId, member, user)) continue;
     alvos.push({ server, ctx });
   }
+  return alvos;
+}
+async function checarEmTodos({ user, userId, valores, client, criarContexto, origem, limpas = null, alvos = null }) {
+  alvos ??= await alvosDe({ user, userId, client, criarContexto });
   if (!alvos.length) return [];
   const aval = await avaliarValores(valores);
   const feitos = [];
@@ -466,14 +452,18 @@ export async function aoEventoCru(ev, { client, criarContexto }) {
   if (p && "background" in p) novo.banner = p.background ?? null;
   if (limpar.includes("ProfileContent")) novo.bio = null;
   if (limpar.includes("ProfileBackground")) novo.banner = null;
+  if (!Object.keys(novo).length) return [];
+  // (P8) a bio e o banner só são lidos (e guardados por 6 h) de quem está num servidor que ligou o módulo
+  const user = client?.users?.get?.(ev.id) ?? { id: ev.id };
+  const alvos = await alvosDe({ user, userId: ev.id, client, criarContexto });
+  if (!alvos.length) return [];
   const antes = perfilGuardado(ev.id) ?? {};
   const valores = {};
   if ("bio" in novo && !("bio" in antes && (antes.bio ?? null) === novo.bio)) valores.bio = novo.bio;
   if ("banner" in novo && !("banner" in antes && idDe(antes.banner) === idDe(novo.banner))) valores.banner = novo.banner;
-  if (Object.keys(novo).length) lembrarPerfil(ev.id, novo);
+  lembrarPerfil(ev.id, novo);
   if (!Object.keys(valores).length) return [];
-  const user = client?.users?.get?.(ev.id) ?? { id: ev.id };
-  return checarEmTodos({ user, userId: ev.id, valores, client, criarContexto, origem: "troca" });
+  return checarEmTodos({ user, userId: ev.id, valores, client, criarContexto, origem: "troca", alvos });
 }
 
 // ── O ✅/❌ da staff num caso duvidoso de perfil (casos-staff.js) ──────────────
@@ -528,7 +518,7 @@ export async function decisaoDaStaff({ ctx, server, caso, veredito }) {
     // nada acontece — só a voz volta, se ela ainda estava silenciada por esta parte, com o mesmo conteúdo
     const antes = db.perfilSilencioLer(server.id, caso.userId);
     if (!antes?.campos.includes(campo) || !mesmo) return null;
-    const r = await aplicarNoServidor({ ctx, server, userId: caso.userId, aval: { achados: [], vistos: [], incertos: [], consultas: [] },
+    const r = await aplicarNoServidor({ ctx, server, userId: caso.userId, aval: { achados: [], incertos: [], consultas: [] },
       valores: { [campo]: atual.valor ?? null }, origem: "staff", limpas: new Set([campo]) });
     return r?.devolveu ? (L === "es" ? "se le devolvió la voz" : L === "en" ? "voice given back" : "voz devolvida") : null;
   }

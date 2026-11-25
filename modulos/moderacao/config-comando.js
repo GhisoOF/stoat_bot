@@ -150,7 +150,8 @@ export function telaDoConfig(config, { lang = "pt", serverId = null, P = "&" } =
   // as partes que não funcionam sem o modelo de visão: nem ✓ nem 🟢 (estavam "ligadas" mortas)
   const semVisao = !visaoNoEnv();
   // (31 out 2026, P3a) o perfil não está morto sem visão: o texto (bio, nome, status) continua sendo visto
-  const morto = (cam) => semVisao && cam === "automod.antiImagem";
+  // (25 nov 2026, P8) as imagens em mensagem têm a visão leve (sem LLM): só estão mortas sem as duas
+  const morto = (cam) => semVisao && !modelo.visaoLeve() && cam === "automod.antiImagem";
 
   // as chaves cujo padrão depende do idioma do servidor (o módulo preenche): um resumo próprio
   const resumoProprio = {
@@ -235,7 +236,7 @@ export function descreverFiltro(am, chave, lang = "pt", estado = {}) {
     antiSpam:        () => T(`${am.antiSpam.maxMessages} msg em ${seg(am.antiSpam.windowMs)}`, `${am.antiSpam.maxMessages} msg in ${seg(am.antiSpam.windowMs)}`, `${am.antiSpam.maxMessages} msg en ${seg(am.antiSpam.windowMs)}`),
     antiMassSpam:    () => T(`${am.antiMassSpam.maxMessages} msg em ${seg(am.antiMassSpam.windowMs)}`, `${am.antiMassSpam.maxMessages} msg in ${seg(am.antiMassSpam.windowMs)}`, `${am.antiMassSpam.maxMessages} msg en ${seg(am.antiMassSpam.windowMs)}`),
     antiDuplicata:   () => T(`${am.antiDuplicata?.maxRepetidas ?? 3}× a mesma mensagem em ${seg(am.antiDuplicata?.windowMs ?? 120000)} (curta: ${(am.antiDuplicata?.maxRepetidas ?? 3) + 2}×); 3 risadas seguidas em 1 min`, `${am.antiDuplicata?.maxRepetidas ?? 3}× the same message in ${seg(am.antiDuplicata?.windowMs ?? 120000)} (short: ${(am.antiDuplicata?.maxRepetidas ?? 3) + 2}×); 3 laughs in a row within 1 min`, `${am.antiDuplicata?.maxRepetidas ?? 3}× el mismo mensaje en ${seg(am.antiDuplicata?.windowMs ?? 120000)} (corto: ${(am.antiDuplicata?.maxRepetidas ?? 3) + 2}×); 3 risas seguidas en 1 min`),
-    antiImagem:      () => T("imagens de contas novas descritas pelo modelo de visão; avisa a staff", "images from new accounts described by the vision model; alerts staff", "imágenes de cuentas nuevas descritas por el modelo de visión; avisa al staff"),
+    antiImagem:      () => T("imagens de contas novas vistas pelos classificadores de imagem (ou pelo modelo de visão); avisa a staff", "images from new accounts checked by the image classifiers (or the vision model); alerts staff", "imágenes de cuentas nuevas revisadas por los clasificadores de imagen (o el modelo de visión); avisa al staff"),
     antiAssuntos:    () => {
       const ativos = Object.entries(am.antiAssuntos?.acoes ?? {}).filter(([, a]) => a && a !== "off");
       return ativos.length ? ativos.map(([t, a]) => `${t} → ${a}`).join(", ") : T("nenhum tema ligado", "no topic on", "ningún tema activado");

@@ -10,6 +10,8 @@
 // responde só a linha da DM e nada roda). R13: só grava o exemplo — não age sobre ninguém. A resposta
 // mostra o que a Judy faz HOJE com a frase (a nota do sentinela, os sinais, e se puniria), para o dono
 // ver na hora; é só uma conta, igual à do `&automod sentinela testar`.
+// (24 nov 2026, P8) Antes de gravar, menções, IDs e @nomes viram marcadores (frases.semIdentificadores) e a
+// resposta diz quantos foram trocados.
 
 import * as frases from "./frases.js";
 import { analisarConteudo } from "./scorecard.js";
@@ -127,15 +129,19 @@ export async function cmdFrase(message, args, ctx) {
     en: { hoje: "Today", nota: "score", nova: "new account", media: "medium sensitivity", pune: "punishes", passa: "passes", semModelo: "no classifier installed" },
     es: { hoje: "Hoy", nota: "nota", nova: "cuenta nueva", media: "sensibilidad media", pune: "castiga", passa: "pasa", semModelo: "sin clasificador instalado" },
   };
+  // (P8) o que foi trocado antes de gravar: a frase guardada não leva identificador de ninguém
+  const tr3 = r.trocados ? [`\n🕶️ ${r.trocados} menção(ões), ID(s) ou @nome(s) trocado(s) por marcador antes de gravar.`,
+    `\n🕶️ ${r.trocados} mention(s), ID(s) or @name(s) replaced by a marker before saving.`,
+    `\n🕶️ ${r.trocados} mención(es), ID(s) o @nombre(s) cambiado(s) por un marcador antes de guardar.`] : ["", "", ""];
   if (r.repetida) {
     const x = r.repetida;
     return responder(ctx, canal,
-      `Já estava: \`${x.id}\` (\`${x.rotulo}\`) · ${r.total} no total\n${hoje("pt", T.pt)}`,
-      `Already in: \`${x.id}\` (\`${x.rotulo}\`) · ${r.total} in total\n${hoje("en", T.en)}`,
-      `Ya estaba: \`${x.id}\` (\`${x.rotulo}\`) · ${r.total} en total\n${hoje("es", T.es)}`, "aviso");
+      `Já estava: \`${x.id}\` (\`${x.rotulo}\`) · ${r.total} no total\n${hoje("pt", T.pt)}${tr3[0]}`,
+      `Already in: \`${x.id}\` (\`${x.rotulo}\`) · ${r.total} in total\n${hoje("en", T.en)}${tr3[1]}`,
+      `Ya estaba: \`${x.id}\` (\`${x.rotulo}\`) · ${r.total} en total\n${hoje("es", T.es)}${tr3[2]}`, "aviso");
   }
   return responder(ctx, canal,
-    `📥 \`${r.id}\` em \`${r.rotulo}\` · ${r.total} no total\n${hoje("pt", T.pt)}`,
-    `📥 \`${r.id}\` in \`${r.rotulo}\` · ${r.total} in total\n${hoje("en", T.en)}`,
-    `📥 \`${r.id}\` en \`${r.rotulo}\` · ${r.total} en total\n${hoje("es", T.es)}`);
+    `📥 \`${r.id}\` em \`${r.rotulo}\` · ${r.total} no total\n${hoje("pt", T.pt)}${tr3[0]}`,
+    `📥 \`${r.id}\` in \`${r.rotulo}\` · ${r.total} in total\n${hoje("en", T.en)}${tr3[1]}`,
+    `📥 \`${r.id}\` en \`${r.rotulo}\` · ${r.total} en total\n${hoje("es", T.es)}${tr3[2]}`);
 }

@@ -328,6 +328,15 @@ async function secaoIA(d, T) {
     } catch (e) {
       itens.push({ nivel: "erro", texto: T("serviço da IA fora do ar", "AI service down", "servicio de la IA caído") });
     }
+    // (25 nov 2026, P8) a visão leve: os classificadores de imagem sem LLM (as imagens em mensagem)
+    if (modelo.visaoLeve()) {
+      const v = await modelo.estadoDaVisaoLeve({ fetcher: d.fetcher }).catch(() => null);
+      const n = Array.isArray(v?.cabecas) ? v.cabecas.filter((c) => c?.acao && c.acao !== "nenhuma").length : 0;
+      itens.push(!v?.ligada ? { nivel: "info", texto: T("visão leve (sem LLM): sem resposta do serviço", "light vision (no LLM): no answer from the service", "visión ligera (sin LLM): sin respuesta del servicio") }
+        : v.fase === "erro" ? { nivel: "aviso", texto: T("visão leve (sem LLM): indisponível — veja o log do serviço", "light vision (no LLM): unavailable — see the service log", "visión ligera (sin LLM): no disponible — mira el log del servicio") }
+        : v.fase === "baixando" ? { nivel: "info", texto: T("visão leve (sem LLM): baixando os modelos (uma vez)", "light vision (no LLM): downloading the models (once)", "visión ligera (sin LLM): descargando los modelos (una vez)") }
+        : { nivel: "ok", texto: T(`visão leve (sem LLM): nudez + ${n} alvo(s) das cabeças${v.cabecasErro ? " — arquivo das cabeças recusado ou ausente" : ""}`, `light vision (no LLM): nudity + ${n} head target(s)${v.cabecasErro ? " — heads file refused or missing" : ""}`, `visión ligera (sin LLM): desnudez + ${n} objetivo(s) de las cabezas${v.cabecasErro ? " — archivo de cabezas rechazado o ausente" : ""}`) });
+    }
     itens.push(modelo.modeloVisao()
       ? { nivel: "ok", texto: T("visão das imagens e das fotos de perfil ligada", "image and profile-picture vision on", "visión de imágenes y fotos de perfil activada") }
       : { nivel: "info", texto: T("sem modelo de visão: imagens não são vistas (o hash e o texto do perfil continuam)", "no vision model: images aren't looked at (the hash and the profile text still are)", "sin modelo de visión: las imágenes no se miran (el hash y el texto del perfil siguen)") });

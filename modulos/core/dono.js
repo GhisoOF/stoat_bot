@@ -3,8 +3,8 @@
 //   donos()                  os IDs de SUPER_ADMINS
 //   ehDono(id)               esse ID é do dono do bot?
 //   idiomaDoDono()           o idioma da DM: o do servidor do dono (RELATORIO_SERVIDOR), senão o padrão
-//   dmDoDono(client)         a DM com o dono (o PRIMEIRO de SUPER_ADMINS): para onde vão a fila de
-//                            revisão (revisao.js) e o relatório por hora (relatorio.js)
+//   dmDoDono(client)         a DM com o dono (o PRIMEIRO de SUPER_ADMINS): para onde vão o relatório por
+//                            hora (relatorio.js, só números) e os avisos da bateria
 //   pedirDM(ctx)             a linha que um comando de dono responde num servidor (main.js)
 //   servidorDoArgumento()    na DM, o comando de dono que age NUM servidor recebe o ID dele (no fim)
 //
@@ -19,7 +19,7 @@ import * as store from "./config-store.js";
 export const donos = () => (process.env.SUPER_ADMINS || "").split(",").map((x) => x.trim()).filter(Boolean);
 export const ehDono = (id) => !!id && donos().includes(String(id));
 
-// O idioma do que vai à DM do dono (a fila de revisão, os comandos dele na DM): o do servidor dele
+// O idioma do que vai à DM do dono (o relatório, os comandos dele na DM): o do servidor dele
 // (RELATORIO_SERVIDOR), senão o padrão do bot — na DM não há servidor de onde tirar o idioma.
 export function idiomaDoDono() {
   const sid = (process.env.RELATORIO_SERVIDOR || "").trim() || null;
@@ -41,7 +41,6 @@ export async function dmDoDono(client) {
     return dm;
   } catch (e) { registrarErro("DONO:dm", e); return null; }
 }
-export function esquecerDm(client) { if (client && typeof client === "object") dms.delete(client); }
 
 // Num servidor, o comando de dono não roda: só esta linha (nem o que o comando mostraria).
 export const pedirDM = (ctx) => ({ colour: ctx?.COR?.info, description: tr(ctx, "🔒 Use na DM com a Judy.", "🔒 Use it in your DM with Judy.", "🔒 Úsalo por DM con Judy.") });

@@ -9,6 +9,7 @@ import { createServer } from "node:http";
 import { garantirDNS, estaInstalado, servidoresUsados } from "./dns-fallback.js";
 import { moderarImagem } from "./ferramentas/ver-imagem.js";
 import { hashImagem } from "./ferramentas/hash-imagem.js";   // (31 out 2026, P3a) o dHash do perfil
+import { classificarImagem, estado as estadoDaVisaoLeve } from "./ferramentas/visao-leve.js";   // (25 nov 2026, P8) imagem sem LLM
 import { LLM_URL, modelosDoLLM } from "./llm.js";
 import { chaveServicoIA } from "../modulos/moderacao/modelo-enderecos.js";   // (P4, revisão) sem o core/env.js
 
@@ -102,6 +103,14 @@ const servidor = createServer(async (req, res) => {
       if (!url) return json(res, 400, { erro: "informe { url }" });
       return json(res, 200, await hashImagem({ url }));
     }
+
+    // (25 nov 2026, P8) as notas dos classificadores pequenos (nudez + torre com as cabeças do dono), sem LLM
+    if (req.method === "POST" && req.url === "/classificar-imagem") {
+      const { url } = (await lerCorpo(req)) ?? {};
+      if (!url) return json(res, 400, { erro: "informe { url }" });
+      return json(res, 200, await classificarImagem({ url }));
+    }
+    if (req.method === "GET" && req.url === "/visao-leve") return json(res, 200, estadoDaVisaoLeve());
 
     json(res, 404, { erro: "rota desconhecida" });
   } catch (e) {

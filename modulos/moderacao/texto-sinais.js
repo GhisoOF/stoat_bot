@@ -4,14 +4,15 @@
 // caracteres), palavras e pares de palavras, cada um passado por hash (FNV-1a 32 bits) para
 // uma de DIMENSOES posições, com o sinal (+/−) tirado do próprio hash ("feature hashing com
 // sinal"), e o vetor normalizado (comprimento 1, L2). É o que o classificador de texto lê
-// (classificador-texto.js) e o que fica guardado nas impressões de treino. Menções, links,
+// (classificador-texto.js). Menções, links,
 // IDs e NÚMEROS (telefone, valor, documento) viram marcadores antes de tudo.
 // (3 nov 2026, P5 revisão) ATENÇÃO — antes este comentário dizia "do vetor não se reconstrói a
 // mensagem". É falso: o hash não tem chave e os n-gramas se sobrepõem, então quem tem o vetor
 // testa pedaços candidatos e remonta o texto (a revisão remontou mensagens inteiras em
-// milissegundos). Por isso o vetor é tratado COMO O PRÓPRIO TEXTO: fica o mesmo prazo do
-// trecho (7 dias depois do registro) e sai com o `&privacidade apagar` (treino.js, db.js). O
-// que dura é o modelo treinado (pesos somados de muitos casos), sem garantia formal de anonimato.
+// milissegundos). Por isso o vetor é tratado COMO O PRÓPRIO TEXTO.
+// (24 nov 2026, P8) O bot NÃO guarda mais vetor nenhum: aqui o vetor só existe na memória, na hora de o
+// classificador ler a mensagem. O treino (na bateria, fora do bot) usa só texto gerado, bases públicas e
+// as frases que o próprio dono digita no `&frase` — nenhum conteúdo de usuário.
 //
 // Puro e determinístico: a mesma mensagem dá o mesmo vetor aqui, na bateria (que importa
 // este arquivo do JUDY_REPO) e daqui a um ano. O que muda o vetor muda a VERSAO_SINAIS, e

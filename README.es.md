@@ -104,7 +104,6 @@ Generado del registro de comandos (`modulos/comandos/`); `&ayuda <comando>` expl
 | Comando | Qué hace |
 |---|---|
 | `&servidores` | dónde está el bot, el informe por hora, avisos a todos los servidores |
-| `&caso` | la muestra diaria de la moderación (por DM) |
 | `&bateria` | imágenes etiquetadas para la batería de prueba de la visión (por DM) |
 | `&frase` | frases de ejemplo para entrenar el clasificador de texto (por DM) |
 <!-- /gerado:comandos -->
@@ -152,11 +151,6 @@ Generadas del `.env.example` (donde cada una se explica por completo).
 | `CLASSIFICADOR_TEXTO` | `1` | Classificador de texto pequeno (P5): um sinal a mais na nota do sentinela, lido do arquivo classificador-texto.json que a bateria do dono gera. |
 | `CLASSIFICADOR_TEXTO_ARQUIVO` | `/data/classificador-texto.json` | Onde está o arquivo do modelo (caminho absoluto). |
 | `PAGINAS_DIAS` | `7` | Botões ◀ ▶ das mensagens paginadas continuam valendo por estes dias, mesmo depois de o bot reiniciar. |
-| `REVISAO_POR_DIA` | `10` | Casos da amostra que chegam por DM ao dono do bot (o primeiro dos SUPER_ADMINS) por dia. |
-| `REVISAO_HORA` | `21` | A hora (UTC, 0–23) da rodada diária: resumo, limiares recalculados e os casos do dia. |
-| `REVISAO_AMOSTRA_DECISOES` | `1` | A fração das DECISÕES dos detectores (punidas, alertadas à staff) que entra na amostra (0–1). |
-| `REVISAO_AMOSTRA` | `0.02` | A fração do que os detectores NÃO puniram (mensagens comuns, perfis, imagens) que vira amostra (0–0.1). |
-| `REVISAO_PROBLEMAS_POR_DIA` | `10` | Casos da segunda análise que chegam por DM ao dono do bot por dia (1–100), à parte da amostra. |
 | `RELATORIO_SERVIDOR` | — | O servidor do dono do bot. |
 | `BATERIA_AVISO_PORTA` | `8097` | Porta interna por onde a bateria de teste do dono avisa o bot, que repassa à DM dele. |
 | `WEBHOOK_BIND` | `127.0.0.1` | Em que endereço da máquina o receptor de webhooks fica: 127.0.0.1 (padrão, só a máquina; o Tailscale Funnel segue funcionando) · 172.17.0.1 (só os containers, e |
@@ -213,6 +207,13 @@ Generadas del `.env.example` (donde cada una se explica por completo).
 | `IMAGEM_MAX_PIXELS` | `32000000` | Teto de pixels decodificados. |
 | `IMAGEM_TIMEOUT_MS` | `120000` | Teto (ms) da análise de uma imagem. |
 | `IMAGEM_FILA_MAX` | `20` | Imagens esperando análise ao mesmo tempo (o excedente não é analisado). |
+| `IMAGEM_VISAO` | `auto` | Qual visão olha as imagens em mensagem: auto (padrão: a visão leve; sem ela pronta ou sem as cabeças, o modelo de visão, se houver) · leve (só a leve) · llm (só |
+| `VISAO_LEVE` | `1` | Dois classificadores pequenos em ONNX: nudez (nsfw-vit) e a torre CLIP ViT-B/32 com as "cabeças" que VOCÊ treina nas suas imagens (bateria: ./iniciar.sh visao-l |
+| `VISAO_LEVE_DIR` | `/data/visao-leve` | Pasta dos modelos e do runtime (padrão: visao-leve/ ao lado do banco, no volume). |
+| `VISAO_LEVE_CABECAS` | `/data/cabecas-imagem.json` | O arquivo das cabeças exportado pela bateria (padrão: cabecas-imagem.json ao lado do banco). |
+| `VISAO_LEVE_THREADS` | `2` | Threads de CPU por imagem. |
+| `VISAO_LEVE_TTL_S` | `600` | Segundos parado até descarregar os modelos da memória. |
+| `VISAO_LEVE_BAIXAR` | `1` | 0 = não baixa nada sozinho (você põe os arquivos na pasta). |
 | `AUTOMOD_DEBUG` | `0` | 1 liga o passo a passo do automod no log (sem o conteúdo das mensagens). |
 | `BLOCKLIST_MAX_MB` | `200` | Tamanho máximo (MB) de uma lista de bloqueio de links. |
 | `LIMPAR_TUDO_MAX` | `5000` | Teto de mensagens do `&limpar tudo`. |

@@ -88,7 +88,6 @@ import * as relatorioHora from "./modulos/ferramentas/relatorio.js";
 import { descreverErro } from "./modulos/core/erros.js";
 import { numeroDoEnv, ligado } from "./modulos/core/env.js";
 import * as confianca from "./modulos/moderacao/confianca.js";
-import * as revisao from "./modulos/moderacao/revisao.js";   // (31 out 2026, P3a) a amostra diária do dono do bot
 import { soDoDono, funcionaNaDM } from "./modulos/moderacao/visao.js";   // (P4) o nível "dono" de cada comando (o MAPA)
 import { pedirDM, idiomaDoDono } from "./modulos/core/dono.js";
 import * as casosStaff from "./modulos/moderacao/casos-staff.js";
@@ -445,6 +444,12 @@ client.on("ready", async () => {
     return;
   }
   jaInicializou = true;
+  // (P8, 24 nov 2026) as frases de exemplo do dono que já estavam guardadas perdem menções, IDs e @nomes (uma
+  // vez; depois não há o que trocar e o arquivo não é tocado)
+  try {
+    const n = (await import("./modulos/moderacao/frases.js")).higienizar();
+    if (n) console.info(`[FRASES] P8: ${n} frase(s) de exemplo regravada(s) sem menções, IDs nem @nomes`);
+  } catch (e) { console.error("[FRASES] higienizar:", e?.message ?? e); }
   cfgGlobal = store.getGlobal();
 
   conferirSaidas();
@@ -466,8 +471,7 @@ client.on("ready", async () => {
       if (v.temporarios) console.info(`[PRIVACIDADE] ${v.temporarios} temporário(s) órfão(s) de escrita interrompida apagado(s)`);
       if (v.casosStaffAntigos) console.info(`[PRIVACIDADE] ${v.casosStaffAntigos} caso(s) julgado(s) pela staff além dos 500 mais recentes por servidor e categoria apagado(s)`);
     } catch (e) { console.error("[PRIVACIDADE] vencidos:", e?.message); }
-    // (31 out 2026, P3a, staff) o limiar de cada servidor com os vereditos da staff dele (uma vez por
-    // dia UTC; não depende da fila do dono nem de `REVISAO_*`)
+    // (31 out 2026, P3a, staff) o limiar de cada servidor com os vereditos da staff dele (uma vez por dia UTC)
     try {
       const mud = casosStaff.recalcularLimiares(Date.now());
       if (mud.length) console.info(`[STAFF] limiar recalculado em ${mud.length} servidor/categoria(s)`);
@@ -478,16 +482,13 @@ client.on("ready", async () => {
 
   definirStatus().catch((e) => console.error("[STATUS]", e?.message ?? e));
 
-  // (31 out 2026, P3a) a amostra diária: casos por DM ao dono do bot. Aplica a retenção
-  // e liga o timer da rodada diária só se houver o que fazer (revisao.js). `REVISAO_*`
-  // inválido: a fila fica DESLIGADA (nenhum caso novo é gravado), mas a retenção do que já
-  // está no banco — e a edição das DMs que perderam o trecho — roda do mesmo jeito.
-  try { revisao.configurar({ client, enviar: (canal, emb) => sendEmbed(canal, emb) }); }
-  catch (e) { console.error("[REVISAO] configurar (fila desligada; a retenção do boot rodou):", e?.message ?? e); }
   // (2 nov 2026, P4.4) o canal interno (só 127.0.0.1, com chave) por onde a bateria de teste avisa
-  // o dono: o embed vai à DM dele, como a fila de revisão. BATERIA_AVISO_PORTA=0 não sobe nada.
+  // o dono: o embed vai à DM dele. BATERIA_AVISO_PORTA=0 não sobe nada.
   bateriaAvisos.iniciar({ client, enviar: (canal, emb) => sendEmbed(canal, emb) })
     .catch((e) => console.error("[BATERIA] avisos:", descreverErro(e)));
+  // (P8, 24 nov 2026) a amostra do dono saiu: os cartões de caso que ainda mostravam trecho e link na DM dele são
+  // apagados (uma vez; o que falhar fica para a próxima subida)
+  import("./modulos/moderacao/limpeza-p8.js").then((m) => m.apagarCartoesDoDono(client)).catch((e) => console.error("[P8] cartões da DM:", descreverErro(e)));
   // (31 out 2026, P3a) o perfil inteiro: a bio e o banner só chegam no evento cru (a stoat.js
   // descarta o `profile` do UserUpdate)
   perfilMod.ligar({ client, criarContexto }).catch((e) => console.error("[PERFIL] ligar:", descreverErro(e)));
@@ -578,9 +579,9 @@ async function tratarMensagem(message) {
   if (message.authorId === client.user.id) return;
 
   if (cfgGlobal.debug === true && ligado("MSG_LOG", true)) {
-    const c = message.content ?? "";
-    const resumo = c.length > 120 ? c.slice(0, 120) + `… (+${c.length - 120})` : c;
-    console.log(`[MSG] ${message.authorId} no canal ${message.channelId}: ${JSON.stringify(resumo)}`);
+    // (P8, 24 nov 2026) antes: os 120 primeiros caracteres de TODA mensagem iam ao log da máquina do dono com a
+    // depuração ligada. Agora só o tamanho: nenhum texto de usuário vai ao log, nem em depuração.
+    console.log(`[MSG] ${message.authorId} no canal ${message.channelId}: ${String(message.content ?? "").length} caractere(s), ${message.attachments?.length ?? 0} anexo(s)`);
   }
 
   // ── Canal que a Judy ainda não conhecia (15 out 2026) ──
@@ -600,7 +601,7 @@ async function tratarMensagem(message) {
   if (!message.__lote) srvStats.registrar(serverId);   // métrica de ritmo (memória, janela deslizante)
   if (!message.__lote) relatorioHora.mensagem(serverId, { autorId: message.authorId, ehBot: !!message.author?.bot });
   const ctx = criarContexto(serverId);
-  // (P4) os comandos do dono do bot rodam na DM: lá, o idioma é o dele (o do RELATORIO_SERVIDOR, como a fila)
+  // (P4) os comandos do dono do bot rodam na DM: lá, o idioma é o dele (o do RELATORIO_SERVIDOR)
   if (!serverId && ehSuperAdmin(message.authorId)) ctx.config.language = idiomaDoDono();
 
   // ── Comando também passa pelo automod (os filtros de CONTEÚDO) ──
@@ -740,7 +741,7 @@ async function tratarMensagem(message) {
   try { await i18n.talvezSugerirIdioma(message, ctx); }
   catch (e) { console.error("[I18N]", e?.message); }
 
-  if (cfgGlobal.debug === true) console.log(`[CMD] Executando "${command}" (args: ${JSON.stringify(args)})`);
+  if (cfgGlobal.debug === true) console.log(`[CMD] Executando "${command}" (${args.length} argumento(s))`);   // (P8) sem o texto dos argumentos
 
   const canonico = nomeCanonico(command);
 
@@ -940,8 +941,6 @@ client.on("messageReactionAdd", async (...a) => {
     if (await jogos.aoReagir(msgId, userId, emoji)) return;
     // (P2) ✅ do dono do bot na prévia do `&servidores aviso`: publica no log de cada servidor
     if (await servidoresPainel.aoReagirAviso(msgId, userId, emoji, { client, criarContexto })) return;
-    // (P3a) ✅/❌ do dono do bot num caso da fila de revisão (só na DM em que o caso foi)
-    if (await revisao.aoReagir(msgId, userId, emoji, { canalId: a0?.channelId ?? a0?.channel?.id ?? null })) return;
     // (P3a) ✅/❌ da staff num alerta de caso duvidoso (só quem modera aquele servidor)
     if (await casosStaff.aoReagir(msgId, userId, emoji, { client, criarContexto })) return;
 
@@ -968,7 +967,6 @@ client.events.on("event", async (ev) => {
     const editor = { id: ev.id, channelId: ev.channel_id,
       edit: (data) => client.api.patch(`/channels/${ev.channel_id}/messages/${ev.id}`, data) };
     if (ev.type === "MessageReact" && await tickets.aoReagir({ id: ev.id }, ev.user_id, ev.emoji_id, { client, criarContexto })) return;
-    if (ev.type === "MessageReact" && await revisao.aoReagir(ev.id, ev.user_id, ev.emoji_id, { canalId: ev.channel_id ?? null })) return;   // (P3a)
     if (ev.type === "MessageReact" && await casosStaff.aoReagir(ev.id, ev.user_id, ev.emoji_id, { client, criarContexto })) return;   // (P3a)
     await paginas.aoReagir(ev.id, ev.user_id, ev.emoji_id, editor);
   } catch (err) {

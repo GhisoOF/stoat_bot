@@ -121,16 +121,6 @@
    "rota": "silenciar",
    "funcao": "cmdTimeout"
   },
-  "case": {
-   "canonico": "caso",
-   "rota": "caso",
-   "funcao": "cmdCaso"
-  },
-  "caso": {
-   "canonico": "caso",
-   "rota": "caso",
-   "funcao": "cmdCaso"
-  },
   "clear": {
    "canonico": "limpar",
    "rota": "limpar",
@@ -1174,14 +1164,6 @@
    "title": "titulo",
    "visible": "visivel"
   },
-  "caso": {
-   "acierto": "certo",
-   "correct": "certo",
-   "export": "exportar",
-   "fallo": "errou",
-   "right": "certo",
-   "wrong": "errou"
-  },
   "config": {
    "acceso": "acesso",
    "access": "acesso",
@@ -1878,11 +1860,6 @@
    "titulo": "title",
    "visivel": "visible"
   },
-  "caso": {
-   "certo": "right",
-   "errou": "wrong",
-   "exportar": "export"
-  },
   "config": {
    "acesso": "access",
    "comando": "command",
@@ -2483,11 +2460,6 @@
    "titulo": "titulo",
    "visivel": "visible"
   },
-  "caso": {
-   "certo": "acierto",
-   "errou": "fallo",
-   "exportar": "exportar"
-  },
   "config": {
    "acesso": "acceso",
    "comando": "comando",
@@ -2831,7 +2803,6 @@
   "pt\t&help debug",
   "pt\t&help reset",
   "pt\t&help privacidade",
-  "pt\t&help caso",
   "pt\t&help bateria",
   "pt\t&help frase",
   "pt\t&help automod filtro",
@@ -2963,7 +2934,6 @@
   "en\t&help debug",
   "en\t&help reset",
   "en\t&help privacidade",
-  "en\t&help caso",
   "en\t&help bateria",
   "en\t&help frase",
   "en\t&help automod filtro",

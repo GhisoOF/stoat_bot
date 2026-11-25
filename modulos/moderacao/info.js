@@ -84,7 +84,7 @@ export async function cmdInfo(message, args, ctx) {
   const en = lang === "en";
   // (P4) a IA ficou só na moderação: o juiz dos temas proibidos e a visão das imagens
   const juiz = modelo.temJuiz();
-  const visao = modelo.temServico() && !!modelo.modeloVisao();
+  const visao = modelo.temVisaoDeImagem();   // (P8) a visão leve (sem LLM) ou o modelo de visão
   const comIA = juiz || visao;
 
   // conta comandos, linhas e uptime de forma resiliente

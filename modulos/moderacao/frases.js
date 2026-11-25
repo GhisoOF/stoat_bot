@@ -2,8 +2,8 @@
 // 2026). O handler (o `&frase`, só do dono do bot, só na DM com a Judy) mora em frases-comando.js.
 //
 // "Preciso de uma forma de fixar frases no bot de forma que a frase seja treinada" (Ghieh). Até aqui
-// o único caminho para um texto entrar no treino era julgar um caso da amostra. Agora o dono manda a
-// frase com o rótulo pela DM; a bateria (o programa à parte, no MiniPC) lê o arquivo e treina e mede
+// o único caminho para um texto entrar no treino era julgar um caso da amostra (que saiu no P8: nenhum
+// conteúdo de usuário alimenta treino). O dono manda a frase com o rótulo pela DM; a bateria (o programa à parte, no MiniPC) lê o arquivo e treina e mede
 // com ela. É o mesmo molde das imagens de teste (bateria.js, P4.3).
 //
 // R13: isto SÓ grava um exemplo. Não há pessoa nem servidor na frase guardada, e nada aqui age sobre
@@ -25,10 +25,13 @@
 //                   arquivo; removida a última, o número dela volta a ser usado.
 //   rotulo  string  golpe · ameaca · odio · chocante (as classes do classificador) ou ok (frase
 //                   normal: benigna — a que foi punida por engano)
-//   texto   string  a frase como o dono mandou (1 a 2.000 caracteres; só as pontas aparadas). Única.
+//   texto   string  a frase que o dono mandou (1 a 2.000 caracteres; só as pontas aparadas), SEM
+//                   identificador de ninguém (P8: ver `semIdentificadores`). Única.
 //   em      string  ISO 8601 em UTC, quando entrou
 //
-// Sem autor, sem servidor, sem canal. Não expira: fica até o dono remover. Campo novo, se um dia
+// Sem autor, sem servidor, sem canal. (24 nov 2026, P8) A frase pode ter sido copiada de uma conversa:
+// antes de gravar, toda menção (pessoa, cargo, canal), todo ID do Stoat e todo @nome vira um marcador
+// fixo — o exemplo fica, quem estava nele não. Não expira: fica até o dono remover. Campo novo, se um dia
 // vier, só se ACRESCENTA (a bateria ignora o que não conhece). Linha que não segue o contrato
 // (arquivo editado à mão) é ignorada na leitura e sai na próxima escrita.
 // ════════════════════════════════════════════════════════════════════════════════════════
@@ -46,6 +49,28 @@ export const TETO = 5000;            // frases no total
 export const MAX_TEXTO = 2000;       // o tamanho de uma mensagem do Stoat
 export const ROTULOS = Object.freeze([...CLASSES_CONHECIDAS, "ok"]);
 const ID = /^F([1-9]\d{0,8})$/;
+
+// ── Sem identificador de ninguém (P8) ──
+// Os marcadores têm a MESMA forma do original (o extrator de sinais, texto-sinais.js, os lê como menção,
+// cargo, canal e ID — o treino não muda), mas não apontam para ninguém: `<@pessoa>`, `<%cargo>`,
+// `<#canal>`, 26 zeros no lugar de um ID e `@nome` no lugar de um @usuário.
+export const MARCAS = Object.freeze({ pessoa: "<@pessoa>", cargo: "<%cargo>", canal: "<#canal>", id: "0".repeat(26), nome: "@nome" });
+const RE_MENCAO = /<@!?[0-9A-Za-z]{1,64}>/g, RE_CARGO = /<%[0-9A-Za-z]{1,64}>/g, RE_CANAL = /<#[0-9A-Za-z]{1,64}>/g;
+const RE_ULID = /(?<![0-9A-Za-z])[0-9A-HJKMNP-TV-Z]{26}(?![0-9A-Za-z])/gi;
+// @usuário: "@" que não vem depois de letra, número ou ponto (e-mail não é menção) + 2 a 32 caracteres de nome
+const RE_ARROBA = /(?<![\p{L}\p{N}._<-])@[\p{L}\p{N}_.-]{2,32}/gu;
+// → { texto, trocados }: o texto sem identificadores e quantos foram trocados
+export function semIdentificadores(texto) {
+  let trocados = 0;
+  const conta = (marca) => () => { trocados++; return marca; };
+  const t = String(texto ?? "")
+    .replace(RE_MENCAO, (m) => (m === MARCAS.pessoa ? m : conta(MARCAS.pessoa)()))
+    .replace(RE_CARGO, (m) => (m === MARCAS.cargo ? m : conta(MARCAS.cargo)()))
+    .replace(RE_CANAL, (m) => (m === MARCAS.canal ? m : conta(MARCAS.canal)()))
+    .replace(RE_ULID, (m) => (m === MARCAS.id ? m : conta(MARCAS.id)()))
+    .replace(RE_ARROBA, (m) => (m === MARCAS.nome ? m : conta(MARCAS.nome)()));
+  return { texto: t, trocados };
+}
 
 // O rótulo como o dono digitou → o do contrato (minúsculas, sem acento: "Ameaça" → "ameaca"), ou null
 export function normalizarRotulo(txt) {
@@ -108,22 +133,23 @@ function escrever(frases) {
 
 const numeroDe = (id) => Number(ID.exec(id)?.[1] ?? 0);
 
-// Guarda uma frase. → { id, total } · { repetida: { id, rotulo }, total } (a frase já está: nada muda,
-// nem o rótulo) · { erro: "vazia" | "longa" | "rotulo" | "cheio" | "arquivo" }
+// Guarda uma frase, sem identificadores (P8). → { id, total } · { repetida: { id, rotulo }, total } (a frase já
+// está: nada muda, nem o rótulo) — os dois com `trocados: n` quando algum identificador virou marcador · { erro: "vazia" | "longa" | "rotulo" | "cheio" | "arquivo" }
 export function adicionar(rotulo, texto, { agora = Date.now() } = {}) {
   const r = normalizarRotulo(rotulo);
   if (!r) return { erro: "rotulo" };
-  const t = String(texto ?? "").trim();
+  const limpo = semIdentificadores(String(texto ?? "").trim());
+  const t = limpo.texto.trim(), trocados = limpo.trocados;
   if (!t) return { erro: "vazia" };
   if (t.length > MAX_TEXTO) return { erro: "longa" };
   const { frases } = ler();
   const igual = frases.find((f) => f.texto === t);
-  if (igual) return { repetida: { id: igual.id, rotulo: igual.rotulo }, total: frases.length };
+  if (igual) return { repetida: { id: igual.id, rotulo: igual.rotulo }, total: frases.length, ...(trocados ? { trocados } : {}) };
   if (frases.length >= TETO) return { erro: "cheio", total: frases.length };
   const id = `F${frases.reduce((m, f) => Math.max(m, numeroDe(f.id)), 0) + 1}`;
   const novas = [...frases, { id, rotulo: r, texto: t, em: new Date(agora).toISOString() }];
   if (escrever(novas) !== true) return { erro: "arquivo" };
-  return { id, rotulo: r, total: novas.length };
+  return { id, rotulo: r, total: novas.length, ...(trocados ? { trocados } : {}) };
 }
 
 // `ultima` ou um id ("F12"). → { removida: { id, rotulo, texto, em } | null, total } · { erro: "arquivo" }
@@ -134,6 +160,22 @@ export function remover(qual) {
   const resto = frases.filter((f) => f !== alvo);
   if (escrever(resto) !== true) return { erro: "arquivo" };
   return { removida: alvo, total: resto.length };
+}
+
+// (P8) As frases que já estavam no arquivo (de antes do P8) também perdem os identificadores: uma vez, na
+// subida (main.js). → quantas frases mudaram (0 = nada a fazer; o arquivo não é tocado)
+export function higienizar() {
+  const { frases } = ler();
+  let mudaram = 0;
+  const vistos = new Set(), novas = [];
+  for (const f of frases) {
+    const t = semIdentificadores(f.texto).texto.trim();
+    if (t !== f.texto) mudaram++;
+    if (!t || vistos.has(t)) continue;   // ficou igual a outra (só o identificador as distinguia): uma basta
+    vistos.add(t); novas.push({ ...f, texto: t });
+  }
+  if (!mudaram) return 0;
+  return escrever(novas) === true ? mudaram : 0;
 }
 
 // → { total, rotulos: [{ rotulo, n }] } — todos os rótulos, na ordem do contrato

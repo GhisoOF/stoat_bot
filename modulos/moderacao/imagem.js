@@ -20,6 +20,7 @@ import { idiomaDe } from "../core/i18n.js";
 import { trechoPronto } from "../core/aliases.js";
 import * as confianca from "./confianca.js";
 import * as relatorioHora from "../ferramentas/relatorio.js";
+import * as contadores from "../core/contadores.js";   // (P8) o que o dono vê: só números
 import { canalDaStaff } from "./pertence.js";
 import * as modelo from "./modelo.js";   // (P4) a IA da moderação, num lugar só
 import { ehImagem, idDoAnexo, urlDoAnexo } from "../core/anexos.js";   // (P4.3) o anexo recebido, uma fonte só
@@ -91,12 +92,56 @@ export function pontuarDescricao(descricao, { riscoModelo = false, recusou = fal
   return { nota: Math.min(10, nota), alertar: recusou || nota >= ALERTA, categorias, sinaisTexto: escrito.sinais };
 }
 
+// ── A visão leve: sem LLM (25 nov 2026, P8) ─────────────────────────────────
+// Decisão do dono: a descrição do modelo de visão (~30 s por imagem, e um LLM) dá lugar a dois
+// classificadores pequenos de CPU, medidos na bateria nas imagens dele: o de nudez (`nsfw`) e a
+// torre com uma "cabeça" por alvo (sexual, gore, símbolo de ódio…). O ia-servico dá as notas
+// (rota /classificar-imagem); aqui sai a decisão, que continua a mesma de sempre: SÓ avisa a staff.
+//   • cada cabeça traz o veredito da medição (`acao`): "nenhuma" = não serviu, fica calada;
+//     "confirmar" ou "sozinho" = alerta a partir do limiar de confirmação do arquivo;
+//   • o classificador de nudez alerta a partir de NSFW_LIMIAR (0,5), com ou sem cabeça;
+//   • `concordam` = a cabeça de sexual passou do limiar "sozinho" E o de nudez também marcou: dois
+//     modelos diferentes dizendo o mesmo. Hoje isso só muda o texto do alerta (nada é apagado nem
+//     punido sozinho: num servidor adulto a imagem pode ser permitida — quem decide é a staff).
+export const NSFW_LIMIAR = 0.5;
+const ROTULO_DO_ALVO = { "sexual-nudez": "sexual", "simbolo-odio": "odio" };
+const num01 = (x) => (typeof x === "number" && Number.isFinite(x) && x >= 0 && x <= 1 ? x : null);
+export function decidirLeve(j) {
+  const nsfw = num01(j?.nsfw) ?? 0;
+  const notas = [], categorias = [];
+  let maior = nsfw, concordam = false;
+  const marcar = (rotulo) => { if (!categorias.includes(rotulo)) categorias.push(rotulo); };
+  for (const [id, a] of Object.entries(j?.alvos && typeof j.alvos === "object" ? j.alvos : {}).slice(0, 16)) {
+    const p = num01(a?.p);
+    if (p === null || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(id)) continue;
+    const rotulo = ROTULO_DO_ALVO[id] ?? id;
+    if (a.acao !== "sozinho" && a.acao !== "confirmar") continue;   // "nenhuma": a medição disse que não serve
+    notas.push(`${rotulo} ${p.toFixed(2)}`);
+    maior = Math.max(maior, p);
+    const corte = num01(a.confirmacao);
+    if (corte !== null && p >= corte) marcar(rotulo);
+    const sozinho = num01(a.sozinho);
+    if (rotulo === "sexual" && a.acao === "sozinho" && sozinho !== null && p >= sozinho && nsfw >= NSFW_LIMIAR) concordam = true;
+  }
+  notas.push(`nudez ${nsfw.toFixed(2)}`);
+  if (nsfw >= NSFW_LIMIAR) marcar("sexual");
+  const alertar = categorias.length > 0;
+  const nota = alertar ? Math.max(ALERTA, 10 * maior) : Math.min(ALERTA - 0.1, 10 * maior);
+  return { nota: Math.min(10, nota), alertar, categorias, sinaisTexto: [], notas, concordam };
+}
+// Qual visão olha a imagem: IMAGEM_VISAO=auto (padrão: a leve; sem ela pronta, o modelo de visão, se
+// houver) · leve (só a leve) · llm (só o modelo de visão, como antes do P8)
+export function modoDaVisao() {
+  const m = String(process.env.IMAGEM_VISAO ?? "").trim().toLowerCase();
+  return m === "leve" || m === "llm" ? m : "auto";
+}
+
 // Quem é analisado: conta nova (ou qualquer conta de < 7 dias durante uma
 // onda), ou todo mundo se `automod.antiImagem.todos` estiver ligado. O modelo
 // roda na mesma máquina do bot; analisar toda imagem de todo mundo pesa.
 export function deveAnalisar(config, serverId, userId) {
   const cfg = config?.automod?.antiImagem ?? {};
-  if (cfg.enabled === false || !modelo.temServico()) return false;
+  if (cfg.enabled === false || !modelo.temVisaoDeImagem()) return false;   // (P8) a leve OU o modelo de visão
   return cfg.todos === true || confianca.contaNova(serverId, userId);
 }
 
@@ -110,9 +155,25 @@ export function imagensDa(message) {
 
 const RECUSA_TXT = { "o modelo se recusou a descrever": { en: "the model refused to describe it", es: "el modelo se negó a describirla" } };
 // `lang`: "pt" | "en" | "es" (o espanhol sai pronto, como o do i18n.tr)
+// (25 nov 2026, P8) `descricao` nula = visão leve: não há descrição, vão as notas dos classificadores (`r.notas`)
 export function montarAlerta({ userId, canalId, messageId, descricao, r, staff = [], lang = "pt" }) {
   const en = lang === "en";
   const mencao = staff.map((id) => `<%${id}>`).join(" ");
+  if (descricao == null) {
+    const T = (pt, i, es) => (lang === "es" ? es : en ? i : pt);
+    const corpo = [
+      mencao,
+      `<@${userId}> · <#${canalId}>${messageId ? ` · \`${messageId}\`` : ""}`,
+      `**${T("Nota", "Score", "Nota")}:** ${r.nota.toFixed(1)}/10 · **${T("Sinais", "Signals", "Señales")}:** ${r.categorias.join(", ") || "—"}`,
+      `**${T("Classificadores", "Classifiers", "Clasificadores")}:** ${(r.notas ?? []).join(" · ") || "—"}${r.concordam ? ` · ${T("os dois modelos concordam", "both models agree", "los dos modelos coinciden")}` : ""}`,
+      "",
+      T("**A imagem NÃO é repostada aqui.** Nada foi punido: é a nota de um classificador automático, sem descrição — confira a imagem.",
+        "**The image is NOT reposted here.** Nothing was punished: this is an automatic classifier's score, with no description — check the image.",
+        "**La imagen NO se vuelve a publicar aquí.** No se sancionó a nadie: es la nota de un clasificador automático, sin descripción — revisa la imagen."),
+    ].filter(Boolean).join("\n");
+    const titulo = T("🖼️ Imagem suspeita", "🖼️ Suspicious image", "🖼️ Imagen sospechosa");
+    return lang === "es" ? { title: trechoPronto(titulo), description: trechoPronto(corpo) } : { title: titulo, description: corpo };
+  }
   if (lang === "es") return {
     title: trechoPronto("🖼️ Imagen sospechosa"),
     description: trechoPronto([
@@ -198,20 +259,34 @@ async function processar() {
 export function _zerar() { vistas.clear(); esperando.clear(); fila.length = 0; descartadas = 0; ultimoAvisoFila = 0; }
 
 // → true se o modelo descreveu a imagem (com ou sem alerta); false se não deu para analisar
-async function analisarUma({ ctx, userId, canalId, messageId, url, aoPontuar = null }) {
-  const j = await modelo.descreverImagem(url);
-  if (j?.erro || !j?.descricao) { console.warn(`[IMAGEM] ${userId}: ${j?.erro ?? "sem descrição"}`); return false; }
-  const r = pontuarDescricao(j.descricao, { riscoModelo: j.riscoModelo, recusou: j.recusou === true });
-  // (13 nov 2026, P7b) a amostra diária do dono (quem agenda passa `aoPontuar`: automod-engine.js) — só mede; erro aqui nunca tira o alerta
-  if (typeof aoPontuar === "function") await Promise.resolve().then(() => aoPontuar(r)).catch((e) => console.error("[IMAGEM] amostra:", e?.message ?? e));
-  console.log(`[IMAGEM] ${userId} nota ${r.nota.toFixed(1)} [${r.categorias.join(",")}] ${r.alertar ? "→ ALERTA" : ""}`);
+async function analisarUma({ ctx, userId, canalId, messageId, url }) {
+  // (25 nov 2026, P8) primeiro a visão leve (sem LLM). Com as cabeças do dono ela decide sozinha. Sem ela
+  // pronta (modelos a caminho, desligada) ou sem cabeça nenhuma, tenta a descrição do modelo de visão, como
+  // antes; se também não houver, vale o que a leve deu (só a nota de nudez).
+  const modo = modoDaVisao();
+  let leve = null, j = null, r = null;
+  if (modo !== "llm" && modelo.visaoLeve()) {
+    const c = await modelo.classificarImagem(url).catch(() => null);   // serviço fora do ar: segue para o modelo de visão
+    if (c && !c.erro && typeof c.nsfw === "number") leve = c;
+    else if (c?.erro && c.codigo !== "indisponivel") console.warn(`[IMAGEM] visão leve: ${String(c.erro).slice(0, 120)}`);
+  }
+  if (leve && (modo === "leve" || Object.keys(leve.alvos ?? {}).length > 0)) r = decidirLeve(leve);
+  else if (modo !== "leve") {
+    const d = await modelo.descreverImagem(url);
+    if (d?.descricao && !d.erro) { j = d; r = pontuarDescricao(j.descricao, { riscoModelo: j.riscoModelo, recusou: j.recusou === true }); }
+    else if (!leve) { console.warn(`[IMAGEM] não analisada: ${String(d?.erro ?? "sem descrição").slice(0, 120)}`); return false; }
+  }
+  if (!r && leve) r = decidirLeve(leve);
+  if (!r) return false;
+  // (25 nov 2026, P8) antes: uma linha de log por imagem analisada, com o ID de quem enviou. A PRIVACIDADE diz
+  // que a imagem que não apita não deixa registro "nem no log": agora só a que apita, e sem pessoa.
   if (!r.alertar) return true;
-  // Aponta quem e onde: o aviso sem ponteiro não deixa ninguém agir.
-  relatorioHora.evento(ctx.serverId, "imagem",
-    `Imagem suspeita (${r.categorias.join(", ")}) — <@${userId}> em <#${canalId}>${messageId ? ` (msg ${messageId})` : ""}`);
-  // A descrição do modelo fica no log do container: é a única forma de
-  // conferir depois se o alerta foi certo (o relatório de 27/09 não permitia).
-  console.log(`[IMAGEM] descrição (${userId} em ${canalId}): ${String(j.descricao).replace(/\s+/g, " ").slice(0, 500)}`);
+  console.log(`[IMAGEM] nota ${r.nota.toFixed(1)} [${r.categorias.join(",")}] ${j ? "" : "(leve) "}→ ALERTA`);
+  // (P8, 24 nov 2026) O relatório do dono recebe só o TIPO do evento (sem pessoa, canal nem mensagem), e a
+  // descrição do modelo não vai mais ao log do container (a máquina do dono): quem confere o alerta é a
+  // staff DESTE servidor, que recebe a descrição no próprio alerta. Antes: o título levava <@pessoa>,
+  // <#canal> e o ID da mensagem, e a descrição da imagem ficava no log.
+  relatorioHora.evento(ctx.serverId, "imagem", `Imagem suspeita (${r.categorias.join(", ")})`);
   const destino = await canalDaStaff(ctx);   // só canal da staff DESTE servidor
   if (!destino) {
     // Antes: sumia calado. Um alerta sem canal para avisar TEM de aparecer no log.
@@ -219,9 +294,10 @@ async function analisarUma({ ctx, userId, canalId, messageId, url, aoPontuar = n
     return true;
   }
   const embed = montarAlerta({
-    userId, canalId, messageId, descricao: j.descricao, r,
+    userId, canalId, messageId, descricao: j ? j.descricao : null, r,
     staff: ctx.config?.acesso?.cargosStaff ?? [], lang: idiomaDe(ctx),
   });
   await ctx.sendEmbed(destino, { ...embed, colour: ctx.COR?.aviso });
+  contadores.contar(ctx.serverId, "imagem", "alertadas");   // (P8) o dono vê só o número
   return true;
 }

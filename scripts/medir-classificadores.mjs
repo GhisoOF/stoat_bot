@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 // medir-classificadores.mjs — quanto custam, NA CPU, os classificadores de imagem
 // candidatos do P3b (31 out 2026, P3a). Roda dentro de um container descartável,
-// chamado por scripts/medir-classificadores.sh — não é dependência do bot e não
-// entra na imagem dele.
+// chamado por scripts/medir-classificadores.sh.
+// (25 nov 2026, P8) A lista de modelos e de pacotes (CANDIDATOS, RUNTIME) e o download conferido
+// (`baixar`) daqui são TAMBÉM os da visão leve do bot (ia-servico/ferramentas/visao-leve.js): uma
+// fonte só para versão e hash. Antes: este arquivo não era usado pelo bot.
 //
 // Os candidatos (versão fixa: o commit do repositório e o SHA256 do arquivo):
 //   • nsfw-vit — ViT de nudez (normal × nsfw), conversão ONNX do

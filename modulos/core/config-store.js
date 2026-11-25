@@ -41,7 +41,9 @@ export const padraoServidor = {
     },
     // (13 out 2026) foto de perfil ao entrar/trocar, vista pelo modelo de visão.
     // acao: alertar · silenciar · expulsar · banir (a staff é sempre avisada).
-    antiAvatar:      { enabled: true,  acao: "silenciar", tempo: "24h" },
+    // (24 nov 2026, P8 — notificação do Stoat) DESLIGADO por padrão: o perfil (bio, banner, foto, nome) só
+    // é lido no servidor cuja staff ligou (`&automod sentinela avatar on`). Ver `desligarPerfilUmaVez`.
+    antiAvatar:      { enabled: false, acao: "silenciar", tempo: "24h" },
     antiScam: {
       enabled: false, sensitivity: "media", alertChannelId: null, punicao: null,
       porAntiguidade: true,   // limiar acompanha o nível do membro
@@ -156,6 +158,8 @@ function mesclarServidor(salvo, tpl) {
 // (P4, 2 nov 2026) Comandos que saíram do bot: o nome (e os apelidos antigos) some das
 // listas salvas — desativados e livres — sem quebrar a config de quem os tinha.
 export const COMANDOS_QUE_SAIRAM = new Set(["game", "rpg", "juego", "personagem", "character"]);
+// (P8, 24 nov 2026) o `&caso` (a amostra diária do dono do bot) saiu
+for (const c of ["caso", "case"]) COMANDOS_QUE_SAIRAM.add(c);
 const semOsQueSairam = (lista) => (Array.isArray(lista) ? lista : []).filter((c) => !COMANDOS_QUE_SAIRAM.has(String(c).toLowerCase()));
 // (P4, 2 nov 2026, área da IA) As chaves do chat IA que saiu: a escolha do servidor
 // (`ia.chat`/`ia.imagem`), a conversa livre, o comentário espontâneo e a persona antiga
@@ -310,9 +314,37 @@ export function salvarConfigServidor(serverId) {
 export function getGlobal() { return cfgGlobal; }
 export function salvarGlobal() { db.gravarConfig("__global__", cfgGlobal); }
 
+// (24 nov 2026, P8 — notificação do Stoat, ponto 3) O verificador de perfil nasceu LIGADO (13 out 2026) e a
+// config de cada servidor é gravada inteira (com o padrão preenchido): o `enabled: true` que está no banco
+// NÃO distingue a staff que ligou de propósito de quem só herdou o padrão. Sem como distinguir, ele é
+// DESLIGADO em todos os servidores, UMA vez por banco (marca na tabela `migracoes`): nas configs dos
+// servidores, no molde e nas cópias do `&reset`. A ação e o resto da config ficam como estão; a staff
+// religa com `&automod sentinela avatar on`. Devolve quantos estavam ligados (null = já tinha rodado).
+export const MIGRACAO_PERFIL = "p8-perfil-desligado";
+export function desligarPerfilUmaVez() {
+  if (!db.marcarMigracao(MIGRACAO_PERFIL)) return null;
+  let ligados = 0;
+  const linhas = db.configsDeServidor();
+  for (const { serverId, json } of linhas) {
+    let cfg = null;
+    try { cfg = JSON.parse(json); } catch { continue; }
+    const av = cfg?.automod?.antiAvatar;
+    if (!cfg?.automod || typeof cfg.automod !== "object" || (av && av.enabled === false)) continue;
+    // sem a chave salva, o padrão de antes era LIGADO (se o automod do servidor não estava todo desligado)
+    const estavaLigado = av ? av.enabled !== false : !tudoDesligadoNoSalvo(cfg.automod);
+    cfg.automod.antiAvatar = { ...(av && typeof av === "object" ? av : {}), enabled: false };
+    db.gravarConfig(serverId, cfg);
+    if (estavaLigado && !String(serverId).startsWith("__")) ligados++;
+  }
+  cacheConfig.clear();
+  if (linhas.length) console.log(`[CONFIG] P8: verificador de perfil (antiAvatar) desligado em todos os servidores — estava ligado em ${ligados}; a staff religa com o comando do perfil`);
+  return ligados;
+}
+
 // Abre o banco e migra o automod-config.json legado (uma vez)
 export function inicializar(configPathLegado, dbPath) {
   db.abrirBanco(dbPath);
+  desligarPerfilUmaVez();   // (P8) antes de qualquer config ser lida
 
   const gSalvo   = db.lerConfig("__global__");
   const tplSalvo = db.lerConfig("__default__");

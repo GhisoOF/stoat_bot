@@ -10,9 +10,14 @@
 // de conversa, a leitura dos erros) saiu junto — o relatório é só os números, e o
 // texto das pessoas não é mais guardado nem por uma hora.
 //
+// (24 nov 2026, P8 — notificação do Stoat) Nenhum título de evento leva pessoa, canal nem mensagem —
+// nem nos servidores do próprio dono: todo título passa pelo `anonimizarTitulo` (ao gravar e ao ler).
+// O relatório é só o TIPO de cada evento e quantas vezes aconteceu, mais a linha da moderação do dia
+// em números (contadores.js).
+//
 // Quem entra (privacidade P4, 20 out 2026, decisão do Ghieh):
 //   • os servidores do PRÓPRIO dono do bot (RELATORIO_SERVIDOR, ou de que um
-//     SUPER_ADMIN é dono): completos, como antes — números e eventos;
+//     SUPER_ADMIN é dono): completos — o nome do servidor, o ritmo e todos os tipos de evento;
 //   • os outros, SÓ se o servidor aderiu (`&log relatorio on`): anônimos — o
 //     servidor vira um pseudônimo, e só os eventos de ataque (punições, raids,
 //     imagens suspeitas), sem nomes, menções nem IDs;
@@ -23,6 +28,7 @@ import { pseudonimo } from "../core/pseudonimo.js";
 import { registrarErro } from "../core/erros.js";
 import { donos, dmDoDono, idiomaDoDono } from "../core/dono.js";
 import * as tempoAutomod from "../core/tempo-automod.js";   // (P5) o tempo do automod na hora (só números)
+import * as contadores from "../core/contadores.js";         // (P8) a moderação do dia (só números)
 
 // "completo" | "anonimo" | null — o main.js liga a regra de verdade no boot
 // (precisa do dono de cada servidor e da config). Sem ela, ninguém entra.
@@ -43,8 +49,9 @@ export const nomeAnonimo = (serverId) => `Servidor ${pseudonimo(serverId)}`;
 export function filtrarEvento(e) {
   const modo = modoDe(e.serverId);
   if (!modo) return null;
-  if (modo === "anonimo") return TIPOS_DE_ATAQUE.has(e.tipo) ? { ...e, titulo: anonimizarTitulo(e.titulo) } : null;
-  return e;
+  if (modo === "anonimo" && !TIPOS_DE_ATAQUE.has(e.tipo)) return null;
+  // (P8) em TODO servidor (o do dono inclusive) o título sai sem menção, sem ID e sem o que vem depois do "—"
+  return e.serverId ? { ...e, titulo: anonimizarTitulo(e.titulo) } : e;
 }
 
 const HORA = 3600_000;
@@ -216,9 +223,13 @@ export async function gerar({ client, cfg, ate = Date.now(), esvaziar = true }) 
   // (P5, R11) quanto o automod levou por mensagem nesta hora — de todos os servidores somados, sem
   // nenhum dado de servidor ou pessoa; não conta como "algo aconteceu" (a hora vazia continua vazia)
   const tempo = linhaDoTempo(desde);
+  // (P8) a moderação de hoje (UTC) em números, de todos os servidores somados — o que ficou no lugar do resumo
+  // diário da amostra do dono; como a linha do tempo, não conta como "algo aconteceu"
+  let moderacao = null;
+  try { moderacao = contadores.linhaDoDia(idiomaDoDono(), ate - 1); } catch (e) { registrarErro("RELATORIO", e); }
   return {
     title: `📊 Relatório ${hhmm(desde)}–${hhmm(ate)} UTC`,
-    description: tempo ? `${numeros.texto}\n\n${tempo}` : numeros.texto,
+    description: [numeros.texto, tempo, moderacao].filter(Boolean).join("\n\n"),
     vazio: !numeros.algo,
   };
 }

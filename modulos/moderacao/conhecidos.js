@@ -2,9 +2,9 @@
 // bot (31 out 2026, P3a). SÓ impressões: o repositório é público, e o conteúdo
 // original nunca entra aqui (nem em teste, nem em comentário).
 //
-// Casar com uma entrada daqui = certeza ALTA (punição automática). Os casos que
-// o dono julga pela fila (`&caso`, ✅/❌) NÃO entram nesta lista: ficam no banco
-// da fila (modulos/moderacao/revisao.js) e chegam pelo `vereditoParecido`.
+// Casar com uma entrada daqui = certeza ALTA (punição automática). O que a staff
+// de um servidor julga (✅/❌) NÃO entra nesta lista: fica nos casos daquele
+// servidor (casos-staff.js) e chega pelo `vereditoParecido`, só ali.
 //
 // Campos: `sha256` — do texto normalizado (regra em arte-texto.js:
 // `impressoesDoTexto`); `dhash` — dHash 8×8 do bitmap (hash.js). `dhashExterno`

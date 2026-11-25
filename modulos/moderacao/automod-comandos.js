@@ -22,6 +22,7 @@ import { nomeGrupo, nomeParte, nomeModo, nomeTema, nomeAcaoTema, nomeAcaoAvatar,
 import * as avatar from "./avatar.js";
 import { liberarQuarentena } from "./confianca.js";
 import { lerDuracao, duracaoTexto } from "../core/duracao.js";
+import * as contadores from "../core/contadores.js";   // (P8) o que o dono vê: só números
 
 // Quem é o alvo de `&warn lista|limpar …`: a menção, o ID ou o nome ESCRITOS
 // no comando. Antes só valia o mentionIds[0] — que vem vazio quando o Stoat
@@ -260,7 +261,9 @@ export async function cmdAutomod(message, args, ctx) {
   const TUDO = { on: true, ligar: true, ativar: true, enable: true, off: false, desligar: false, desativar: false, disable: false };
   if (sub in TUDO && !args[1]) {
     const on = TUDO[sub];
-    for (const chave of Object.values(MODULOS_AUTOMOD)) config.automod[chave] = { ...(config.automod[chave] ?? {}), enabled: on };
+    // (P8, 24 nov 2026) o "tudo" LIGA todos menos o verificador de perfil: ele lê o perfil de quem entra e só
+    // liga pelo comando próprio (`&automod sentinela avatar on`). O "tudo" DESLIGA todos, ele inclusive.
+    for (const chave of Object.values(MODULOS_AUTOMOD)) if (!(on && chave === "antiAvatar")) config.automod[chave] = { ...(config.automod[chave] ?? {}), enabled: on };
     salvarConfig();
     return onOff(on, ["AutoMod", "AutoMod", "AutoMod"]);
   }
@@ -309,6 +312,7 @@ export async function cmdAutomod(message, args, ctx) {
     if (a1 === "on" || a1 === "off") {
       for (const f of Object.values(def.partes)) for (const x of filtrosDaParte(f)) {
         const ck = MODULOS_AUTOMOD[x];
+        if (a1 === "on" && ck === "antiAvatar") continue;   // (P8) o perfil só liga pelo comando próprio (`sentinela avatar on`)
         config.automod[ck] = { ...(config.automod[ck] ?? {}), enabled: a1 === "on" };
       }
       salvarConfig();
@@ -526,9 +530,9 @@ export async function cmdAutomod(message, args, ctx) {
       const acao = avatar.acaoDoAvatar(mod);
       const julgados = julgadosPelaStaff("perfil-");
       return linha(COR.mod,
-        `🖼️ Perfil ${mod.enabled !== false ? "🟢" : "🔴"} · \`${nomeAcaoAvatar(acao, "pt")}\`${acao === "silenciar" ? " até trocar" : ""}${avatar.temVisao() ? "" : " · ⚠️ sem visão (só o texto)"}${julgados ? `\n${julgados[0]}` : ""}`,
-        `🖼️ Profile ${mod.enabled !== false ? "🟢" : "🔴"} · \`${nomeAcaoAvatar(acao, "en")}\`${acao === "silenciar" ? " until changed" : ""}${avatar.temVisao() ? "" : " · ⚠️ no vision (text only)"}${julgados ? `\n${julgados[1]}` : ""}`,
-        `🖼️ Perfil ${mod.enabled !== false ? "🟢" : "🔴"} · \`${nomeAcaoAvatar(acao, "es")}\`${acao === "silenciar" ? " hasta que cambie" : ""}${avatar.temVisao() ? "" : " · ⚠️ sin visión (solo el texto)"}${julgados ? `\n${julgados[2]}` : ""}`);
+        `🖼️ Perfil ${mod.enabled === true ? "🟢" : "🔴"} · \`${nomeAcaoAvatar(acao, "pt")}\`${acao === "silenciar" ? " até trocar" : ""}${avatar.temVisao() ? "" : " · ⚠️ sem visão (só o texto)"}${julgados ? `\n${julgados[0]}` : ""}`,
+        `🖼️ Profile ${mod.enabled === true ? "🟢" : "🔴"} · \`${nomeAcaoAvatar(acao, "en")}\`${acao === "silenciar" ? " until changed" : ""}${avatar.temVisao() ? "" : " · ⚠️ no vision (text only)"}${julgados ? `\n${julgados[1]}` : ""}`,
+        `🖼️ Perfil ${mod.enabled === true ? "🟢" : "🔴"} · \`${nomeAcaoAvatar(acao, "es")}\`${acao === "silenciar" ? " hasta que cambie" : ""}${avatar.temVisao() ? "" : " · ⚠️ sin visión (solo el texto)"}${julgados ? `\n${julgados[2]}` : ""}`);
     }
     if (op === "on" || op === "off") { mod.enabled = op === "on"; salvarConfig(); return onOff(op === "on", ["perfil", "profile", "perfil"]); }
     if (op === "acao" || op === "ação" || op === "action") {
@@ -1061,7 +1065,7 @@ export async function cmdScam(message, args, ctx) {
       if (pol.silenceRoleId) await removerCargoSilence(server, uid, pol.silenceRoleId, ctx).catch(() => {});
       db.limparPunicao(ctx.serverId, uid);   // some do banco: não reaplica ao reentrar
       liberarQuarentena(ctx.serverId, uid);
-      (await import("./segunda-analise.js")).aoDesfazer(ctx.serverId, uid);   // (P5) era automática? segunda análise do dono
+      contadores.desfeita(ctx.serverId, uid);   // (P8) era automática? só o número, para o dono
       await log.registrar(ctx, "punicoes", { titulo: "✅ Punição removida",
         descricao: `<@${uid}> foi liberado por <@${message.authorId}>.`,
         en: { titulo: "✅ Punishment removed", descricao: `<@${uid}> was released by <@${message.authorId}>.` },

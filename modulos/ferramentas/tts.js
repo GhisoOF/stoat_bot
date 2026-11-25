@@ -200,7 +200,7 @@ export async function aoMensagem(message, ctx) {
     if (c.filtro !== false) {
       const v = filtro.avaliar(texto);
       if (!v.falar) {
-        if (ctx.cfgGlobal?.debug === true) console.log(`[TTS] ignorei (${v.motivo}): ${JSON.stringify(texto.slice(0, 60))}`);
+        if (ctx.cfgGlobal?.debug === true) console.log(`[TTS] ignorei (${v.motivo}): ${texto.length} caractere(s)`);   // (P8) sem o texto
         return false;
       }
     }

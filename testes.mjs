@@ -1751,8 +1751,9 @@ await t("comandos: sem os desativados e sem o painel do dono (P4: o grupo só-IA
   config.comandosDesativados = ["ping"];
   assert.match((await info$(sid, config)).description, /Comandos disponíveis aqui:\*\* 1\b/);
   // (2 nov 2026, P4) antes: só o `&servidores` ficava fora da conta. agora: todo comando de nível "dono" (só na DM:
-  // `&servidores`, `&caso`, pelo visao.soDoDono); o `&banglobal`, que a staff usa, conta (por nome em outro idioma também)
-  const rotas = { help: () => 1, ping: () => 2, servidores: () => 4, servers: () => 4, caso: () => 5, banglobal: () => 6 };
+  // `&servidores`, `&bateria`, pelo visao.soDoDono); o `&banglobal`, que a staff usa, conta (por nome em outro idioma também)
+  // (24 nov 2026, P8) antes: o segundo comando de dono do teste era o `&caso` (a amostra do dono), que saiu; agora, o `&bateria`
+  const rotas = { help: () => 1, ping: () => 2, servidores: () => 4, servers: () => 4, bateria: () => 5, banglobal: () => 6 };
   assert.match((await info$(sid, config, rotas)).description, /Comandos disponíveis aqui:\*\* 2\b/);
 });
 await t("IA da moderação: a linha diz o que está ligado (juiz, visão); a geração de imagens saiu (P4)", async () => {
@@ -4738,10 +4739,22 @@ await t("erro do dia inteiro é marcado como persistente, não 'temporário'", (
   assert.match(n.texto, /em 20 das últimas 24 h/);
   assert.match(n.texto, /primeira vez nas últimas 24 h/);
 });
-await t("imagem: o evento aponta quem e onde, e a descrição fica no log", async () => {
+// (24 nov 2026, P8 — notificação do Stoat) antes: "o evento aponta quem e onde, e a descrição fica no log" — o título do
+// relatório do dono levava <@pessoa>, <#canal> e o ID da mensagem, e a descrição que o modelo fez da imagem ia ao log da
+// máquina dele. agora: ao dono vai só o TIPO do evento; quem e onde, e a descrição, ficam no alerta da staff do servidor
+await t("imagem (P8): ao relatório do dono vai só o tipo do evento — sem pessoa, canal nem mensagem —, e a descrição não vai ao log; os dois ficam no alerta da staff", async () => {
   const src = (await import("node:fs")).readFileSync("./modulos/moderacao/imagem.js", "utf8");
-  assert.match(src, /— <@\$\{userId\}> em <#\$\{canalId\}>/, "o relatório precisa dizer quem e onde");
-  assert.match(src, /\[IMAGEM\] descrição/, "a descrição do modelo tem de ir para o log");
+  assert.match(src, /relatorioHora\.evento\(ctx\.serverId, "imagem", `Imagem suspeita \(\$\{r\.categorias\.join\(", "\)\}\)`\);/, "o relatório recebe só o tipo");
+  assert.doesNotMatch(src, /relatorioHora\.evento\([^\n]*(userId|canalId|messageId)/, "nada de quem nem onde no relatório do dono");
+  assert.doesNotMatch(src, /\[IMAGEM\] descrição/, "a descrição do modelo não vai ao log");
+  // (25 nov 2026, P8, visão leve) antes: `descricao: j.descricao`. agora: a visão leve não tem descrição (nula →
+  // o alerta leva as notas dos classificadores); com o modelo de visão, a descrição segue indo ao alerta da staff
+  assert.match(src, /montarAlerta\(\{\s*userId, canalId, messageId, descricao: j \? j\.descricao : null, r,/, "quem, onde e a descrição continuam no alerta da staff");
+  assert.doesNotMatch(src, /console\.(log|warn|info|error)\([^\n]*(r\.notas|descricao)/, "nem a descrição nem as notas vão ao log");
+  // e o filtro do relatório tira menção, ID e o que vem depois do "—" de QUALQUER servidor (o do dono inclusive)
+  rel.configurarAdesao(() => "completo");
+  try { assert.equal(rel.filtrarEvento({ serverId: "S", tipo: "imagem", titulo: "Imagem suspeita (x) — <@01HZZZZZZZZZZZZZZZZZZZZZZZ> em <#C> (msg 1)" }).titulo, "Imagem suspeita (x)"); }
+  finally { rel.configurarAdesao(() => null); }
   assert.match(src, /alerta NÃO entregue/, "sem canal, o alerta não pode sumir calado");
 });
 
@@ -8259,8 +8272,15 @@ console.log("── servidor novo nasce com o automod desligado ──");
 console.log("\n── &automod off / on ──");
 await say("&automod on");
 // os temas proibidos ligam a chave geral, mas só contam com um tema escolhido (13 out 2026)
-ok(ligados(store.configDoServidor("S1")).length === Object.keys(engine.MODULOS_AUTOMOD).length - 1
-  && store.configDoServidor("S1").automod.antiAssuntos.enabled === true, "★ &automod on liga tudo");
+// (24 nov 2026, P8) antes: `- 1` (só os temas ficavam de fora). agora: `- 2` — o verificador de perfil lê o perfil de quem entra
+// e só liga pelo comando próprio (`&automod sentinela avatar on`); o `&automod on` não o liga
+ok(ligados(store.configDoServidor("S1")).length === Object.keys(engine.MODULOS_AUTOMOD).length - 2
+  && store.configDoServidor("S1").automod.antiAssuntos.enabled === true, "★ &automod on liga tudo (menos o perfil, que tem comando próprio — P8)");
+ok(store.configDoServidor("S1").automod.antiAvatar.enabled !== true && !engine.moduloLigado(store.configDoServidor("S1").automod, "antiAvatar"), "★ P8: `&automod on` não liga o verificador de perfil");
+await say("&automod sentinela avatar on");
+ok(store.configDoServidor("S1").automod.antiAvatar.enabled === true && engine.moduloLigado(store.configDoServidor("S1").automod, "antiAvatar"), "★ P8: `&automod sentinela avatar on` liga");
+await say("&automod sentinela on");
+ok(store.configDoServidor("S1").automod.antiAvatar.enabled === true, "  → o grupo ligado depois não o desliga");
 await say("&automod off");
 ok(ligados(store.configDoServidor("S1")).length === 0, "★ &automod off desliga tudo (o que o dono tentou)");
 // (31 out 2026, P2) saída mínima: o resultado numa linha (como ligar só um está na ajuda)
@@ -9440,17 +9460,16 @@ descricao = "Close de genitália masculina."; risco = false; editados.length = 0
 // (31 out 2026, P3a, staff — R13) antes: a dúvida ia para a fila do dono e a staff NÃO era chamada. agora: a staff do servidor
 // recebe o alerta "para conferir" com ✅/❌ (ninguém silenciado); a amostra do dono só mede (o caso com o link na origem);
 // e sem a fila do dono, a staff continua recebendo o mesmo alerta
-const casosAv = [], czAv = await import("./modulos/moderacao/certeza.js");
-const filaAntesAv = czAv._trocarFila({ registrarCaso: (c) => { casosAv.push(c); return { codigo: "C1" }; }, amostrar: () => false });
+// (24 nov 2026, P8) a amostra do dono saiu: a dúvida vai SÓ à staff do servidor — o certeza.js não tem mais a fila do dono
+const czAv = await import("./modulos/moderacao/certeza.js");
+ok(czAv._trocarFila === undefined && czAv.registrar === undefined && czAv.amostrar === undefined, "★ P8: o certeza.js não registra nem sorteia caso para o dono do bot");
 res = await av.verificar({ ctx: ctxAv(cfgAv()), server: servidor("S8"), userId: "NOVO", avatar: { id: "FOTO_SEM_VOTO" } });
 ok(res?.suspeita && !editados.length && enviados.length === 1 && /para conferir/.test(enviados[0].title) && /✅ silenciar até trocar · ❌ não fazer nada/.test(enviados[0].description)
-  && !/liberar NOVO/.test(enviados[0].description) && casosAv.length === 1 && casosAv[0].certeza === "media"
-  && casosAv[0].tipo === "perfil-imagem" && casosAv[0].categoria === "sexual" && casosAv[0].evidencia.link === "https://cdn.stoatusercontent.com/avatars/FOTO_SEM_VOTO",
-  "★ termo explícito sem o voto do modelo: certeza média → alerta à staff com ✅/❌ (e a amostra do dono, com o link na origem); ninguém silenciado");
-czAv._trocarFila(null); enviados.length = 0;
+  && !/liberar NOVO/.test(enviados[0].description),
+  "★ termo explícito sem o voto do modelo: certeza média → alerta à staff com ✅/❌; ninguém silenciado");
+enviados.length = 0;
 res = await av.verificar({ ctx: ctxAv(cfgAv()), server: servidor("S8"), userId: "NOVO", avatar: { id: "FOTO_SEM_VOTO_2" } });
-ok(res?.suspeita && !editados.length && enviados.some((e) => /para conferir/.test(e.title) && /confira o perfil/.test(e.description) && /✅ .* · ❌ /.test(e.description)), "  → sem a fila do dono: a staff recebe o mesmo alerta (\"para conferir\", ✅/❌), não silencia");
-czAv._trocarFila(filaAntesAv);
+ok(res?.suspeita && !editados.length && enviados.some((e) => /para conferir/.test(e.title) && /confira o perfil/.test(e.description) && /✅ .* · ❌ /.test(e.description)), "  → outra foto: a staff recebe o mesmo alerta (\"para conferir\", ✅/❌), não silencia");
 // sem permissão: o erro do Stoat em texto de gente, e um alerta só (o canal de alerta É o de log)
 risco = true; enviados.length = 0;
 const semPerm = { ...servidor("S9"), fetchMember: async (u) => ({ id: { server: "S9", user: u }, edit: async () => { throw JSON.stringify({ type: "MissingPermission", permission: "TimeoutMembers", location: "crates/core/permissions/src/models/mod.rs:80:17" }); } }) };
@@ -9486,7 +9505,9 @@ console.log("\n── config e comandos ──");
 db.gravarConfig("SERVIDOR_ANTIGO_AV", { automod: { antiSpam: { enabled: true }, antiAssuntos: { acoes: { politica: "apagar" } } } });
 store._limparCache?.();
 const antigo = store.configDoServidor("SERVIDOR_ANTIGO_AV");
-ok(antigo.automod.antiAvatar.enabled === true && antigo.automod.antiAvatar.acao === "silenciar", "★ servidor que já existia: foto de perfil ligada, padrão alertar + silenciar");
+// (24 nov 2026, P8) antes: `enabled === true` — o verificador de perfil nascia LIGADO também em servidor que já existia. agora:
+// desligado por padrão (só liga onde a staff ligar); a ação padrão continua `silenciar`
+ok(antigo.automod.antiAvatar.enabled === false && antigo.automod.antiAvatar.acao === "silenciar", "★ servidor que já existia: foto de perfil DESLIGADA por padrão (P8), ação padrão silenciar");
 ok(antigo.automod.antiAssuntos.acoes.politica === "apagar" && antigo.automod.antiAssuntos.acoes.religiao === "off", "  → temas: o que foi salvo + o resto desligado");
 const novo = store.configDoServidor("SERVIDOR_NOVO_AV");
 ok(novo.automod.antiAvatar.enabled === false && !engine.moduloLigado(novo.automod, "antiAssuntos"), "  → servidor novo nasce com tudo desligado (como o resto do automod)");
@@ -10364,10 +10385,13 @@ await t("★ servidor antigo com tudo desligado não ganha filtro novo ligado na
   assert.equal(engine.moduloLigado(cfg.automod, "antiAvatar"), false);
 });
 await t("servidor antigo com filtros ligados continua ganhando os padrões novos", () => {
-  const velho = cfgNova(); delete velho.automod.antiAvatar; velho.automod.antiSpam.enabled = true;
+  // (24 nov 2026, P8) antes: o padrão novo que nascia ligado era o `antiAvatar`. agora ele nasce DESLIGADO (só liga onde a staff
+  // ligar); o que continua valendo — servidor antigo ganha o padrão novo — é conferido com o anti-ódio, que nasce ligado
+  const velho = cfgNova(); delete velho.automod.antiAvatar; delete velho.automod.antiOdio; velho.automod.antiSpam.enabled = true;
   db.gravarConfig("SRVOLD2", velho);
   store._limparCache?.();
-  assert.equal(store.configDoServidor("SRVOLD2").automod.antiAvatar.enabled, true);
+  assert.equal(store.configDoServidor("SRVOLD2").automod.antiOdio.enabled, true);
+  assert.equal(store.configDoServidor("SRVOLD2").automod.antiAvatar.enabled, false, "P8: o perfil nunca liga sozinho");
 });
 
 console.log("\n── automod: comandos de liga/desliga ──");
@@ -17313,6 +17337,14 @@ await t("★ toda chave do padraoServidor tem rótulo pt/en/es e aparece na tela
 await t("★ regressão: ✓/🟢 em imagens sem o modelo de visão (o perfil segue vivo, só o texto); o alerta do sentinela vai ao LOG", () => {
   const cfg = structuredClone(store.padraoServidor);
   cfg.log.canalId = U(9);
+  // (24 nov 2026, P8) o perfil vem desligado por padrão: aqui, ligado pela staff
+  assert.match(telaDoConfig(cfg, { lang: "pt" }).linhas.join("\n"), /🔴 \*\*Perfil\*\*/);
+  cfg.automod.antiAvatar.enabled = true;
+  // (25 nov 2026, P8, visão leve) antes: sem o modelo de visão (LLM) as Imagens estavam sempre mortas (⚫).
+  // Agora: as imagens em mensagem têm a visão leve (sem LLM), ligada por padrão — só ficam ⚫ sem as DUAS
+  // (VISAO_LEVE=0 e sem modelo de visão). As asserções antigas valem inteiras nessa condição; as novas, abaixo.
+  const antesLeve = { VISAO_LEVE: process.env.VISAO_LEVE, IA: process.env.IA, IA_SERVICO_URL: process.env.IA_SERVICO_URL };
+  process.env.VISAO_LEVE = "0";
   const txt = telaDoConfig(cfg, { lang: "pt" }).linhas.join("\n");
   // (31 out 2026, P3a) antes: "⚫ **Foto de perfil**" sem visão. Agora o perfil inteiro tem texto
   // (bio, nome, status), que não precisa do modelo de visão: segue 🟢 e diz "(só o texto)" — e o
@@ -17323,6 +17355,15 @@ await t("★ regressão: ✓/🟢 em imagens sem o modelo de visão (o perfil se
   assert.doesNotMatch(txt, /canal da mensagem/);
   process.env.LLM_MODEL_VISAO = "x";
   try { assert.match(telaDoConfig(cfg, { lang: "pt" }).linhas.join("\n"), /🟢 \*\*Imagens\*\*/); } finally { delete process.env.LLM_MODEL_VISAO; }
+  // (P8) a visão leve sozinha (sem modelo de visão) mantém as Imagens vivas — e o perfil continua "só o texto"
+  // (a foto de perfil ainda depende do modelo de visão); sem o serviço das imagens, nada vive
+  try {
+    Object.assign(process.env, { VISAO_LEVE: "1", IA: "1", IA_SERVICO_URL: "http://127.0.0.1:9" });
+    const leve = telaDoConfig(cfg, { lang: "pt" }).linhas.join("\n");
+    assert.match(leve, /🟢 \*\*Imagens\*\*/); assert.match(leve, /🟢 \*\*Perfil\*\*[^\n]*\(só o texto\)/);
+    delete process.env.IA_SERVICO_URL;
+    assert.match(telaDoConfig(cfg, { lang: "pt" }).linhas.join("\n"), /⚫ \*\*Imagens\*\*/);
+  } finally { for (const [k, v] of Object.entries(antesLeve)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
 });
 await t("a config salva antiga abre sem quebrar (P4: o `ia` do chat é ignorado; o mesclar preenche o resto)", async () => {
   const db = await import("./modulos/core/db.js");
@@ -17542,7 +17583,7 @@ await t("★ `&help xp` / `&help automod`: a página do comando (antes: o grupo)
   await quieto(() => Promise.race([c.emitAll("messageCreate", { id: U(1000 + ++nMsg), authorId: DONO, content: "&help", channel: dmHelp, channelId: dmHelp.id,
     mentionIds: [], createdAt: new Date(), author: { id: DONO, username: DONO, bot: false }, replyIds: [], attachments: [] }), new Promise((r) => setTimeout(r, 6000))]));
   const idxDonoDM = saidas.join("\n");
-  assert.match(idxDonoDM, /`&servidores`/); assert.match(idxDonoDM, /`&caso`/);
+  assert.match(idxDonoDM, /`&servidores`/); assert.match(idxDonoDM, /`&bateria`/); assert.doesNotMatch(idxDonoDM, /`&caso`/, "P8: o `&caso` saiu");
   assert.match(await diz(OUTRO, "&help log"), /Ajuda — &config › log/);
 });
 await t("★ `&info` traz o suporte nos 3 idiomas; `&support`, `&suporte` e `&about` levam a ele", async () => {
@@ -18547,16 +18588,15 @@ const comEnv = async (vars, fn) => { const antes = {}; for (const k of Object.ke
 
 const db = await import("./modulos/core/db.js");
 await quieto(() => db.abrirBanco(DB_UNI));
-const rev = await import("./modulos/moderacao/revisao.js");
+// (24 nov 2026, P8) a fila do dono (revisao.js) saiu; as contas que a staff de cada servidor usa (impressões, comparação,
+// limiar) ficaram no semelhanca.js — as checagens delas continuam aqui, as da fila saíram com ela
+const rev = await import("./modulos/moderacao/semelhanca.js");
 const cru = new DatabaseSync(DB_UNI);
-// (31 out 2026, P3a) a fila desligada (sem `configurar`) não grava nada: os testes de unidade ligam a fila sem cliente e sem timer
 const st = await import("./modulos/moderacao/casos-staff.js");
 // (31 out 2026, P3a, staff) a fila do dono só guarda a AMOSTRA (o sorteio de REVISAO_AMOSTRA): nos testes de unidade
 // o sorteio sai fixo em 0 (sorteado) — `reg` — e os casos da staff de cada servidor também são zerados
-const limpar = () => { db.filaPorEstado("amostra"); db.staffContarJulgados("x"); for (const tb of ["revisao_casos", "revisao_limiares", "revisao_estado", "staff_casos", "staff_limiares"]) cru.exec(`DELETE FROM ${tb}`); rev._zerar(); st._zerar(); rev._ligarParaTestes(); rev._trocarSorteio(() => 0); };
+const limpar = () => { db.staffContarJulgados("x"); for (const tb of ["staff_casos", "staff_limiares"]) cru.exec(`DELETE FROM ${tb}`); st._zerar(); };
 const DIA = 86400e3, AGORA = Date.UTC(2026, 9, 31, 12, 0, 0);
-const caso = (x = {}) => ({ tipo: "perfil-imagem", categoria: "sexual", serverId: SID, userId: ANA, origem: "detector", certeza: "media", nota: 0.7, acao: "nenhuma", evidencia: {}, detector: "teste", ...x });
-const reg = (x = {}, agora = AGORA) => rev.registrarCaso(caso(x), { agora });
 // um caso julgado pela staff de um servidor (a herança e o limiar dele: casos-staff.js)
 let nStaff = 0;
 const julgarStaff = (x = {}, veredito = "certo", agora = AGORA) => {
@@ -18566,202 +18606,18 @@ const julgarStaff = (x = {}, veredito = "certo", agora = AGORA) => {
   db.staffJulgar(id, veredito, agora); st._zerar();
   return id;
 };
-const linha = (codigo) => db.filaCaso(codigo);
+const linhaStaff = (id) => db.staffCaso(id);
 
-console.log("── 1. registrar ──");
-await t("★ registrarCaso devolve um código curto (sem dado pessoal) e guarda o caso", () => {
-  limpar();
-  const r = reg({ evidencia: { link: "https://cdn.stoatusercontent.com/avatars/" + U(999), hash: "C37379279F3D6633" } });
-  assert.match(r.codigo, rev.CODIGO);
-  // (31 out 2026, P3a, staff) antes: `r.herdado === null` (o veredito do dono virava herança). agora: só o código —
-  // nada de herança vinda do dono (a herança é da staff de cada servidor)
-  assert.deepEqual(Object.keys(r), ["codigo"]);
-  assert.ok(!/[AEIOU]/.test(r.codigo) && /\d/.test(r.codigo), r.codigo);
-  const l = linha(r.codigo);
-  assert.equal(l.tipo, "perfil-imagem"); assert.equal(l.categoria, "sexual"); assert.equal(l.userId, ANA); assert.equal(l.serverId, SID);
-  assert.equal(l.hash, "c37379279f3d6633");
-  assert.match(l.servidor, /^~[0-9a-f]{10}$/);
-  assert.ok(!l.servidor.includes(SID));
-  assert.equal(l.link, "https://cdn.stoatusercontent.com/avatars/" + U(999));
-  const outro = reg(); assert.notEqual(outro.codigo, r.codigo);
-});
-await t("★ o trecho passa pelo textoDeFora (≤ 300, sem @everyone) e o link que não é do Stoat é descartado", () => {
-  limpar();
-  const r = reg({ evidencia: { trecho: "@everyone " + "x".repeat(900), link: "https://golpe.example/a.png" } });
-  const l = linha(r.codigo);
-  assert.ok(l.trecho.length <= 300, String(l.trecho.length));
-  assert.doesNotMatch(l.trecho, /(^|\s)@everyone\b/);
-  assert.equal(l.link, null);
+console.log("── 1. o link de origem ──");
+await t("★ o link que não é do Stoat (ou não é https, ou leva usuário/senha) é descartado", () => {
+  assert.equal(rev.linkDeOrigem("https://golpe.example/a.png"), null);
   for (const ruim of ["http://cdn.stoatusercontent.com/x", "https://user:senha@cdn.stoatusercontent.com/x", "javascript:alert(1)", "https://stoatusercontent.com.golpe.io/x"]) assert.equal(rev.linkDeOrigem(ruim), null, ruim);
   assert.ok(rev.linkDeOrigem("https://autumn.stoat.chat/attachments/" + U(9)));
 });
-await t("★ entrada inválida (tipo, origem, certeza, ação, categoria) → código null e linha no log; ID que não é ID não é guardado", async () => {
-  limpar();
-  for (const ruim of [{ tipo: "video" }, { origem: "usuario" }, { certeza: "total" }, { acao: "banido" }, { categoria: "Sexual Explícito!" }]) {
-    let r;
-    const log = await capturar(() => { r = reg(ruim); });
-    // (31 out 2026, P3a, staff) antes: { codigo: null, herdado: null }. agora: { codigo: null } (sem herança do dono)
-    assert.deepEqual(r, { codigo: null }, JSON.stringify(ruim));
-    assert.match(log, /\[REVISAO\] caso recusado/);
-  }
-  const r = reg({ userId: "não é id", canalId: "<#x>" });
-  const l = linha(r.codigo);
-  assert.equal(l.userId, null); assert.equal(l.canalId, null);
-  // (31 out 2026, P3a, staff) antes: o servidor "../../etc" virava null e o caso ficava. agora: sem servidor não há
-  // amostra (os tetos são por servidor) — nada é guardado
-  assert.deepEqual(reg({ serverId: "../../etc" }), { codigo: null });
-});
-await t("★ nada de exceção para quem chama: banco fechado/erro vira log e { codigo: null }", async () => {
-  limpar();
-  let r;
-  const log = await capturar(() => { r = rev.registrarCaso(null); });
-  // (31 out 2026, P3a, staff) antes: { codigo: null, herdado: null }. agora: { codigo: null }
-  assert.deepEqual(r, { codigo: null });
-  assert.match(log, /^\[REVISAO:registrar\]/);
-});
-
-console.log("── 2. quem entra na fila ──");
-// (31 out 2026, P3a, staff — R13) antes: "média/baixa, staff e discordância → fila (candidato); certeza alta → só
-// registro". agora: ao dono só a AMOSTRA — toda decisão do detector passa pelo sorteio (qualquer certeza); o sinal da
-// staff não existe mais (origem/tipo "staff" recusados)
-await t("★ só a amostra: decisão do detector sorteada → registro, não sorteada → nada (qualquer certeza); amostra → amostra; staff recusada", async () => {
-  limpar();
-  const com = (x, sorteio) => rev.registrarCaso(caso(x), { agora: AGORA, sorteio });
-  for (const x of [{ certeza: "media" }, { certeza: "baixa", nota: 0.4 }, { origem: "discordancia", certeza: "media", serverId: SID2 }, { certeza: "alta", nota: 0.95, acao: "punido", serverId: SID2 }, { certeza: "media", acao: "alertado", serverId: SID3 }]) {
-    assert.equal(linha(com(x, () => 0).codigo).estado, "registro", JSON.stringify(x));
-    // (13 nov 2026, P7b — decisão do dono) antes: toda decisão passava pelo sorteio de REVISAO_AMOSTRA (2%), e 0,5 nunca
-    // era sorteado. agora: a decisão que o bot puniu ou alertou tem fração própria (REVISAO_AMOSTRA_DECISOES, padrão 1 =
-    // todas — conferido na suíte p7-amostra); com a fração em 0,3 o sorteio 0,5 continua não entrando. A que terminou em
-    // "nenhuma" segue nos 2%, como antes.
-    const decisao = x.acao === "punido" || x.acao === "alertado";
-    await comEnv(decisao ? { REVISAO_AMOSTRA_DECISOES: "0.3" } : {}, () => assert.deepEqual(com(x, () => 0.5), { codigo: null }, `não sorteado: ${JSON.stringify(x)}`));
-  }
-  assert.equal(db.filaContar(["candidato"]), 0, "nada vira \"candidato\" (a dúvida é da staff)");
-  assert.equal(linha(reg({ origem: "amostra", certeza: null, nota: 0.1, serverId: U(301) }).codigo).estado, "amostra");
-  for (const ruim of [{ origem: "staff", tipo: "staff", certeza: null, nota: null, acao: "punido" }, { origem: "staff" }, { tipo: "staff" }, { origem: "dono" }]) {
-    let r;
-    const log = await capturar(() => { r = com({ ...ruim, serverId: U(302) }, () => 0); });
-    assert.deepEqual(r, { codigo: null }, JSON.stringify(ruim));
-    assert.match(log, /\[REVISAO\] caso recusado: (origem|tipo)/);
-  }
-});
-// (31 out 2026, P3a, staff — R13) antes: "a ação da staff é só sinal: nenhum gancho roda ao registrar". agora: a fila
-// não tem gancho nenhum — o veredito do dono nunca chega a um detector (nem o registro)
-await t("★ a fila não tem ganchos nem caminho de punição: sem `quandoJulgado`, `registrarPerdido`, `definirModoServidor`, `configurarPerfil`", () => {
-  for (const n of ["quandoJulgado", "registrarPerdido", "definirModoServidor", "modoDoServidor", "configurarPerfil", "ganchosDoPerfil", "vereditoParecido"]) assert.equal(rev[n], undefined, n);
-  assert.ok(!rev.ORIGENS.has("staff") && !rev.ORIGENS.has("dono") && !rev.TIPOS.has("staff"));
-  const src = fs.readFileSync("modulos/moderacao/revisao.js", "utf8");
-  assert.doesNotMatch(src, /aplicarAcao|aplicarPunicao|tirarTimeout|banir\(|kickUser|perfilSilencio/);
-});
-
-console.log("── 3. a amostra ──");
-await t("★ amostrar: fração pequena (REVISAO_AMOSTRA), teto por servidor e por dia, sem servidor → false", async () => {
-  limpar();
-  assert.equal(rev.amostrar({ serverId: SID }, { agora: AGORA, sorteio: () => 0.5 }), false);   // 0,5 ≥ 0,02 (o padrão)
-  assert.equal(rev.fracaoDaAmostra(), 0.02, "(31 out 2026, P3a, staff) o padrão passou de 0,002 a 0,02");
-  assert.equal(rev.amostrar({ serverId: SID }, { agora: AGORA, sorteio: () => 0.019 }), true, "abaixo de 0,02: sorteado");
-  assert.equal(rev.amostrar({ serverId: SID }, { agora: AGORA, sorteio: () => 0 }), true);
-  assert.equal(rev.amostrar({}, { agora: AGORA, sorteio: () => 0 }), false);
-  for (let i = 0; i < rev.AMOSTRA_TETO_SERVIDOR; i++) assert.ok(reg({ origem: "amostra" }).codigo);
-  // (13 nov 2026, P7b — decisão do dono) antes: com as 3 do servidor guardadas, `amostrar` dava false e o `registrarCaso`
-  // { codigo: null } — as 3 primeiras do dia (UTC) ficavam com as vagas. agora: a vaga é SORTEADA dentro do dia
-  // (reservatório): enquanto as guardadas não foram ao dono, o candidato disputa (amostrar = true); quem ganha o sorteio
-  // entra NO LUGAR de uma delas (o teto continua 3 no banco) e quem perde não é guardado.
-  const noBanco = () => cru.prepare("SELECT COUNT(*) n FROM revisao_casos WHERE serverId = ?").get(SID).n;
-  assert.equal(rev.amostrar({ serverId: SID }, { agora: AGORA, sorteio: () => 0 }), true, "teto do servidor: há vaga a disputar");
-  assert.deepEqual(rev.registrarCaso(caso({ origem: "amostra" }), { agora: AGORA, sorteio: () => 0.99 }), { codigo: null }, "perdeu o sorteio da vaga: registrarCaso respeita o teto também");
-  assert.equal(noBanco(), rev.AMOSTRA_TETO_SERVIDOR);
-  assert.ok(reg({ origem: "amostra" }).codigo, "ganhou o sorteio: entra");
-  assert.equal(noBanco(), rev.AMOSTRA_TETO_SERVIDOR, "no lugar de outra: o teto do servidor continua valendo");
-  // as três já foram ao dono: não há mais o que disputar — aí sim, false e { codigo: null } (como antes)
-  cru.prepare("UPDATE revisao_casos SET estado = 'enviado', enviadoEm = ? WHERE serverId = ?").run(AGORA, SID);
-  assert.equal(rev.amostrar({ serverId: SID }, { agora: AGORA, sorteio: () => 0 }), false, "teto do servidor");
-  // (31 out 2026, P3a, staff) antes: { codigo: null, herdado: null }. agora: { codigo: null }
-  assert.deepEqual(reg({ origem: "amostra" }), { codigo: null }, "registrarCaso respeita o teto também");
-  assert.equal(rev.amostrar({ serverId: SID2 }, { agora: AGORA, sorteio: () => 0 }), true, "outro servidor tem o seu");
-  assert.equal(rev.amostrar({ serverId: SID }, { agora: AGORA + DIA, sorteio: () => 0 }), true, "no dia seguinte zera");
-  await comEnv({ REVISAO_AMOSTRA: "0" }, () => assert.equal(rev.amostrar({ serverId: SID3 }, { agora: AGORA, sorteio: () => 0 }), false));
-  // fração inválida (> 0,1): o detector nunca quebra — false e a linha no log
-  const log = await capturar(() => comEnv({ REVISAO_AMOSTRA: "0.5" }, () => assert.equal(rev.amostrar({ serverId: SID3 }, { agora: AGORA, sorteio: () => 0 }), false)));
-  assert.match(log, /\[REVISAO:amostrar\].*REVISAO_AMOSTRA/);
-});
-await t("★ teto diário das amostras somando todos os servidores", () => {
-  limpar();
-  let n = 0;
-  for (let s = 0; s < 30; s++) for (let i = 0; i < 3; i++) if (reg({ origem: "amostra", serverId: U(5000 + s) }).codigo) n++;
-  // (13 nov 2026, P7b) antes: `n` (os códigos devolvidos) era 40 — depois dos 40 primeiros, todo mundo era recusado.
-  // agora: com o dia cheio a vaga é sorteada (aqui o sorteio fixo em 0 sempre ganha), então mais candidatos recebem
-  // código — mas cada um entra NO LUGAR de outro: o que fica guardado no dia continua sendo 40, e o contador também.
-  assert.ok(n >= rev.AMOSTRA_TETO_DIA, String(n));
-  assert.equal(cru.prepare("SELECT COUNT(*) n FROM revisao_casos").get().n, rev.AMOSTRA_TETO_DIA);
-  assert.equal(JSON.parse(db.filaEstado("amostrasDoDia")).total, rev.AMOSTRA_TETO_DIA);
-  assert.ok(Object.values(JSON.parse(db.filaEstado("amostrasDoDia")).porServidor).every((v) => v >= 0 && v <= rev.AMOSTRA_TETO_SERVIDOR), "nenhum servidor passa do teto dele");
-});
-
-console.log("── 4. a escolha do dia ──");
-await t("★ teto diário (REVISAO_POR_DIA): no máximo N por dia, contando os já enviados hoje", async () => {
-  limpar();
-  // (31 out 2026, P3a, staff) antes: 15 casos de dúvida do mesmo servidor. agora: a amostra pega um por servidor
-  // (e guarda no máximo 3 por servidor por dia): 15 servidores
-  for (let i = 0; i < 15; i++) reg({ nota: 0.5 + i / 100, serverId: U(6000 + i) });
-  assert.equal(rev.escolherDoDia({ agora: AGORA }).length, 10);
-  await comEnv({ REVISAO_POR_DIA: "3" }, () => {
-    assert.equal(rev.escolherDoDia({ agora: AGORA }).length, 3);
-    const [a] = db.filaPorEstado("registro");
-    db.filaAtualizar(a.codigo, { estado: "enviado", enviadoEm: AGORA - 1000 });
-    assert.equal(rev.escolherDoDia({ agora: AGORA }).length, 2, "um já foi hoje");
-    assert.equal(rev.escolherDoDia({ agora: AGORA + DIA }).length, 3, "amanhã o teto volta");
-  });
-  await comEnv({ REVISAO_POR_DIA: "0" }, () => assert.throws(() => rev.porDia(), /REVISAO_POR_DIA/));
-  await comEnv({ REVISAO_POR_DIA: "dez" }, () => assert.throws(() => rev.porDia(), /REVISAO_POR_DIA/));
-});
-// (31 out 2026, P3a, staff — R13) antes: "ordem por dúvida: nota mais perto do limiar primeiro; staff/discordância
-// no topo; amostra com vaga reservada". agora: não há fila de dúvida — a escolha é só a amostra, sorteada, um por servidor
-await t("★ a escolha do dia é só a amostra: sorteada (o sorteio decide a ordem), um caso por servidor, até o teto", async () => {
-  limpar();
-  const cods = [SID, SID2, SID3].map((s, i) => reg({ nota: 0.3 + i / 10, serverId: s }).codigo);
-  const mesmo = reg({ nota: 0.9, serverId: SID }).codigo;
-  const am = reg({ origem: "amostra", certeza: null, nota: 0.1, serverId: U(310) }).codigo;
-  await comEnv({ REVISAO_POR_DIA: "5" }, () => {
-    const e = rev.escolherDoDia({ agora: AGORA, sorteio: () => 0 }).map((c) => c.codigo);
-    // (13 nov 2026, P7b — decisão do dono) antes: 4 (um só do mesmo servidor; a 5ª vaga ficava vazia). agora: rodízio —
-    // a 1ª volta pega um de cada servidor (os 4 primeiros) e a 2ª volta o segundo de quem tem: as 5 vagas enchem
-    assert.equal(e.length, 5, e.join());
-    assert.equal(e.slice(0, 4).filter((c) => c === cods[0] || c === mesmo).length, 1, "na 1ª volta, um só do mesmo servidor");
-    assert.ok(e[4] === cods[0] || e[4] === mesmo, "a 2ª volta traz o segundo do mesmo servidor");
-    for (const c of [cods[1], cods[2], am]) assert.ok(e.slice(0, 4).includes(c), c);
-  });
-  await comEnv({ REVISAO_POR_DIA: "2" }, () => assert.equal(rev.escolherDoDia({ agora: AGORA, sorteio: () => 0.99 }).length, 2));
-  assert.equal(typeof rev.duvida, "undefined", "sem conta de dúvida");
-});
-await t("★ a amostra pega no máximo um caso por servidor no dia, e inclui os de certeza alta (mede a faixa alta)", async () => {
-  limpar();
-  const a1 = reg({ origem: "amostra", certeza: null, serverId: SID }).codigo;
-  reg({ origem: "amostra", certeza: null, serverId: SID });
-  // (31 out 2026, P3a) a certeza alta só é guardada quando o sorteio da amostra a pega: aqui, sorteada
-  const alta = rev.registrarCaso(caso({ certeza: "alta", nota: 0.97, acao: "punido", serverId: SID2 }), { agora: AGORA, sorteio: () => 0 }).codigo;
-  await comEnv({ REVISAO_POR_DIA: "10" }, () => {
-    const e = rev.escolherDoDia({ agora: AGORA, sorteio: () => 0.99 }).map((c) => c.codigo);
-    // (13 nov 2026, P7b) antes: 2 (no máximo um por servidor no dia). agora: rodízio — os 2 primeiros são um de cada
-    // servidor, e a vaga seguinte vai para o segundo caso do servidor que tem dois
-    assert.equal(e.length, 3, e.join());
-    assert.ok(e.slice(0, 2).includes(alta));
-    assert.equal(e.slice(0, 2).filter((c) => linha(c).serverId === SID).length, 1);
-    assert.equal(linha(e[2]).serverId, SID);
-    assert.ok(e.includes(a1));
-  });
-});
-await t("caso com mais de 14 dias não é escolhido", () => {
-  limpar();
-  reg({}, AGORA - 15 * DIA);
-  assert.equal(rev.escolherDoDia({ agora: AGORA }).length, 0);
-});
 
 console.log("── 5. a herança (da staff, por servidor) ──");
-// (31 out 2026, P3a, staff — R13) antes: o veredito do DONO virava herança para todos os servidores (`rev.vereditoParecido`).
-// agora: a herança é do veredito da STAFF, só no servidor dela (`casos-staff.vereditoParecido`), com a MESMA comparação
-// (`rev.maisParecido`: dHash ≤ 6 bits, MinHash ≥ 0,8). Cada checagem antiga continua, mais a de outro servidor.
-const julgarJa = async (x, veredito) => { const r = reg(x); await rev.julgar(r.codigo, veredito, { agora: AGORA }); return r.codigo; };
+// (31 out 2026, P3a, staff — R13) a herança é do veredito da STAFF, só no servidor dela (`casos-staff.vereditoParecido`), com a
+// comparação do semelhanca.js (`maisParecido`: dHash ≤ 6 bits, MinHash ≥ 0,8)
 await t("★ dHash: distância de Hamming ≤ 6 herda o veredito da staff; 7+ não; outra categoria não; OUTRO servidor não", async () => {
   limpar();
   julgarStaff({ evidencia: { hash: "c37379279f3d6633" } }, "certo");
@@ -18773,10 +18629,6 @@ await t("★ dHash: distância de Hamming ≤ 6 herda o veredito da staff; 7+ n�
   assert.equal(st.vereditoParecido({ serverId: SID, categoria: "odio", hash: "c37379279f3d6633" }), null);
   assert.equal(st.vereditoParecido({ serverId: SID2, categoria: "sexual", hash: "c37379279f3d6630" }), null, "o veredito de um servidor não vale em outro");
   assert.equal(st.vereditoParecido({ categoria: "sexual", hash: "c37379279f3d6630" }), null, "sem servidor: nada");
-  // a fila do dono não herda nem guarda "herdado": o caso parecido é só mais uma amostra
-  const r = reg({ certeza: "baixa", evidencia: { hash: "c37379279f3d6631" } });
-  assert.deepEqual(Object.keys(r), ["codigo"]);
-  assert.equal(linha(r.codigo).estado, "registro");
 });
 await t("★ sha256 (e outro formato de hash) só casa igual", async () => {
   limpar();
@@ -18798,14 +18650,10 @@ await t("★ texto: trigramas parecidos (MinHash) herdam; texto diferente não; 
   assert.ok(rev.semelhancaTexto(imp, rev.impressaoDeTexto(base)) === 1);
   assert.ok(rev.semelhancaTexto(imp, rev.impressaoDeTexto("outra frase sem nada a ver com a primeira")) < 0.3);
   assert.equal(rev.impressaoDeTexto("oi"), null);
-  // o texto inteiro (`evidencia.texto`) só serve para a impressão: não é guardado (nem na fila, nem nos casos da staff)
-  const r = reg({ tipo: "assunto", categoria: "zoeira", evidencia: { texto: "um texto inteiro que não pode ser guardado" } });
-  const l = linha(r.codigo);
-  assert.equal(l.trecho, null);
-  assert.ok(!JSON.stringify(l).includes("não pode ser guardado"));
-  assert.match(l.impressao, /^m1:/);
+  // o texto inteiro (`evidencia.texto`) só serve para a impressão: não é guardado nos casos da staff
   const idS = julgarStaff({ tipo: "assunto", categoria: "zoeira", evidencia: { texto: "um texto inteiro que não pode ser guardado" } }, "errou");
-  assert.ok(!JSON.stringify(db.staffCaso(idS)).includes("não pode ser guardado"));
+  assert.ok(!JSON.stringify(linhaStaff(idS)).includes("não pode ser guardado"));
+  assert.match(linhaStaff(idS).impressao, /^m1:/);
 });
 await t("★ \"errou\" (❌ da staff) também é herdado; o veredito mais novo vence; o mais parecido vence", async () => {
   limpar();
@@ -18816,34 +18664,8 @@ await t("★ \"errou\" (❌ da staff) também é herdado; o veredito mais novo v
   julgarStaff({ evidencia: { hash: "0000000000000003" } }, "errou", AGORA + 20);
   assert.equal(st.vereditoParecido({ serverId: SID, categoria: "sexual", hash: "0000000000000003" }), "errou", "o mais parecido (distância 0) vence");
 });
-await t("★ violação = (dono disse certo) === (o bot alegou) — e o veredito do dono NÃO vira herança em servidor nenhum", async () => {
-  limpar();
-  const a = reg({ origem: "amostra", certeza: null, acao: "nenhuma", evidencia: { hash: "ffff000000000000" } }).codigo;
-  const j = await rev.julgar(a, "certo", { agora: AGORA });
-  assert.equal(j.violacao, 0);
-  // (31 out 2026, P3a, staff) antes: rev.vereditoParecido(...) === "errou". agora: nada herda do dono
-  for (const s of [SID, SID2]) assert.equal(st.vereditoParecido({ serverId: s, categoria: "sexual", hash: "ffff000000000000" }), null);
-  const b2 = reg({ origem: "amostra", certeza: null, acao: "nenhuma", evidencia: { hash: "00ff000000000000" } }).codigo;
-  assert.equal((await rev.julgar(b2, "errou", { agora: AGORA })).violacao, 1, "o bot deixou passar");
-  const c = reg({ certeza: "media", evidencia: {} }).codigo;
-  assert.equal((await rev.julgar(c, "certo", { agora: AGORA })).violacao, 1);
-  assert.equal(await rev.julgar(c, "talvez"), null);
-  assert.equal(await rev.julgar("B2CD3", "certo"), null);
-});
-// (31 out 2026, P3a, staff — R13) antes: "quandoJulgado: o detector recebe o veredito com os IDs (ex.: punir no ✅ o
-// perfil de certeza média)". agora: o veredito do dono não age sobre ninguém — julgar só grava o veredito
-await t("★ o julgamento do dono não age: só grava veredito/violação (nenhum caso da staff, nenhum silêncio, nenhum registro novo)", async () => {
-  limpar();
-  const r = reg({ evidencia: { link: "https://cdn.stoatusercontent.com/avatars/" + U(7), hash: "1234123412341234" } });
-  const antes = cru.prepare("SELECT (SELECT COUNT(*) FROM revisao_casos) a, (SELECT COUNT(*) FROM staff_casos) b").get();
-  const j = await quieto(() => rev.julgar(r.codigo, "certo", { agora: AGORA }));
-  assert.equal(j.veredito, "certo"); assert.equal(j.violacao, 1);
-  assert.deepEqual(cru.prepare("SELECT (SELECT COUNT(*) FROM revisao_casos) a, (SELECT COUNT(*) FROM staff_casos) b").get(), antes);
-  assert.equal(db.perfilSilencioLer(SID, ANA), null);
-  assert.equal(linha(r.codigo).userId, ANA, "o caso continua com a pessoa até a retenção (não é julgamento de staff)");
-});
 
-console.log("── 6. o limiar da noite ──");
+console.log("── 6. o limiar ──");
 const sinteticos = (n, f) => Array.from({ length: n }, (_, i) => f(i, n));
 await t("★ calcularLimiar: o menor t com precisão ≥ 95% na faixa (com ≥ 10 casos) — conta pura", () => {
   // notas 0,00..0,99; violação a partir de 0,70, com um engano em 0,75
@@ -18865,417 +18687,40 @@ await t("★ menos de 20 julgados → nada muda (null); limites seguros [0,5; 0,
   const empate = [...sinteticos(10, () => ({ nota: 0.9, violacao: true })), ...sinteticos(10, () => ({ nota: 0.8, violacao: false })), { nota: 0.8, violacao: true }];
   assert.equal(rev.calcularLimiar(empate).alvo, 0.9);
 });
-// (31 out 2026, P3a, staff — R13) antes: "...; servidor rígido (`&caso servidor <id> rigido`) desce 0,1". agora: não há
-// rígido do dono; cada servidor tem o limiar que a staff dele calibra (casos-staff.limiar), partindo do global
-await t("★ limiar(): o padrão até 20 julgados; depois o calibrado (global); o de um servidor sai dos vereditos da staff dele, partindo do global", async () => {
+// (24 nov 2026, P8) antes: "o padrão até 20 julgados; depois o calibrado (global); o de um servidor … partindo do global". agora:
+// não há limiar global (ele saía dos vereditos do dono na amostra, que saiu) — o de um servidor parte do padrão do DETECTOR
+await t("★ limiar(): sem casos da staff, o padrão do detector; o de um servidor sai dos vereditos da staff dele e não vale em outro (P8: sem limiar global)", async () => {
   limpar();
-  assert.equal(rev.limiar("odio", 0.8), 0.8);
-  // (31 out 2026, P3a, staff) a amostra guarda no máximo 3 por servidor por dia: os 40 julgados vêm de 40 servidores
-  for (let i = 0; i < 40; i++) { const r = reg({ tipo: "assunto", categoria: "odio", nota: i / 40, serverId: U(7000 + i) }); await rev.julgar(r.codigo, i >= 30 ? "certo" : "errou", { agora: AGORA }); }
-  assert.equal(rev.limiar("odio", 0.8), 0.8, "antes da noite, o padrão");
-  const mud = rev.recalcularLimiares(AGORA);
-  assert.deepEqual(mud.map((m) => m.categoria), ["odio"]);
-  assert.equal(rev.limiar("odio", 0.8), 0.75, "alvo 0,75, a 0,05 do padrão");
-  assert.equal(rev.limiar("outra", 0.6), 0.6);
-  assert.equal(st.limiar("odio", 0.8, { serverId: SID }), 0.75, "sem casos da staff: o global");
-  // a staff de SID julga 25 casos: tudo ≥ 0,6 é violação → o limiar de SID desce (0,05 por noite, a partir do global 0,75)
-  for (let i = 0; i < 25; i++) julgarStaff({ tipo: "assunto", categoria: "odio", nota: 0.5 + i / 50 }, 0.5 + i / 50 >= 0.6 ? "certo" : "errou");
+  const CAT = "assunto:politica", PADRAO = st.padraoDoDetector(CAT);
+  assert.equal(typeof PADRAO, "number");
+  assert.equal(st.limiar(CAT, PADRAO, { serverId: SID }), PADRAO, "sem casos da staff: o padrão do detector");
+  assert.equal(st.limiar(CAT, PADRAO), PADRAO, "sem servidor: o padrão");
+  // a staff de SID julga 25 casos: tudo ≥ 0,6 é violação → o limiar de SID anda 0,05 por dia, a partir do padrão do detector
+  for (let i = 0; i < 25; i++) julgarStaff({ tipo: "assunto", categoria: CAT, nota: 0.5 + i / 50 }, 0.5 + i / 50 >= 0.6 ? "certo" : "errou");
   const mudou = st.recalcularLimiares(AGORA);
-  assert.deepEqual(mudou.map((m) => [m.serverId, m.categoria]), [[SID, "odio"]]);
-  assert.equal(st.limiar("odio", 0.8, { serverId: SID }), 0.7);
-  assert.equal(st.limiar("odio", 0.8, { serverId: SID2 }), 0.75, "o outro servidor continua no global");
-  assert.equal(rev.limiar("odio", 0.8), 0.75, "e o global não muda com a staff");
-  // casos que a precisão da faixa alta mede: com 95%, a faixa acima do limiar calibrado
-  const l = db.filaLimiar("odio");
-  assert.ok(l.precisao >= rev.PRECISAO_ALVO, String(l.precisao));
-  assert.equal(l.casos, 40);
-});
-// (31 out 2026, P3a, staff — R13) antes: "herdados e os apontados pelo dono (`perdeu`) não entram na conta do limiar".
-// agora: não há herdado nem `perdeu`; o que não entra é o que é de OUTRO lado — os vereditos da staff não mexem no
-// global, e os do dono não entram no limiar de servidor nenhum
-await t("★ os vereditos da staff não entram no limiar global; os do dono não entram no de servidor nenhum", async () => {
-  limpar();
-  for (let i = 0; i < 25; i++) julgarStaff({ tipo: "assunto", categoria: "c1", nota: 0.9, evidencia: { hash: "abcdabcdabcdabcd" } }, "certo");
-  assert.deepEqual(rev.recalcularLimiares(AGORA), [], "25 da staff: o global nem se mexe");
-  assert.equal(db.filaLimiar("c1"), null);
-  for (let i = 0; i < 25; i++) { const r = reg({ tipo: "assunto", categoria: "c2", nota: 0.9, serverId: U(7100 + i) }); await rev.julgar(r.codigo, "certo", { agora: AGORA }); }
-  st.recalcularLimiares(AGORA);
-  assert.equal(cru.prepare("SELECT COUNT(*) n FROM staff_limiares WHERE categoria = 'c2'").get().n, 0, "25 do dono: nenhum servidor ganha limiar");
+  assert.deepEqual(mudou.map((m) => [m.serverId, m.categoria]), [[SID, CAT]]);
+  const novo = st.limiar(CAT, PADRAO, { serverId: SID });
+  assert.ok(Math.abs(Math.abs(novo - PADRAO) - 0.05) < 1e-9 || novo === 0.6, `andou no máximo 0,05 a partir do padrão (${PADRAO} → ${novo})`);
+  assert.equal(st.limiar(CAT, PADRAO, { serverId: SID2 }), PADRAO, "o outro servidor continua no padrão do detector");
+  assert.deepEqual(st.recalcularLimiares(AGORA + 1000), [], "uma vez por dia");
+  // nada de limiar global: nem tabela, nem função
+  assert.equal(cru.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name = 'revisao_limiares'").get().n, 0);
+  assert.equal(typeof db.filaLimiar, "undefined");
 });
 
-console.log("── 7. retenção ──");
-await t("★ trecho e link somem em 7 dias; julgado fica só com hash/impressão + veredito; não julgado some em 14 dias", async () => {
-  limpar();
-  const velho = AGORA - 8 * DIA, muito = AGORA - 15 * DIA;
-  // cada um com o seu hash e o seu texto (senão o segundo herdaria o veredito do primeiro)
-  const FRASES = { 1: "um trecho qualquer", 2: "outra frase bem diferente", 3: "terceira mensagem sem relação", 4: "quarto texto inventado agora", 5: "por fim, a quinta linha" };
-  const ev = (h) => ({ trecho: FRASES[h], link: "https://cdn.stoatusercontent.com/attachments/" + U(8), hash: h.repeat(16) });
-  // (31 out 2026, P3a, staff) cada caso de um servidor: a amostra tem teto por servidor e por dia
-  const sv = (h) => U(9000 + Number(h));
-  const pend8 = reg({ evidencia: ev("1"), serverId: sv("1") }, velho).codigo;
-  const julg8 = reg({ evidencia: ev("2"), serverId: sv("2") }, velho).codigo; await rev.julgar(julg8, "certo", { agora: velho + 1000 });
-  const pend15 = reg({ evidencia: ev("3"), serverId: sv("3") }, muito).codigo;
-  const julg15 = reg({ evidencia: ev("4"), serverId: sv("4") }, muito).codigo; await rev.julgar(julg15, "errou", { agora: muito + 1000 });
-  const novo = reg({ evidencia: ev("5"), serverId: sv("5") }, AGORA).codigo;
-  const r = rev.reter(AGORA);
-  assert.deepEqual(r, { trecho: 4, limpos: 2, apagados: 1 });
-  assert.equal(linha(pend8).trecho, null); assert.equal(linha(pend8).link, null); assert.equal(linha(pend8).userId, ANA, "pendente ainda pode ser julgado");
-  for (const c of [julg8, julg15]) {
-    const l = linha(c);
-    assert.equal(l.trecho, null); assert.equal(l.link, null); assert.equal(l.userId, null); assert.equal(l.serverId, null); assert.equal(l.msgId, null);
-    assert.ok(l.hash && l.veredito && l.limpoEm);
-  }
-  assert.equal(linha(pend15), null);
-  assert.equal(linha(novo).trecho, "por fim, a quinta linha");
-  assert.deepEqual(rev.reter(AGORA), { trecho: 0, limpos: 0, apagados: 0 }, "idempotente");
-});
-await t("★ a amostra que a escolha do dia não pegou é apagada na rodada; a pessoa some dos casos quando pede", async () => {
-  limpar();
-  // (31 out 2026, P3a) a certeza alta sorteada para a amostra (a não sorteada nem é guardada)
-  const a = reg({ origem: "amostra", certeza: null }).codigo, alta = rev.registrarCaso(caso({ certeza: "alta", nota: 0.99, acao: "punido", serverId: SID2 }), { agora: AGORA, sorteio: () => 0 }).codigo;
-  // (31 out 2026, P3a, staff) antes: um caso "candidato" (dúvida) sobrevivia ao descarte. agora: não há candidato —
-  // o que sobrevive é o que foi enviado ao dono
-  const cand = reg({}).codigo;
-  db.filaAtualizar(cand, { estado: "enviado", enviadoEm: AGORA });
-  assert.equal(db.filaDescartarNaoEscolhidos(AGORA + 1), 2);
-  assert.equal(linha(a), null); assert.equal(linha(alta), null); assert.ok(linha(cand));
-  assert.equal(db.filaEsquecerUsuario(ANA), 1);
-  assert.equal(linha(cand).userId, null);
-});
-
-console.log("── 8. export ──");
+console.log("── 8. as impressões ──");
 await t("★ regressão: impressão com ID do Stoat (`arquivo:<id>`, a do perfil sem hash) não é guardada crua — vira resumo, e ainda casa igual", async () => {
   limpar();
   const imp = "arquivo:" + U(77);
-  const c = reg({ evidencia: { impressao: imp } }).codigo;
-  assert.match(linha(c).impressao, /^h1:[0-9a-f]{32}$/);
-  assert.ok(!JSON.stringify(linha(c)).includes(U(77)));
-  await rev.julgar(c, "errou", { agora: AGORA });
-  // (31 out 2026, P3a, staff) antes: rev.vereditoParecido(...). agora: a mesma comparação (`maisParecido`), usada pela staff
-  assert.ok(rev.maisParecido([linha(c)], { impressao: imp }));
-  assert.equal(rev.maisParecido([linha(c)], { impressao: "arquivo:" + U(78) }), null);
-  assert.equal(linha(reg({ evidencia: { impressao: "dhash:c37379279f3d6633" } }).codigo).impressao, "dhash:c37379279f3d6633", "sem ID: como veio");
-});
-await t("★ exportar: sem nome, sem ID de pessoa nem de servidor (nem pseudônimo), sem trecho nem link; imagem só como hash", async () => {
-  limpar();
-  const c1 = reg({ evidencia: { hash: "c37379279f3d6633", link: "https://cdn.stoatusercontent.com/avatars/" + U(9), trecho: "Ana Souza falou isso" }, canalId: U(50), msgId: U(51) }).codigo;
-  await rev.julgar(c1, "certo", { agora: AGORA });
-  const c2 = reg({ tipo: "assunto", categoria: "ataque", evidencia: { trecho: "texto do servidor da Ana Souza aqui" } }).codigo;
-  await rev.julgar(c2, "errou", { agora: AGORA });
-  reg({});   // não julgado: fora do export
-  const x = rev.exportar(AGORA);
-  const txt = JSON.stringify(x);
-  assert.equal(x.casos.length, 2);
-  for (const id of [ANA, SID, U(50), U(51), U(9)]) assert.ok(!txt.includes(id), "ID do Stoat");
-  assert.doesNotMatch(txt, /01KNXC/);
-  assert.doesNotMatch(txt, /~[0-9a-f]{10}/, "pseudônimo");
-  assert.doesNotMatch(txt, /Ana|Souza|stoatusercontent|trecho|userId|serverId|servidor|codigo/);
-  assert.equal(x.casos.find((c) => c.categoria === "sexual").hash, "c37379279f3d6633");
-  assert.match(x.casos.find((c) => c.categoria === "ataque").impressao, /^m1:/);
-});
-
-console.log("── 9. o timer e a rodada ──");
-await t("★ proximaRodada: na hora de REVISAO_HORA (UTC); perdeu a de hoje → logo; já rodou → amanhã", () => {
-  const h21 = Date.UTC(2026, 9, 31, 21, 0, 0);
-  assert.equal(rev.proximaRodada(AGORA, h21 - DIA, 21), h21);
-  assert.equal(rev.proximaRodada(h21 + 3600e3, h21 - DIA, 21), h21 + 3600e3 + 60e3, "a das 21 h não rodou (bot desligado)");
-  assert.equal(rev.proximaRodada(h21 + 3600e3, h21 + 5, 21), h21 + DIA);
-  assert.equal(rev.proximaRodada(AGORA, h21 - 3 * DIA, 21), AGORA + 60e3, "ontem também não rodou");
-});
-await t("★ o timer só liga com caso esperando (e nunca sem configurar)", async () => {
-  limpar();
-  assert.equal(rev.armar(AGORA), false, "sem configurar");
-  rev.configurar({ client: null, enviar: async () => null });
-  assert.equal(rev.timerLigado(), false, "fila vazia: nada ligado");
-  reg({});
-  assert.equal(rev.timerLigado(), true);
-  rev.desligar();
-  assert.equal(rev.timerLigado(), false);
-  reg({ origem: "amostra", certeza: null });
-  assert.equal(rev.timerLigado(), false, "desligado não religa sozinho");
-});
-await t("★ o timer fica ligado enquanto algum caso ainda tem identificação (a retenção de 7 dias precisa rodar); limpo, desliga", async () => {
-  limpar();
-  const ag = Date.now();   // o configurar() aplica a retenção pelo relógio de verdade
-  rev.configurar({ client: null, enviar: async () => null });
-  const c = reg({ evidencia: { trecho: "algo" } }, ag - 2 * DIA).codigo;
-  await rev.julgar(c, "certo", { agora: ag - 2 * DIA });
-  db.filaDefinirEstado("ultimaRodada", ag - DIA);
-  rev.desligar(); rev.configurar({ client: null, enviar: async () => null });
-  assert.equal(rev.timerLigado(), true, "julgado há 2 dias: ainda com IDs e trecho");
-  rev.desligar();
-  db.filaAtualizar(c, { criadoEm: ag - 8 * DIA });
-  rev.configurar({ client: null, enviar: async () => null });   // a retenção do boot limpa
-  assert.equal(linha(c).userId, null);
-  assert.equal(rev.timerLigado(), false, "nada vivo, nenhum veredito novo: sem timer");
-  rev.desligar();
-});
-await t("★ rodadaDiaria: retenção, limiares, resumo com o acerto medido e os casos na DM do dono (com ✅ e ❌), um por mensagem", async () => {
-  limpar();
-  const dm = { id: U(700), type: "DirectMessage", enviados: [], reacoes: [] };
-  dm.sendMessage = async (p) => { dm.enviados.push(p); const id = U(800 + dm.enviados.length); return { id, react: async (e) => { dm.reacoes.push([id, decodeURIComponent(e)]); } }; };
-  const client = { users: new Map([[DONO, { id: DONO, openDM: async () => dm }]]) };
-  rev.configurar({ client, enviar: (canal, emb) => canal.sendMessage({ embeds: [emb] }) });
-  // (31 out 2026, P3a, staff) a amostra guarda no máximo 3 por servidor por dia: cada caso vem de um servidor
-  for (let i = 0; i < 25; i++) { const r = reg({ categoria: "odio", tipo: "assunto", nota: 0.5 + i / 50, serverId: U(7200 + i) }, AGORA - 2 * DIA); await rev.julgar(r.codigo, i >= 10 ? "certo" : "errou", { agora: AGORA - DIA }); }
-  for (let i = 0; i < 12; i++) reg({ nota: 0.4 + i / 30, evidencia: { trecho: `caso ${i}` }, serverId: U(7300 + i) }, AGORA - 60e3);
-  reg({ origem: "amostra", certeza: null, serverId: SID3 }, AGORA - 60e3);
-  const r = await rev.rodadaDiaria({ agora: AGORA });
-  rev.desligar();
-  assert.equal(r.enviados.length, 10);
-  const textos = dm.enviados.map((p) => `${p.embeds[0].title}\n${p.embeds[0].description}`);
-  assert.match(textos[0], /Fila de revisão|Review queue/);
-  assert.match(textos[0], /odio.*60%.*\(15\/25\)/s, textos[0]);
-  assert.doesNotMatch(textos[0], /herdad|inherited|heredad/, "sem herança do dono");
-  assert.equal(textos.length, 11, "resumo + 10 casos");
-  for (const x of textos.slice(1)) {
-    assert.match(x, /^🔎 [B-Z0-9]{5} · /);
-    assert.doesNotMatch(x, /01KNXC/, "nenhum ID na DM");
-  }
-  assert.equal(dm.reacoes.length, 20);
-  assert.deepEqual([...new Set(dm.reacoes.map((x) => x[1]))].sort(), ["✅", "❌"]);
-  assert.equal(db.filaEnviadosDesde(rev.inicioDoDia(AGORA)), 10);
-  assert.equal(db.filaContar(["amostra", "registro"]), 0, "nada de amostra sobrando depois da rodada");
-  assert.equal(Number(db.filaEstado("ultimaRodada")), AGORA);
-  const s = rev.situacao(AGORA);
-  assert.equal(s.hoje, 10); assert.equal(s.teto, 10); assert.ok(s.esperando >= 10);
-});
-await t("★ embedDoCaso: servidor por pseudônimo, link de origem (sem reenviar a imagem), trecho citado, ✅/❌ explicados, nos 3 idiomas", () => {
-  limpar();
-  const c = linha(reg({ evidencia: { link: "https://cdn.stoatusercontent.com/avatars/" + U(9), trecho: "linha 1\nlinha 2 @everyone" } }).codigo);
-  for (const [lang, re] of [["pt", /o bot acertou/], ["en", /the bot was right/], ["es", /el bot acertó/]]) {
-    const e0 = rev.embedDoCaso(c, { config: { language: lang } });
-    const e = { ...e0, description: e0.description.replace(/[\u2063\u2064]/g, "") };
-    assert.match(e.description, re, lang);
-    assert.match(e.description, /\[(abrir|open)\]\(https:\/\/cdn\.stoatusercontent\.com\/avatars\//);
-    assert.ok(!("imagem" in e) && !("media" in e), "nada de mídia anexada");
-    assert.match(e.description, /> linha 1\n> linha 2/);
-    assert.doesNotMatch(e.description, /(^|\s)@everyone\b/);
-    assert.match(e.description, /`~[0-9a-f]{10}`/);
-    assert.doesNotMatch(e.description, new RegExp(SID));
-  }
-});
-
-console.log("── 10. reações ──");
-await t("★ aoReagir: só ✅/❌, só do dono, só no canal da DM do caso; outra mensagem → false", async () => {
-  limpar();
-  const c = reg({}).codigo;
-  db.filaAtualizar(c, { estado: "enviado", dmMsgId: "MSGDM", dmCanalId: "CANALDM" });
-  assert.equal(await rev.aoReagir("OUTRA", DONO, "✅"), false);
-  assert.equal(await rev.aoReagir("MSGDM", OUTRO, "✅"), true);
-  assert.equal(linha(c).veredito, null, "outra pessoa não julga");
-  assert.equal(await rev.aoReagir("MSGDM", DONO, "✅", { canalId: "OUTROCANAL" }), true);
-  assert.equal(linha(c).veredito, null, "outro canal não julga");
-  assert.equal(await rev.aoReagir("MSGDM", DONO, "🔥"), true);
-  assert.equal(linha(c).veredito, null);
-  assert.equal(await rev.aoReagir("MSGDM", DONO, encodeURIComponent("✅"), { canalId: "CANALDM" }), true);
-  assert.equal(linha(c).veredito, "certo");
-  assert.equal(await rev.aoReagir("MSGDM", DONO, "❌️"), true);
-  assert.equal(linha(c).veredito, "errou", "a última reação vale");
-});
-// (2 nov 2026, P4.2) o dono quer saber na hora se o julgamento foi recebido
-await t("★ reação do dono: a mensagem do caso é editada na hora (✔️, cor, \"Veredito … · recebido\"), sem mensagem a mais", async () => {
-  limpar();
-  const ed = [], env = [];
-  rev._ligarParaTestes({ editar: async (canal, msg, emb) => { ed.push({ canal, msg, emb }); } });
-  const c = reg({ evidencia: { trecho: "um trecho para julgar" } }).codigo;
-  db.filaAtualizar(c, { estado: "enviado", dmMsgId: "MSGDM2", dmCanalId: "CANALDM2" });
-  assert.equal(await rev.aoReagir("MSGDM2", DONO, "✅", { canalId: "CANALDM2" }), true);
-  assert.equal(linha(c).veredito, "certo");
-  assert.equal(ed.length, 1, "uma edição");
-  assert.deepEqual([ed[0].canal, ed[0].msg], ["CANALDM2", "MSGDM2"]);
-  assert.match(ed[0].emb.title, /^✔️ /);
-  assert.equal(ed[0].emb.colour, "#2ECC71");
-  assert.match(ed[0].emb.description, /(Veredito|Verdict|Veredicto)\*\* ✅[^\n]*(recebido|received|recibido) <t:\d+:t>/);
-  assert.match(ed[0].emb.description, /> um trecho para julgar/, "o caso continua legível");
-  assert.equal(await rev.aoReagir("MSGDM2", DONO, "❌", { canalId: "CANALDM2" }), true);
-  assert.equal(ed.length, 2, "mudou de ideia: edita de novo");
-  assert.equal(ed[1].emb.colour, "#E74C3C");
-  assert.match(ed[1].emb.description, /\*\* ❌/);
-  // reação de quem não é o dono: nada é editado
-  await rev.aoReagir("MSGDM2", OUTRO, "✅", { canalId: "CANALDM2" });
-  assert.equal(ed.length, 2);
-  assert.equal(env.length, 0);
-});
-await t("★ a edição falhou → uma linha curta na DM confirma; não gravou → uma linha avisa para reagir de novo", async () => {
-  limpar();
-  const linhas = [];
-  rev._ligarParaTestes({ editar: async () => { throw Object.assign(new Error("sumiu"), { type: "NotFound" }); } });
-  const c = reg({ evidencia: { trecho: "outro trecho" } }).codigo;
-  db.filaAtualizar(c, { estado: "enviado", dmMsgId: "MSGDM3", dmCanalId: "CANALDM3" });
-  const caso = linha(c);
-  // a confirmação usa a DM do dono: um dublê de cliente e de envio
-  const antes = rev._trocarEnvioParaTestes((dm, emb) => { linhas.push(emb); return { id: "X" }; });
-  try {
-    await quieto(() => rev.confirmar(caso, rev.julgar(c, "certo"), "certo"));
-    assert.equal(linhas.length, 1);
-    assert.match(linhas[0].description, new RegExp(`✔️ \\*\\*${c}\\*\\* (recebido|received|recibido): ✅`));
-    await quieto(() => rev.confirmar(caso, null, "errou"));
-    assert.equal(linhas.length, 2);
-    assert.match(linhas[1].description, new RegExp(`⚠️ \\*\\*${c}\\*\\*: [^\\n]*❌[^\\n]*(reaja de novo|react again|reacciona de nuevo)`));
-  } finally { rev._trocarEnvioParaTestes(antes); }
-});
-// (31 out 2026, P3a, staff — R13) antes: "registrarPerdido (`&caso perdeu`): caso julgado do dono, vale para a herança em
-// qualquer categoria". agora: o dono não aponta caso de servidor — nada do dono vira herança nem caso
-await t("★ sem `&caso perdeu`: a fila não grava caso do dono (origem \"dono\" recusada) e nada do dono vira herança", async () => {
-  limpar();
-  assert.equal(rev.registrarPerdido, undefined);
-  let r;
-  const log = await capturar(() => { r = rev.registrarCaso({ ...caso({ evidencia: { hash: "5555666677778888" } }), origem: "dono" }); });
-  assert.deepEqual(r, { codigo: null });
-  assert.match(log, /caso recusado: origem "dono"/);
-  for (const cat of ["sexual", "qualquer"]) assert.equal(st.vereditoParecido({ serverId: SID, categoria: cat, hash: "5555666677778889" }), null);
+  const id = julgarStaff({ evidencia: { impressao: imp } }, "errou");
+  assert.match(linhaStaff(id).impressao, /^h1:[0-9a-f]{32}$/);
+  assert.ok(!JSON.stringify(linhaStaff(id)).includes(U(77)));
+  assert.ok(rev.maisParecido([linhaStaff(id)], { impressao: imp }));
+  assert.equal(rev.maisParecido([linhaStaff(id)], { impressao: "arquivo:" + U(78) }), null);
+  assert.equal(linhaStaff(julgarStaff({ evidencia: { impressao: "dhash:c37379279f3d6633" } }, "certo")).impressao, "dhash:c37379279f3d6633", "sem ID: como veio");
 });
 
 console.log("── 12. revisão do P3a (31 out 2026) ──");
-await t("★ certeza alta do detector: não sorteada → nada gravado (o herdado ainda vem); sorteada → reserva da amostra, com os mesmos tetos", async () => {
-  limpar();
-  const HJ = "a1b2c3d4e5f60718";
-  const j = reg({ evidencia: { hash: HJ } }).codigo; await rev.julgar(j, "certo", { agora: AGORA });
-  const n0 = cru.prepare("SELECT COUNT(*) n FROM revisao_casos").get().n;
-  const alta = (x = {}, sorteio = () => 0.5) => rev.registrarCaso(caso({ certeza: "alta", nota: 0.97, acao: "punido", ...x }), { agora: AGORA, sorteio });
-  // (31 out 2026, P3a, staff) antes: { codigo: null, herdado: "certo" } (a herança do dono vinha mesmo sem gravar).
-  // agora: { codigo: null } — o dono não dá herança
-  // (13 nov 2026, P7b — decisão do dono) antes: a decisão punida passava pelos 2% de REVISAO_AMOSTRA (o sorteio 0,5
-  // ficava de fora). agora: a fração das decisões é REVISAO_AMOSTRA_DECISOES (padrão 1); com ela em 0,3 o 0,5 fica de fora
-  await comEnv({ REVISAO_AMOSTRA_DECISOES: "0.3" }, () => {
-    assert.deepEqual(alta({ evidencia: { hash: HJ } }), { codigo: null });
-    assert.deepEqual(alta({ evidencia: { hash: "0f0f0f0f0f0f0f0f" } }), { codigo: null });
-  });
-  assert.equal(cru.prepare("SELECT COUNT(*) n FROM revisao_casos").get().n, n0, "nada foi gravado");
-  // sorteada: até 3 por servidor por dia, somando com a amostra comum
-  assert.ok(reg({ origem: "amostra", certeza: null, serverId: SID3 }).codigo);
-  assert.ok(alta({ serverId: SID3, evidencia: { hash: "1111000011110000" } }, () => 0).codigo);
-  assert.ok(alta({ serverId: SID3, evidencia: { hash: "2222000022220000" } }, () => 0).codigo);
-  // (13 nov 2026, P7b) antes: a 4ª do servidor era { codigo: null } e `amostrar` false (as 3 primeiras do dia ficavam).
-  // agora: a vaga é sorteada — quem perde o sorteio não entra; quem ganha entra no lugar de outra (o teto de 3 fica);
-  // e só quando as guardadas já foram ao dono não há mais o que disputar
-  const noSID3 = () => cru.prepare("SELECT COUNT(*) n FROM revisao_casos WHERE serverId = ?").get(SID3).n;
-  assert.deepEqual(alta({ serverId: SID3, evidencia: { hash: "3333000033330000" } }, () => 0.99), { codigo: null }, "teto do servidor");
-  assert.equal(noSID3(), 3);
-  assert.ok(alta({ serverId: SID3, evidencia: { hash: "4444000044440000" } }, () => 0).codigo, "ganhou a vaga");
-  assert.equal(noSID3(), 3, "os mesmos tetos: 3 por servidor, somando com a amostra comum");
-  assert.equal(cru.prepare("SELECT COUNT(*) n FROM revisao_casos WHERE serverId = ? AND origem = 'amostra'").get(SID3).n, 1, "a decisão não tira a única não punida do servidor");
-  cru.prepare("UPDATE revisao_casos SET estado = 'enviado', enviadoEm = ? WHERE serverId = ?").run(AGORA, SID3);
-  assert.deepEqual(alta({ serverId: SID3, evidencia: { hash: "5555000055550000" } }, () => 0), { codigo: null }, "teto do servidor");
-  assert.equal(rev.amostrar({ serverId: SID3 }, { agora: AGORA, sorteio: () => 0 }), false, "a amostra comum vê o mesmo teto");
-  assert.deepEqual(alta({ serverId: null }, () => 0), { codigo: null }, "sem servidor não há amostra");
-});
-await t("★ fila desligada (sem configurar, ou REVISAO_* inválido): nada gravado, amostrar false; a retenção do boot roda mesmo assim", async () => {
-  limpar();
-  // (12 nov 2026, P7) antes: `velho = AGORA - 9 * DIA`, com o AGORA fixo da suíte (31 out 2026). A retenção do boot
-  // (`rev.configurar`) roda com o relógio REAL: a partir de ~5 nov 2026 o caso já tinha mais de 14 dias de verdade
-  // e era APAGADO inteiro (não só o trecho) — o teste quebrava sozinho com a passagem do tempo.
-  // agora: o caso velho é relativo ao relógio real (9 dias: passou dos 7 do trecho, não dos 14 do caso), e o teste
-  // confere também que a linha continua lá (só o trecho e a DM saem)
-  const velho = Date.now() - 9 * DIA;
-  const c = reg({ evidencia: { trecho: "trecho antigo" } }, velho).codigo;
-  db.filaAtualizar(c, { estado: "enviado", enviadoEm: velho, dmCanalId: "CANALDM", dmMsgId: "MSGVELHA" });
-  assert.equal(linha(c).trecho, "trecho antigo", "antes do boot o trecho está lá");
-  rev.desligar();
-  // (31 out 2026, P3a, staff) antes: { codigo: null, herdado: null } e o `registrarPerdido` → null. agora: { codigo: null }
-  // (o `registrarPerdido` saiu: ver "sem `&caso perdeu`")
-  assert.deepEqual(reg({}), { codigo: null }, "sem configurar");
-  assert.equal(rev.amostrar({ serverId: SID }, { agora: AGORA, sorteio: () => 0 }), false);
-  const editadas = [];
-  let erro = null;
-  await comEnv({ REVISAO_POR_DIA: "0" }, async () => {
-    try { await quieto(() => rev.configurar({ client: null, enviar: async () => null, editar: async (canal, msg, emb) => { editadas.push([canal, msg, emb.description]); } })); }
-    catch (e) { erro = e; }
-  });
-  assert.match(String(erro?.message), /REVISAO_POR_DIA/, "o configurar lança (o main.js registra)");
-  await new Promise((r) => setTimeout(r, 20));
-  assert.ok(linha(c), "o caso de 9 dias continua na fila (só sai inteiro aos 14)");
-  assert.equal(linha(c).trecho, null, "a retenção rodou no boot");
-  assert.deepEqual(editadas.map((x) => x.slice(0, 2)), [["CANALDM", "MSGVELHA"]], "e editou a DM");
-  assert.equal(linha(c).dmMsgId, null);
-  assert.deepEqual(reg({}), { codigo: null }, "a fila continua desligada");
-  assert.equal(rev.timerLigado(), false);
-  // (31 out 2026, P3a, staff) antes: "o herdado (do dono) ainda vem com a fila desligada". agora: a herança é da staff e
-  // não depende da fila do dono — com ela desligada, o veredito da staff continua valendo no servidor dela
-  julgarStaff({ evidencia: { hash: "7777777777777777" } }, "errou");
-  assert.equal(st.vereditoParecido({ serverId: SID, categoria: "sexual", hash: "7777777777777777" }), "errou");
-});
-// (31 out 2026, P3a, staff) antes: "...; herdado some em 30 dias; ...". agora: não nasce herdado; uma linha "herdado"
-// antiga sai como qualquer caso não julgado, em 14 dias (mais cedo que os 30)
-await t("★ retenção: julgado com 7 dias perde também o pseudônimo do servidor; a linha \"herdado\" antiga sai em 14 dias; o que ainda aponta para a DM espera a edição", async () => {
-  limpar();
-  const j = reg({ evidencia: { hash: "1212343456567878", trecho: "x1" } }, AGORA - 8 * DIA).codigo;
-  await rev.julgar(j, "certo", { agora: AGORA - 8 * DIA });
-  assert.match(linha(j).servidor, /^~/);
-  const legado = (codigo, dias) => db.filaInserir({ codigo, criadoEm: AGORA - dias * DIA, tipo: "perfil-imagem", categoria: "sexual", origem: "detector", estado: "herdado", hash: "1212343456567879", veredito: "certo", violacao: 1, julgadoEm: AGORA - dias * DIA, limpoEm: AGORA - dias * DIA });
-  legado("H2B3C", 15); legado("H2B3D", 13);
-  const h31 = { codigo: "H2B3C" }, h29 = { codigo: "H2B3D" };
-  assert.equal(reg({ evidencia: { hash: "1212343456567879" } }).codigo === null, false, "e um parecido novo não herda nada do dono: é amostra comum");
-  const pend = reg({ evidencia: { trecho: "pendente velho" } }, AGORA - 15 * DIA).codigo;
-  db.filaAtualizar(pend, { estado: "enviado", dmCanalId: "C", dmMsgId: "MPEND" });
-  rev.reter(AGORA);
-  assert.equal(linha(j).servidor, null); assert.equal(linha(j).serverId, null);
-  assert.equal(linha(h31.codigo), null, "\"herdado\" antigo com 15 dias: apagado");
-  assert.ok(linha(h29.codigo), "com 13 dias: fica");
-  assert.ok(linha(pend), "a mensagem da DM ainda não foi editada: a linha espera");
-  const ed = [];
-  rev._ligarParaTestes({ editar: async (cn, m, e) => { ed.push(e.description); } });
-  await quieto(() => rev.limparDms({ agora: AGORA }));
-  rev.reter(AGORA);
-  assert.equal(linha(pend), null, "editada a DM, o pendente de 15 dias sai");
-  assert.ok(ed.some((d) => d.includes(pend) && !/pendente velho/.test(d)));
-});
-await t("★ a DM perde o trecho e o link: com 7 dias, ou no `&privacidade apagar`; falha ao editar zera os IDs mesmo assim; a reação depois não casa", async () => {
-  limpar();
-  const ed = [];
-  let quebrar = false;
-  rev._ligarParaTestes({ editar: async (canal, msg, emb) => { if (quebrar) throw Object.assign(new Error(`mensagem ${msg} sumiu em https://x/${ANA}`), { type: "NotFound" }); ed.push({ canal, msg, emb }); } });
-  const LINK = "https://cdn.stoatusercontent.com/attachments/" + U(66);
-  const velho = reg({ evidencia: { trecho: "trecho velho secreto", link: LINK } }, AGORA - 8 * DIA).codigo;
-  db.filaAtualizar(velho, { estado: "enviado", enviadoEm: AGORA - 8 * DIA, dmCanalId: "CDM", dmMsgId: "M1" });
-  await rev.julgar(velho, "certo", { agora: AGORA - 7.5 * DIA });
-  const novo = reg({ evidencia: { trecho: "trecho novo", link: LINK } }).codigo;
-  db.filaAtualizar(novo, { estado: "enviado", enviadoEm: AGORA, dmCanalId: "CDM", dmMsgId: "M2" });
-  const daAna = reg({ userId: BIA, evidencia: { trecho: "trecho da bia", link: LINK } }).codigo;
-  db.filaAtualizar(daAna, { estado: "enviado", enviadoEm: AGORA, dmCanalId: "CDM", dmMsgId: "M3" });
-  rev.reter(AGORA);
-  await quieto(() => rev.limparDms({ agora: AGORA }));
-  assert.deepEqual(ed.map((x) => x.msg), ["M1"], "só o de 7 dias (o novo continua com o trecho até o prazo)");
-  for (const [lang, re] of [["pt", /trecho apagado/], ["en", /excerpt deleted/], ["es", /fragmento borrado/]]) assert.match(rev.embedCurto(linha(velho), { config: { language: lang } }).description, re, lang);
-  const d = ed[0].emb.description;
-  assert.equal(d, `🔒 ${velho} · sexual · ✅ — ${rev.embedCurto({ codigo: "", categoria: "", veredito: "certo" }).description.split(" — ")[1]}`);
-  assert.doesNotMatch(JSON.stringify(ed[0].emb), /trecho velho|stoatusercontent|~[0-9a-f]{10}/);
-  assert.deepEqual([linha(velho).dmMsgId, linha(velho).dmCanalId], [null, null]);
-  assert.equal(await rev.aoReagir("M1", DONO, "❌"), false, "a reação na mensagem editada não casa");
-  assert.equal(linha(velho).veredito, "certo");
-  // &privacidade apagar: a pessoa sai (e o pseudônimo), e a DM é marcada e editada na rodada
-  assert.equal(db.filaEsquecerUsuario(BIA), 1);
-  assert.equal(linha(daAna).servidor, null);
-  assert.equal(linha(daAna).dmLimpar, 1);
-  ed.length = 0;
-  await quieto(() => rev.limparDms({ agora: AGORA }));
-  assert.deepEqual(ed.map((x) => x.msg), ["M3"]);
-  assert.match(ed[0].emb.description, /sem resposta|no answer/);
-  assert.equal(linha(daAna).dmMsgId, null);
-  // falha ao editar: os IDs saem mesmo assim, e o log não leva dado pessoal
-  db.filaAtualizar(novo, { dmLimpar: 1 });
-  quebrar = true;
-  const log = await capturar(() => rev.limparDms({ agora: AGORA }));
-  assert.equal(linha(novo).dmMsgId, null);
-  assert.match(log, new RegExp(`${novo}.*NotFound`));
-  assert.doesNotMatch(log, new RegExp(`${ANA}|${BIA}|trecho novo|trecho velho|trecho da bia|https?:|sumiu`));
-});
-// (31 out 2026, P3a, staff — R13) antes: "escolha do dia: no máximo 3 sinais da staff por dia; o resto espera". agora: o
-// sinal da staff não existe — a punição manual não chega ao dono nem como caso nem na escolha do dia
-await t("★ o sinal da staff não entra: `staff:<tipo>` recusado e a escolha do dia nunca tem caso de origem staff", async () => {
-  limpar();
-  for (let i = 0; i < 5; i++) await quieto(() => rev.registrarCaso({ ...caso({ serverId: U(7400 + i) }), origem: "staff", tipo: "staff", categoria: "staff:kick", nota: null, certeza: "media", acao: "nenhuma" }, { agora: AGORA, sorteio: () => 0 }));
-  const outros = Array.from({ length: 4 }, (_, i) => reg({ nota: 0.6 + i / 100, serverId: U(7500 + i) }).codigo);
-  const e = rev.escolherDoDia({ agora: AGORA }).map((c) => c.codigo);
-  assert.equal(e.filter((c) => linha(c).origem === "staff").length, 0);
-  assert.deepEqual([...e].sort(), [...outros].sort());
-  assert.equal(cru.prepare("SELECT COUNT(*) n FROM revisao_casos WHERE origem = 'staff' OR tipo = 'staff'").get().n, 0);
-  assert.equal(rev.STAFF_POR_DIA, undefined);
-});
-// (31 out 2026, P3a, staff — R13) antes: "servidor rígido (`&caso servidor`) nunca fica mais permissivo que o normal:
-// max(0,5; normal − 0,1), e o certeza.js aceita [0,5; 0,98]". agora: sem o rígido do dono — o limiar do servidor é o
-// calibrado pela staff dele, sempre em [0,5; 0,98], e o certeza.js continua aceitando só esse intervalo
 await t("★ o limiar do servidor (staff) fica em [0,5; 0,98] e vale no certeza.js só para ele; fora do intervalo, o padrão do detector", async () => {
   limpar();
   const cz = await import("./modulos/moderacao/certeza.js");
@@ -19283,11 +18728,10 @@ await t("★ o limiar do servidor (staff) fica em [0,5; 0,98] e vale no certeza.
   try {
     for (const [lim, cat] of [[0.5, "r05"], [0.62, "r062"], [0.98, "r098"]]) {
       db.staffSalvarLimiar(SID, cat, { limiar: lim, casos: 25, precisao: 1 });
-      db.filaSalvarLimiar(cat, { limiar: 0.8, padrao: 0.9, casos: 25, precisao: 1 });
-      rev._zerar(); st._zerar(); rev._ligarParaTestes();
+      st._zerar();
       assert.equal(st.limiar(cat, 0.9, { serverId: SID }), lim, cat);
       assert.equal(await cz.limiarAlta(cat, 0.9, SID), lim, `certeza.js ${cat}`);
-      assert.equal(await cz.limiarAlta(cat, 0.9, SID2), 0.8, `outro servidor: o global (${cat})`);
+      assert.equal(await cz.limiarAlta(cat, 0.9, SID2), 0.9, `outro servidor: o padrão do detector (${cat}) — P8: não há global`);
       assert.equal(cz.certezaDe(lim, await cz.limiarAlta(cat, 0.9, SID)), "alta");
     }
     db.staffSalvarLimiar(SID, "poucos", { limiar: 0.6, casos: 19, precisao: 1 });
@@ -19304,304 +18748,47 @@ await t("★ regressão: toda impressão `arquivo:<id>` vira `h1:` (sha256), mes
   assert.equal(NANO.length, 42);
   assert.ok(!/[0-9A-HJKMNP-TV-Z]{26}/i.test(NANO), "não parece ULID (o código antigo guardava cru)");
   const imp = "arquivo:" + NANO;
-  const c = reg({ evidencia: { impressao: imp } }).codigo;
-  assert.match(linha(c).impressao, /^h1:[0-9a-f]{32}$/);
-  assert.ok(!JSON.stringify(linha(c)).includes(NANO));
-  await rev.julgar(c, "certo", { agora: AGORA });
-  assert.ok(!JSON.stringify(rev.exportar(AGORA)).includes(NANO));
-  // (31 out 2026, P3a, staff) antes: rev.vereditoParecido. agora: a mesma comparação, `maisParecido` (e a staff, por servidor)
-  assert.ok(rev.maisParecido([linha(c)], { impressao: imp }), "ainda casa igual");
-  assert.equal(rev.maisParecido([linha(c)], { impressao: "arquivo:" + NANO.replace("a", "b") }), null);
-  julgarStaff({ evidencia: { impressao: imp } }, "certo");
+  const id = julgarStaff({ evidencia: { impressao: imp } }, "certo");
+  assert.match(linhaStaff(id).impressao, /^h1:[0-9a-f]{32}$/);
+  assert.ok(rev.maisParecido([linhaStaff(id)], { impressao: imp }), "ainda casa igual");
+  assert.equal(rev.maisParecido([linhaStaff(id)], { impressao: "arquivo:" + NANO.replace("a", "b") }), null);
   assert.equal(st.vereditoParecido({ serverId: SID, categoria: "sexual", impressao: imp }), "certo");
-  assert.ok(!JSON.stringify(cru.prepare("SELECT * FROM staff_casos").all()).includes(NANO), "nem a staff guarda o ID");
-  // (31 out 2026, P3a, staff) cada um de um servidor (o teto da amostra é por servidor)
-  for (const [i, raro] of ["qualquer:coisa", "m1:abc", "dhash:xyz"].entries()) assert.match(linha(reg({ evidencia: { impressao: raro }, serverId: U(9100 + i) }).codigo).impressao, /^h1:/, raro);
+  assert.ok(!JSON.stringify(cru.prepare("SELECT * FROM staff_casos").all()).includes(NANO), "a staff não guarda o ID");
+  for (const raro of ["qualquer:coisa", "m1:abc", "dhash:xyz"]) assert.match(rev.limparImpressao(raro), /^h1:/, raro);
 });
-await t("★ impressão de texto: a gravação (trecho já sem menções) e a consulta (texto cru, outra menção) normalizam igual", async () => {
+await t("★ impressão de texto: com menção trocada (ou outra pessoa mencionada) a impressão é a mesma; o texto inteiro é o que vale, não o trecho", async () => {
   limpar();
-  const as = await import("./modulos/moderacao/assuntos.js");
   const cruTexto = `vocês <@${ANA}> são todos uns lixos e eu vou acabar com esse servidor hoje à noite`;
-  const j = reg({ tipo: "assunto", categoria: "assunto:politica", evidencia: { trecho: as.trechoDoCaso(cruTexto) } }).codigo;
-  await rev.julgar(j, "certo", { agora: AGORA });
-  assert.equal(rev.impressaoDeTexto(cruTexto), rev.impressaoDeTexto(as.trechoDoCaso(cruTexto)));
+  assert.equal(rev.impressaoDeTexto(cruTexto), rev.impressaoDeTexto(cruTexto.replace(`<@${ANA}>`, "@…")));
   assert.equal(rev.impressaoDeTexto(`oi <@${ANA}> tudo bem com você`), rev.impressaoDeTexto(`oi <@${BIA}> tudo bem com você`));
-  // (31 out 2026, P3a, staff) antes: rev.vereditoParecido. agora: a mesma comparação (`maisParecido`)
-  assert.ok(rev.maisParecido([linha(j)], { texto: cruTexto.replace(ANA, BIA) }));
-  // e o texto inteiro, quando vem, é o que vale para a impressão (não o trecho cortado)
+  const id = julgarStaff({ tipo: "assunto", categoria: "assunto:politica", evidencia: { texto: cruTexto } }, "certo");
+  assert.ok(rev.maisParecido([linhaStaff(id)], { texto: cruTexto.replace(ANA, BIA) }));
   const longo = "palavra ".repeat(80) + "fim diferente aqui";
-  const r = reg({ tipo: "assunto", categoria: "assunto:religiao", evidencia: { trecho: longo.slice(0, 50), texto: longo } }).codigo;
-  assert.equal(linha(r).impressao, rev.impressaoDeTexto(longo));
+  assert.equal(rev.impressoesDe({ trecho: longo.slice(0, 50), texto: longo }).impressao, rev.impressaoDeTexto(longo));
 });
-// (31 out 2026, P3a, staff) antes: "...; `registrarPerdido` liga o timer". agora: o `registrarPerdido` saiu; e o veredito
-// da STAFF não depende do timer do dono — o limiar do servidor é recalculado no ciclo de 6 h (decisão do coordenador)
-await t("★ índices para a rodada (origem, enviadoEm, limpoEm) e os da staff; o veredito da staff NÃO liga o timer do dono (o limiar do servidor é do ciclo de 6 h)", async () => {
+await t("★ os índices da staff; o veredito da staff não manda nada ao dono (P8: só a contagem); o limiar do servidor é do ciclo de 6 h", async () => {
   limpar();
-  const idx = cru.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'revisao_casos'").all().map((x) => x.name);
-  for (const n of ["idx_revisao_origem", "idx_revisao_enviado", "idx_revisao_limpo"]) assert.ok(idx.includes(n), n);
   const plano = (sql) => JSON.stringify(cru.prepare(`EXPLAIN QUERY PLAN ${sql}`).all());
-  assert.match(plano("SELECT COUNT(*) n FROM revisao_casos WHERE enviadoEm >= 0"), /idx_revisao_enviado/);
-  assert.match(plano("SELECT 1 FROM revisao_casos WHERE limpoEm IS NULL LIMIT 1"), /idx_revisao_limpo/);
-  rev.desligar();
-  rev.configurar({ client: null, enviar: async () => null });
-  assert.equal(rev.timerLigado(), false);
   const idxS = cru.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'staff_casos'").all().map((x) => x.name);
   for (const n of ["idx_staff_alerta", "idx_staff_servidor", "idx_staff_criado", "idx_staff_pessoa"]) assert.ok(idxS.includes(n), n);
   assert.match(plano("SELECT 1 FROM staff_casos WHERE alertaMsgId = 'x'"), /idx_staff_alerta/);
-  db.filaDefinirEstado("ultimaRodada", Date.now() - 1000);
+  const cont = await import("./modulos/core/contadores.js");
+  const tabelasAntes = cru.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all().map((x) => x.name).filter((n) => n !== "contadores_moderacao");
   const idCaso = db.staffInserir({ serverId: SID, tipo: "assunto", categoria: "assunto:politica", nota: 0.5, userId: ANA, alertaMsgId: "ALX", criadoEm: Date.now() });
-  assert.equal(rev.timerLigado(), false);
-  // (3 nov 2026, P5) antes: o ❌ da staff também não ligava o timer. agora: o ✅ não liga (o limiar do servidor é do ciclo de
-  // 6 h); o ❌ vira um caso de segunda análise do dono (decisão do dono) — e só por isso o timer liga
   const idCerto = db.staffInserir({ serverId: SID, tipo: "assunto", categoria: "assunto:politica", nota: 0.5, userId: ANA, alertaMsgId: "ALY", criadoEm: Date.now() });
   await quieto(() => st.julgar(db.staffCaso(idCerto), "certo", { ctx: { config: {}, serverId: SID }, server: { id: SID }, quem: MOD, mod: { decisaoDaStaff: async () => null } }));
   assert.equal(db.staffCaso(idCerto).veredito, "certo");
-  assert.equal(rev.timerLigado(), false, "o ✅ da staff não liga o timer do dono");
-  assert.equal(db.filaPorEstado(["problema"]).length, 0, "o ✅ não vai à segunda análise");
   await quieto(() => st.julgar(db.staffCaso(idCaso), "errou", { ctx: { config: {}, serverId: SID }, server: { id: SID }, quem: MOD, mod: { decisaoDaStaff: async () => null } }));
   assert.equal(db.staffCaso(idCaso).veredito, "errou");
-  const seg = db.filaPorEstado(["problema"]);
-  assert.deepEqual(seg.map((c) => [c.origem, c.evento, c.categoria]), [["problema", "staff-errou", "assunto:politica"]], "o ❌ vira um caso de segunda análise");
-  assert.equal(rev.timerLigado(), true, "o timer liga pela segunda análise (e só por ela)");
-  rev.desligar();
-  assert.doesNotMatch(fs.readFileSync("modulos/moderacao/revisao.js", "utf8"), /^import .*casos-staff|casosStaff\.|recalcularLimiares\(agora\);\s*\n.*limiar-servidor/m, "a rodada do dono não mexe nos servidores (nem importa o casos-staff)");
+  // (P8) antes: o ❌ da staff virava um caso de segunda análise do dono. agora: nenhuma tabela nova, só o número
+  assert.deepEqual(cru.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all().map((x) => x.name).filter((n) => n !== "contadores_moderacao"), tabelasAntes);
+  const hoje = cont.doDia().porServidor.get(SID);
+  assert.equal(hoje.certo, 1); assert.equal(hoje.errou, 1);
+  assert.equal(fs.existsSync("modulos/moderacao/revisao.js"), false, "a fila do dono saiu");
   assert.match(fs.readFileSync("main.js", "utf8"), /casosStaff\.recalcularLimiares\(Date\.now\(\)\)/, "o ciclo de 6 h recalcula");
-  rev.desligar();
 });
 
-await quieto(() => rev.desligar());
 cru.close();
-
-// ════ o bot inteiro, com o Stoat de mentira ════
-console.log("── 11. integração (main.js) ──");
-const mudo = async (fn) => { const o = [process.stdout.write, process.stderr.write]; process.stdout.write = process.stderr.write = () => true; try { return await fn(); } finally { [process.stdout.write, process.stderr.write] = o; } };
-await mudo(() => import("./main.js"));
-const store = await import("./modulos/core/config-store.js");
-const cru2 = () => db.getDb();
-const c = globalThis.__client;
-const saidas = [];
-const textoDe = (p) => typeof p === "string" ? p : `${p?.embeds?.[0]?.title ?? ""}\n${p?.embeds?.[0]?.description ?? ""}${typeof p?.content === "string" ? "\n" + p.content : ""}`;
-let nMsg = 0;
-const reacoes = [];
-const novaMsg = (canalId) => { const id = U(90000 + ++nMsg); return { id, channelId: canalId, edit: async () => {}, delete: async () => {}, react: async (e) => { reacoes.push([id, decodeURIComponent(e)]); } }; };
-const canal = (id, serverId, tipo = "TextChannel") => ({ id, serverId, name: id, type: tipo, nsfw: false, enviados: [],
-  sendMessage: async function (p) { this.enviados.push(p); saidas.push(textoDe(p)); return novaMsg(id); }, fetchMessages: async () => [], deleteMessages: async () => {} });
-const CG = U(101), CG2 = U(201), DMID = U(700), DMOUTRO = U(701);
-const geral = canal(CG, SID), geral2 = canal(CG2, SID2);
-const dm = canal(DMID, undefined, "DirectMessage"), dmOutro = canal(DMOUTRO, undefined, "DirectMessage");
-// MOD é da staff (tem as permissões de moderar); os outros, membros comuns
-const pessoa = (sid, uid) => ({ id: { server: sid, user: uid }, roles: [], hasPermission: () => uid === MOD, user: { id: uid, username: uid }, nickname: uid, joinedAt: new Date(0) });
-const servidor = (sid, dono, ch) => ({ id: sid, ownerId: dono, name: "S" + sid.slice(-3), roles: new Map(), channels: [ch], channelIds: new Set([ch.id]), member: { roles: [] }, havePermission: () => true,
-  fetchMember: async (u) => pessoa(sid, String(u?.id ?? u?.user ?? u)), fetchMembers: async () => ({ members: [], users: [] }), fetchBans: async () => [] });
-const srv1 = servidor(SID, DONO, geral), srv2 = servidor(SID2, OUTRO, geral2);
-await quieto(() => c.emitAll("ready"));
-c.servers.set(SID, srv1); c.servers.set(SID2, srv2);
-for (const x of [geral, geral2, dm, dmOutro]) c.channels.set(x.id, x);
-const AVATAR = U(950);
-c.users.set(DONO, { id: DONO, username: "dono", bot: false, openDM: async () => dm });
-c.users.set(OUTRO, { id: OUTRO, username: "outro", bot: false, openDM: async () => dmOutro });
-c.users.set(ANA, { id: ANA, username: "ana", bot: false, avatar: { id: AVATAR, tag: "avatars" }, fetchProfile: async () => ({ content: "minha bio com um desenho que não devia estar aqui e mais texto para a impressão", background: { id: U(951), tag: "backgrounds" } }) });
-let nEv = 0;
-async function diz(autor, conteudo, onde = "dm") {
-  saidas.length = 0;
-  const ch = onde === "dm" ? (autor === DONO ? dm : dmOutro) : onde === "srv2" ? geral2 : geral;
-  const sid = ch.serverId ?? null;
-  const ev = { id: U(20000 + ++nEv), authorId: autor, content: conteudo, serverId: sid, server: sid ? c.servers.get(sid) : undefined, channel: ch, channelId: ch.id,
-    mentionIds: [...conteudo.matchAll(/<@(\w+)>/g)].map((m) => m[1]), createdAt: new Date(), author: { id: autor, username: autor, bot: false }, member: sid ? pessoa(sid, autor) : undefined, replyIds: [], attachments: [] };
-  await quieto(() => Promise.race([c.emitAll("messageCreate", ev), new Promise((r) => setTimeout(r, 6000))]));
-  return saidas.join("\n");
-}
-
-await t("★ no boot: a fila configurada, sem timer com o banco vazio", () => {
-  assert.equal(rev.timerLigado(), false);
-});
-// (31 out 2026, P3a, staff) a amostra sorteada sempre (o sorteio fixo) e cada caso de um servidor (o teto é por servidor)
-rev._trocarSorteio(() => 0);
-let nSrv = 0;
-const casoI = (x = {}) => caso({ serverId: U(8000 + ++nSrv), ...x });
-await t("★ caso novo liga o timer; `&caso` na DM do dono manda os casos com ✅ e ❌", async () => {
-  const r = rev.registrarCaso(casoI({ evidencia: { trecho: "um trecho para o dono ver", hash: "aaaa0000aaaa0000" } }));
-  assert.ok(r.codigo);
-  assert.equal(rev.timerLigado(), true);
-  reacoes.length = 0;
-  const out = await diz(DONO, "&caso");
-  assert.match(out, new RegExp(`🔎 ${r.codigo} · `));
-  assert.match(out, /> um trecho para o dono ver/);
-  assert.equal(dm.enviados.length >= 1, true);
-  assert.deepEqual(reacoes.map((x) => x[1]), ["✅", "❌"]);
-  assert.equal(linha(r.codigo).estado, "enviado");
-  assert.equal(linha(r.codigo).dmCanalId, DMID);
-});
-await t("★ reação ✅ de outra pessoa não julga; a do dono, na DM, julga (evento normal e evento cru fora do cache)", async () => {
-  const r = rev.registrarCaso(casoI({ evidencia: { hash: "bbbb0000bbbb0000" } }));
-  reacoes.length = 0;
-  await diz(DONO, "&caso");
-  const msgId = reacoes.find((x) => x[1] === "✅")?.[0];
-  assert.ok(msgId, "a mensagem do caso");
-  await quieto(() => c.emitAll("messageReactionAdd", { id: msgId, channelId: DMID }, OUTRO, "✅"));
-  assert.equal(linha(r.codigo).veredito, null);
-  await quieto(() => c.emitAll("messageReactionAdd", { id: msgId, channelId: DMID }, DONO, "✅"));
-  assert.equal(linha(r.codigo).veredito, "certo");
-  // o bot reiniciou: a mensagem saiu do cache e só chega o evento cru
-  for (const h of c.events.listeners("event")) await quieto(() => h({ type: "MessageReact", id: msgId, channel_id: DMID, user_id: DONO, emoji_id: "❌" }));
-  assert.equal(linha(r.codigo).veredito, "errou");
-  for (const h of c.events.listeners("event")) await quieto(() => h({ type: "MessageReact", id: msgId, channel_id: DMID, user_id: OUTRO, emoji_id: "✅" }));
-  assert.equal(linha(r.codigo).veredito, "errou", "evento cru de outra pessoa");
-});
-await t("★ `&caso <código> certo|errou` (e em inglês/espanhol: right/wrong, acierto/fallo)", async () => {
-  const a = rev.registrarCaso(casoI({})).codigo, b = rev.registrarCaso(casoI({})).codigo, d = rev.registrarCaso(casoI({})).codigo;
-  assert.match(await diz(DONO, `&caso ${a} certo`), new RegExp(`\`${a}\` ✅`));
-  assert.equal(linha(a).veredito, "certo");
-  await diz(DONO, `&case ${b.toLowerCase()} wrong`);
-  assert.equal(linha(b).veredito, "errou");
-  await diz(DONO, `&caso ${d} acierto`);
-  assert.equal(linha(d).veredito, "certo");
-  assert.match(await diz(DONO, `&caso ${d} talvez`), /help caso|help case/);
-  assert.match(await diz(DONO, "&caso B2CD3 certo"), /Não há caso|There's no case/);
-  assert.match(await diz(DONO, "&caso blabla"), /help caso|help case/);
-});
-await t("★ `&caso <código>` mostra o caso de novo na DM (reação passa a valer na mensagem nova); no servidor, não", async () => {
-  const a = rev.registrarCaso(casoI({ evidencia: { trecho: "trecho secreto de outro servidor" } })).codigo;
-  reacoes.length = 0;
-  assert.match(await diz(DONO, `&caso ${a}`), /trecho secreto/);
-  const msgId = reacoes[0]?.[0];
-  await quieto(() => c.emitAll("messageReactionAdd", { id: msgId, channelId: DMID }, DONO, "❌"));
-  assert.equal(linha(a).veredito, "errou");
-  // (revisão staff) reenviar o caso: a mensagem antiga na DM vira a versão curta (sem o trecho) antes de o ID mudar
-  const patches = [], patchAntes = c.api.patch;
-  c.api.patch = async (rota, payload) => { patches.push([rota, payload]); return {}; };
-  try {
-    assert.match(await diz(DONO, `&caso ${a}`), /trecho secreto/);
-    assert.ok(patches.some(([rota, pl]) => rota.includes(msgId) && /trecho apagado/.test(pl.embeds[0].description) && !/trecho secreto/.test(JSON.stringify(pl))), JSON.stringify(patches));
-    assert.notEqual(linha(a).dmMsgId, msgId);
-  } finally { c.api.patch = patchAntes; }
-  const out = await diz(DONO, `&caso ${a}`, "srv1");
-  assert.doesNotMatch(out, /trecho secreto/);
-  // (31 out 2026, P3a) antes: /só aparece na DM|only show in DMs/. agora: só a linha que pede a DM — nem o código volta
-  assert.match(out, /^🔒 (Use na DM com a Judy|Use it in your DM with Judy)\.$/m);
-  assert.doesNotMatch(out, new RegExp(a));
-});
-await t("★ só o dono do bot: outra pessoa (mesmo na DM ou no próprio servidor) recebe só a recusa", async () => {
-  for (const onde of ["dm", "srv2"]) {
-    const out = await diz(OUTRO, "&caso exportar", onde);
-    // (12 nov 2026, P7 — comandos C6, decisão do dono de 2 nov) antes: /Só o dono do bot|Bot owner only/; agora: comando desconhecido, sem falar do dono
-    assert.match(out, RE_DESCONHECIDO, onde); assert.doesNotMatch(out, RE_FALA_DE_DONO, onde);
-  }
-  const a = rev.registrarCaso(casoI({})).codigo;
-  await diz(OUTRO, `&caso ${a} certo`);
-  assert.equal(linha(a).veredito, null);
-});
-await t("★ o dono, num servidor que não é dele: recusa (o caso é de outros servidores)", async () => {
-  const out = await diz(DONO, "&caso", "srv2");
-  // (31 out 2026, P3a) antes: /Só na DM ou no seu servidor|Only in DMs or on your server/. agora: em qualquer servidor, só a linha que pede a DM
-  assert.match(out, /^🔒 (Use na DM com a Judy|Use it in your DM with Judy)\.$/m);
-  assert.doesNotMatch(out, /🔎|Esperando|Waiting/);
-});
-await t("★ `&caso` no servidor do dono: nada da fila (nem a situação) — só a linha que pede a DM", async () => {
-  const antes = dm.enviados.length;
-  const out = await diz(DONO, "&caso", "srv1");
-  // (31 out 2026, P3a) antes: mostrava a situação (/Esperando **n** · enviados hoje **n/10**/). agora: nem a contagem sai no servidor
-  assert.match(out, /^🔒 (Use na DM com a Judy|Use it in your DM with Judy)\.$/m);
-  assert.doesNotMatch(out, /🔎|Esperando|Waiting|enviados hoje|sent today/);
-  assert.equal(dm.enviados.length, antes);
-  // exportar e servidor também não: nada sobe nem muda
-  dm.enviados.length = 0;
-  for (const cmd of ["&caso exportar", `&caso servidor ${SID2} rigido`, "&caso B2CD3 certo"]) {
-    const o = await diz(DONO, cmd, "srv1");
-    assert.match(o, /^🔒 (Use na DM com a Judy|Use it in your DM with Judy)\.$/m, cmd);
-    assert.doesNotMatch(o, /📦|~[0-9a-f]{10}|Não há caso|There's no case/, cmd);
-  }
-  // (31 out 2026, P3a, staff) antes: o modo do servidor continuava "padrao" (`rev.modoDoServidor`). agora: não há modo do
-  // dono — e nenhum limiar de servidor foi criado
-  assert.equal(cru2().prepare("SELECT COUNT(*) n FROM staff_limiares").get().n, 0);
-  assert.equal(dm.enviados.length, 0);
-});
-// (31 out 2026, P3a, staff — R13) antes: "`&caso servidor <id> rigido|padrao` (e strict/default): o limiar daquele servidor
-// desce; ID de fora recusado". agora: o subcomando não existe — cai no uso (a configuração de servidor é da staff dele)
-await t("★ `&caso servidor` não existe mais (pt/en/es): cai no uso e nada muda", async () => {
-  for (const cmd of [`&caso servidor ${SID2} rigido`, `&case server ${SID2} strict`, `&caso servidor ${SID2}`, "&caso servidor", `&case server ${SID2} default`]) {
-    const o = await diz(DONO, cmd);
-    assert.match(o, /help caso|help case/, cmd);
-    assert.doesNotMatch(o, /✅ `~[0-9a-f]{10}`|rígido|strict ·|estricto/, cmd);
-  }
-  assert.equal(cru2().prepare("SELECT COUNT(*) n FROM staff_limiares").get().n, 0);
-  assert.equal(rev.limiar("teste-srv", 0.8), 0.8);
-  assert.equal(st.limiar("teste-srv", 0.8, { serverId: SID2 }), 0.8, "o limiar do servidor só muda com a staff dele");
-});
-// (31 out 2026, P3a, staff — R13) antes: "`&caso perdeu @pessoa avatar|bio` e `perdeu <link>`: caso do dono; a bio vira
-// impressão e passa a ser herdada". agora: o subcomando não existe — cai no uso, nada é gravado nem herdado
-await t("★ `&caso perdeu` não existe mais (pt/en/es): cai no uso; nada gravado, nada herdado", async () => {
-  const n0 = cru2().prepare("SELECT COUNT(*) n FROM revisao_casos").get().n;
-  for (const cmd of [`&caso perdeu <@${ANA}> avatar`, `&caso perdeu <@${ANA}> bio`, `&case missed <@${ANA}> avatar`, `&caso perdio <@${ANA}> banner`, `&caso perdeu https://cdn.stoatusercontent.com/attachments/${U(952)}`]) {
-    const o = await diz(DONO, cmd);
-    assert.match(o, /help caso|help case/, cmd);
-    assert.doesNotMatch(o, /🎯/, cmd);
-  }
-  assert.equal(cru2().prepare("SELECT COUNT(*) n FROM revisao_casos").get().n, n0);
-  assert.equal(st.vereditoParecido({ serverId: SID, categoria: "arte-texto", texto: "minha bio com um desenho que não devia estar aqui e mais texto para a impressão" }), null);
-});
-await t("★ `&caso exportar`: um arquivo .json pelo CDN, sem ID nem nome, na DM", async () => {
-  let corpo = "";
-  const f = globalThis.fetch;
-  globalThis.fetch = async (url, o) => { if (/attachments$/.test(String(url))) { corpo = Buffer.from(o.body).toString("utf8"); return { ok: true, status: 200, json: async () => ({ id: "ANEXO1" }), text: async () => "" }; } return f(url, o); };
-  try {
-    dm.enviados.length = 0;
-    const out = await diz(DONO, "&caso exportar");
-    assert.match(out, /📦 \d+/);
-    assert.deepEqual(dm.enviados.at(-1).attachments, ["ANEXO1"]);
-    const json = corpo.slice(corpo.indexOf("{"), corpo.lastIndexOf("}") + 1);
-    const dados = JSON.parse(json);
-    assert.ok(dados.casos.length >= 5);
-    assert.doesNotMatch(json, /01KNXC|~[0-9a-f]{10}|stoatusercontent|ana\b/i);
-  } finally { globalThis.fetch = f; }
-  assert.match(await diz(DONO, "&caso exportar"), /Não consegui subir|couldn't upload/);
-});
-await t("★ a ajuda do &caso: o dono vê nos 3 idiomas; nem o membro comum nem a staff veem", async () => {
-  // (31 out 2026, P3a, staff) antes: a ajuda listava `perdeu`/`missed`/`perdio`. agora: só a amostra (e `exportar`), sem
-  // `perdeu` nem `servidor`, e diz que o veredito do dono nunca age sobre ninguém
-  // (P4, 2 nov 2026) antes: o dono via a ajuda num servidor (srv1). agora: só na DM (o idioma da DM é o do servidor
-  // dele, RELATORIO_SERVIDOR); num servidor, nem ele vê a página
-  const relAntes = process.env.RELATORIO_SERVIDOR;
-  process.env.RELATORIO_SERVIDOR = SID;
-  try {
-    const pt = await diz(DONO, "&help caso");
-    assert.match(pt, /REVISAO_POR_DIA[\s\S]*nunca age sobre ninguém[\s\S]*exportar/);
-    assert.doesNotMatch(pt, /perdeu|rigido|servidor ‹id›/);
-    store.configDoServidor(SID).language = "en"; store.salvarConfigServidor(SID);
-    const en = await diz(DONO, "&help case");
-    assert.match(en, /REVISAO_POR_DIA[\s\S]*never acts on anyone[\s\S]*export/);
-    assert.doesNotMatch(en, /missed|strict/);
-    store.configDoServidor(SID).language = "es"; store.salvarConfigServidor(SID);
-    const es = await diz(DONO, "&help caso");
-    assert.match(es, /REVISAO_POR_DIA[\s\S]*nunca actúa sobre nadie[\s\S]*exportar/);
-    assert.doesNotMatch(es, /perdio|estricto/);
-    store.configDoServidor(SID).language = "pt"; store.salvarConfigServidor(SID);
-    const noServidor = await diz(DONO, "&help caso", "srv1");
-    assert.doesNotMatch(noServidor, /REVISAO_POR_DIA|exportar/, "num servidor, nem o dono vê a página");
-  } finally { if (relAntes === undefined) delete process.env.RELATORIO_SERVIDOR; else process.env.RELATORIO_SERVIDOR = relAntes; }
-  const membro = await diz(ANA, "&help caso", "srv1");
-  assert.doesNotMatch(membro, /REVISAO_POR_DIA/);
-  const indice = await diz(ANA, "&help", "srv1");
-  assert.doesNotMatch(indice, /&caso/);
-  // nem a staff: a página é do dono (visao.js: `caso: { padrao: "dono" }`)
-  const staff = await diz(MOD, "&help caso", "srv1");
-  assert.ok(staff.trim(), "responde alguma coisa");
-  assert.doesNotMatch(staff, /REVISAO_POR_DIA|exportar/);
-  assert.doesNotMatch(await diz(MOD, "&help", "srv1"), /&caso/);
-});
-await t("★ o main.js passa as reações à fila antes do reaction-role e no evento cru (fora do cache)", () => {
-  const src = fs.readFileSync("main.js", "utf8");
-  assert.match(src, /revisao\.aoReagir\(msgId, userId, emoji/);
-  assert.match(src, /revisao\.aoReagir\(ev\.id, ev\.user_id, ev\.emoji_id/);
-  assert.ok(src.indexOf("revisao.aoReagir(msgId") < src.indexOf("reactionRoles.aoReagir("));
-  assert.match(src, /revisao\.configurar\(\{ client, enviar/);
-  // (31 out 2026, P3a, staff) e o ✅/❌ da staff nos alertas de caso duvidoso, nos dois caminhos
-  assert.match(src, /casosStaff\.aoReagir\(msgId, userId, emoji, \{ client, criarContexto \}\)/);
-  assert.match(src, /casosStaff\.aoReagir\(ev\.id, ev\.user_id, ev\.emoji_id, \{ client, criarContexto \}\)/);
-  assert.ok(src.indexOf("casosStaff.aoReagir(msgId") < src.indexOf("reactionRoles.aoReagir("));
-});
-
-rev.desligar();
 console.log(`\nP3A FILA: ${ok} ok, ${falhou} falha(s)`);
 process.exit(falhou ? 1 : 0);
 };
@@ -19640,14 +18827,16 @@ const punir = await import("./modulos/moderacao/punir.js");
 
 // ── o dublê da amostra do dono (registrarCaso) e dos casos da staff (vereditoParecido, limiar, alertar) ──
 // (31 out 2026, P3a, staff) antes um dublê só (a fila do dono fazia tudo). agora o mesmo objeto faz os dois papéis:
-// `usarFila` (a amostra do dono) e `usarStaff` (a herança, o limiar e o alerta do caso duvidoso, por servidor)
+// (24 nov 2026, P8) a amostra do dono saiu: o `usarFila` não existe mais. O dublê continua com `registrarCaso` e `casos` SÓ para
+// provar que o detector nunca mais registra caso para o dono (`fila.casos` fica sempre vazio); o resto é a staff, por servidor
+// (`usarStaff`: a herança, o limiar e o alerta do caso duvidoso)
 const fila = { casos: [], consultas: [], limiares: [], alertas: [], parecido: {}, limiarValor: null, quebrar: false,
   registrarCaso(c) { if (this.quebrar) throw new Error("fila fora"); this.casos.push(c); return { codigo: `K${this.casos.length}` }; },
   vereditoParecido(q) { this.consultas.push(q); return this.parecido[q.categoria] ?? null; },
   limiar(categoria, padrao, o) { this.limiares.push([categoria, padrao, o?.serverId]); return this.limiarValor ?? padrao; },
   alertar(a) { if (this.quebrar) throw new Error("staff fora"); this.alertas.push(a); return { id: this.alertas.length, msgId: `A${this.alertas.length}` }; },
   zerar() { this.casos = []; this.consultas = []; this.limiares = []; this.alertas = []; this.parecido = {}; this.limiarValor = null; this.quebrar = false; } };
-as.usarFila(fila); as.usarStaff(fila);
+as.usarStaff(fila);
 
 // ── o juiz de mentira: devolve a categoria pedida e guarda o que leu ──
 let resposta = '{"categoria": "zoeira", "motivo": "x"}';
@@ -19713,10 +18902,6 @@ await t("★ certezaDe: alta só com a nota acima do limiar do dono; abaixo é m
   assert.equal(as.certezaDe({ categoria: "discussao", nota: 1, limiarAlta: L, herdado: "seria" }).certeza, "alta", "o dono confirmou um parecido");
   assert.deepEqual(as.certezaDe({ categoria: "ataque", nota: 9, limiarAlta: L, herdado: "nao" }), { certeza: "baixa", origem: "discordancia" });
 });
-await t("o trecho que vai à fila: sem menção a ninguém e com até 300 caracteres", () => {
-  assert.equal(as.trechoDoCaso(`oi <@${FULANO}> e <#${C1}>`), "oi @… e @…");
-  assert.equal(as.trechoDoCaso("x".repeat(900)).length, 300);
-});
 
 console.log("\n── zoeira nunca pune ──");
 await t("★ os exemplos do dono nem chegam ao juiz (a nota fica abaixo do portão)", async () => {
@@ -19732,11 +18917,10 @@ await t("★ o juiz diz zoeira: nada, mesmo com o tema em `punir` e a nota alta 
   novo(); juiz("zoeira");
   const { r, m } = await checar(POL_PUNIR, "quem vota no Bolsonaro é burro, a eleição foi roubada");
   assert.equal(r.acao, "nada"); assert.ok(!m.apagada); assert.equal(punicoes.length, 0);
-  assert.equal(fila.casos.length, 1);
+  assert.equal(fila.casos.length, 0, "P8: nenhum caso é registrado para o dono do bot");
   // (31 out 2026, P3a, staff) antes: acao "nenhuma" (a dúvida ia para a fila do dono). agora: a discordância vai à staff
   // deste servidor (alerta com ✅/❌, sem punir) — "alertado" na amostra do dono
-  assert.equal(fila.casos[0].categoria, "assunto:politica:zoeira"); assert.equal(fila.casos[0].acao, "alertado");
-  assert.equal(fila.casos[0].origem, "discordancia", "a nota 8 discorda do juiz: caso duvidoso");
+  assert.equal(r.origem, "discordancia", "a nota 8 discorda do juiz: caso duvidoso");
   assert.equal(fila.alertas.length, 1); assert.equal(fila.alertas[0].caso.parte, "discussao"); assert.equal(fila.alertas[0].caso.categoria, "assunto:politica");
 });
 await t("★ o texto rindo: mesmo com o juiz dizendo ataque/discussão, não pune (certeza baixa, só a fila)", async () => {
@@ -19744,7 +18928,7 @@ await t("★ o texto rindo: mesmo com o juiz dizendo ataque/discussão, não pun
     novo(); juiz(c);
     const { r, m } = await checar(POL_PUNIR, "o lula é o pior presidente da história, vocês não sabem de nada, olha os fatos kkkkkk");
     assert.equal(pedidos.length, 1, "passou do portão: o juiz foi chamado");
-    assert.equal(r.acao, "nada", c); assert.equal(r.certeza, "baixa"); assert.equal(fila.casos.at(-1)?.certeza, "baixa"); assert.equal(fila.casos.at(-1)?.origem, "discordancia");
+    assert.equal(r.acao, "nada", c); assert.equal(r.certeza, "baixa"); assert.equal(r.origem, "discordancia"); assert.equal(fila.casos.length, 0);
     assert.ok(!m.apagada && !punicoes.length, c);
   }
 });
@@ -19766,7 +18950,7 @@ await t("★ ataque num tema ligado em `alertar`: só alerta a staff — não ap
   const { r, m } = await checar(cfgT({ religiao: "alertar" }), "crente é tudo burro e otário, religião é lavagem cerebral");
   assert.equal(r.acao, "alertar"); assert.equal(punicoes.length, 0); assert.equal(m.apagada, false);
   assert.equal(enviados.length, 1); assert.equal(enviados[0].canal, "ALERTA"); assert.match(enviados[0].description, /Só alerta: a mensagem ficou/);
-  assert.equal(fila.casos[0].categoria, "assunto:religiao"); assert.equal(fila.casos[0].acao, "alertado"); assert.equal(fila.casos[0].certeza, "alta");
+  assert.equal(r.certeza, "alta"); assert.equal(fila.casos.length, 0);
   // e nos outros modos o ataque continua punindo
   for (const acao of ["apagar", "punir"]) {
     novo(); juiz("ataque");
@@ -19789,7 +18973,7 @@ await t("★ discussão com o tema ligado: a ação do tema (apagar)", async () 
   novo(); juiz("discussao");
   const { r, m } = await checar(POL_APAGAR, "o lula é o pior presidente da história, vocês não sabem de nada, olha os fatos");
   assert.equal(r.acao, "apagar"); assert.ok(m.apagada); assert.equal(punicoes.length, 0);
-  assert.equal(fila.casos[0].acao, "punido"); assert.equal(fila.casos[0].categoria, "assunto:politica");
+  assert.equal(fila.casos.length, 0);
 });
 await t("★ discussão num tema desligado: nada, e não vira caso", async () => {
   novo(); juiz("discussao");
@@ -19811,12 +18995,8 @@ await t("★ o limiar vem da fila (no lugar do fixo): calibrado acima da nota �
   assert.deepEqual(al.oQueFaz, ["apagar e punir (a escada do módulo)", "delete and punish (the module's ladder)", "borrar y castigar (la escalera del módulo)"]);
   assert.match(al.embed.title, /para conferir/); assert.match(al.embed.description, new RegExp(`<#${C1}>`));
   assert.doesNotMatch(al.embed.description, /quem vota no Bolsonaro|eleição foi roubada|^> /m, "o alerta não republica a mensagem");
-  const c = fila.casos[0];
-  // (31 out 2026, P3a, staff) antes: acao "nenhuma" (ia para a fila do dono). agora: "alertado" (foi à staff) — a amostra do dono só mede
-  assert.equal(c.tipo, "assunto"); assert.equal(c.certeza, "media"); assert.equal(c.acao, "alertado"); assert.equal(c.origem, "detector");
-  assert.equal(c.serverId, SRV); assert.equal(c.userId, ANA); assert.equal(c.canalId, C1); assert.equal(c.msgId, m.id);
-  assert.ok(c.nota > 0 && c.nota <= 1, `nota de 0 a 1: ${c.nota}`); assert.equal(c.detector, "assuntos:ataque");
-  assert.match(c.evidencia.trecho, /Bolsonaro/); assert.equal(r.codigo, "K1");
+  // (P8) antes: o caso ia também à amostra do dono (com trecho, pessoa, canal e mensagem). agora: só o alerta à staff
+  assert.equal(fila.casos.length, 0); assert.equal(r.codigo, undefined); assert.equal(r.certeza, "media"); assert.equal(r.origem, "detector");
   novo(); juiz("ataque"); fila.limiarValor = 0.3;
   assert.equal((await checar(POL_PUNIR, "quem vota no Bolsonaro é burro, a eleição foi roubada")).r.acao, "punir", "calibrado abaixo: alta, pune");
 });
@@ -19852,11 +19032,11 @@ await t("★ herdado: a staff deste servidor disse ❌ num parecido → não pun
 await t("★ a fila (ou os casos da staff) quebrada ou ausente nunca muda a moderação (o limiar volta ao padrão)", async () => {
   novo(); juiz("ataque"); fila.quebrar = true;
   let { r } = await checar(POL_PUNIR, "quem vota no Bolsonaro é burro, a eleição foi roubada");
-  assert.equal(r.acao, "punir"); assert.equal(r.codigo, null);
-  as.usarFila(null); as.usarStaff(null); novo(); juiz("ataque");
+  assert.equal(r.acao, "punir");
+  as.usarStaff(null); novo(); juiz("ataque");
   ({ r } = await checar(POL_PUNIR, "quem vota no Bolsonaro é burro, a eleição foi roubada"));
   assert.equal(r.acao, "punir");
-  as.usarFila(fila); as.usarStaff(fila);
+  as.usarStaff(fila);
 });
 await t("★ o modelo com erro: nada, e nenhum caso (erro nunca vira punição)", async () => {
   novo(); resposta = new Error("fora do ar");
@@ -19870,16 +19050,14 @@ await t("`ia off`: só os temas ligados; a nota decide com 2 pontos a mais para 
   novo();
   ({ r } = await checar(cfgT({ politica: "apagar" }, { ia: false }), "o Lula é o melhor presidente"));
   assert.equal(r.certeza, "media"); assert.equal(r.acao, "nada");
-  assert.equal(fila.casos[0].detector, "assuntos:discussao:sem-ia");
+  assert.equal(fila.casos.length, 0);
 });
 
 await t("★ a impressão do caso de assunto sai do texto inteiro — o mesmo que a consulta da herança usa —, não do trecho cortado", async () => {
   novo(); juiz("ataque");
   const X = `quem vota no Bolsonaro é burro <@${ANA}>, a eleição foi roubada ` + "e mais um monte de coisa ".repeat(20);
   await checar(POL_PUNIR, X);
-  const c = fila.casos[0];
-  assert.equal(c.evidencia.texto, X);
-  assert.ok(c.evidencia.trecho.length <= 300 && !c.evidencia.trecho.includes(ANA));
+  assert.equal(fila.casos.length, 0);
   assert.ok(fila.consultas.length && fila.consultas.every((q) => q.texto === X));
 });
 console.log("\n── a punição manual da staff não vai ao dono (R13) ──");
@@ -19943,23 +19121,20 @@ await t("no punir.js, nenhuma chamada à fila do dono (sinal, registrarCaso, rev
   assert.doesNotMatch(src, /registrarCaso|registrarNaFila|revisao\.js|casos-staff/);
 });
 
-console.log("\n── integração com a fila de verdade (revisao.js) ──");
+console.log("\n── integração com os casos da staff de verdade (casos-staff.js) ──");
 // (31 out 2026, P3a, staff — R13) antes: "depois do ❌ do DONO, a mesma mensagem herda e não pune". agora: o veredito do dono
 // não age — a mesma mensagem continua punida; quem muda isso é a staff do servidor (o ❌ dela herda, só ali)
-await t("★ decisão de assunto → amostra na fila real; o ❌ do DONO não muda nada; o ❌ da STAFF deste servidor herda e não pune", async () => {
-  as._filaReal(); novo(); juiz("ataque");
-  const rev = await import("./modulos/moderacao/revisao.js");
+await t("★ com os casos da staff de verdade: a decisão de assunto não grava nada para o dono (P8); o ❌ da STAFF deste servidor herda e não pune", async () => {
+  as._staffReal(); novo(); juiz("ataque");
+  const rev = await import("./modulos/moderacao/semelhanca.js");
   const st = await import("./modulos/moderacao/casos-staff.js");
-  rev._ligarParaTestes(); rev._trocarSorteio(() => 0);
   const X = "quem vota no Bolsonaro é burro, a eleição foi roubada";
   let { r } = await checar(POL_PUNIR, X);
-  assert.equal(r.acao, "punir"); assert.ok(r.codigo, "a fila deu um código");
-  const caso = db.filaCaso(r.codigo);
-  assert.equal(caso.categoria, "assunto:politica"); assert.equal(caso.tipo, "assunto"); assert.equal(caso.acao, "punido"); assert.equal(caso.origem, "detector");
-  await quieto(() => rev.julgar(r.codigo, "errou"));
+  assert.equal(r.acao, "punir"); assert.equal(r.codigo, undefined, "P8: nenhum caso (nem código) para o dono");
+  assert.equal(db.getDb().prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name = 'revisao_casos'").get().n, 0, "P8: a tabela da fila do dono não existe");
   punicoes.length = 0;
   ({ r } = await checar(POL_PUNIR, X));
-  assert.equal(r.herdado, null); assert.equal(r.acao, "punir", "o dono não age"); assert.equal(punicoes.length, 1);
+  assert.equal(r.herdado, null); assert.equal(r.acao, "punir"); assert.equal(punicoes.length, 1);
   // a staff deste servidor diz ❌ num caso igual: aqui herda; em outro servidor, não
   const { impressao } = rev.impressoesDe({ texto: X });
   db.staffJulgar(db.staffInserir({ serverId: SRV, tipo: "assunto", categoria: "assunto:politica", nota: 0.8, userId: ANA, alertaMsgId: "AX", impressao, criadoEm: Date.now() }), "errou");
@@ -19970,14 +19145,14 @@ await t("★ decisão de assunto → amostra na fila real; o ❌ do DONO não mu
 });
 // (31 out 2026, P3a, staff — R13) antes: "sinal da staff → caso de origem staff na fila real". agora: com a fila real ligada,
 // o &ban manual não grava nada nela
-await t("★ com a fila real ligada, a punição manual (&ban) não grava nada na fila do dono", async () => {
-  const conta = () => db.getDb().prepare("SELECT COUNT(*) n FROM revisao_casos").get().n;
+await t("★ a punição manual (&ban) não grava nada para o dono do bot", async () => {
+  // (P8) a fila do dono saiu: a punição manual não cria tabela nem linha fora das de moderação do servidor
+  const conta = () => db.getDb().prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name LIKE 'revisao_%'").get().n;
   const n0 = conta(); acoes.length = 0;
   await quieto(async () => { await punir.cmdBan(pedidoStaff(`&ban <@${FULANO}> raid`), [`<@${FULANO}>`, "raid"], ctxP); await new Promise((r) => setTimeout(r, 10)); });
   assert.ok(acoes.some((a) => a[0] === "ban"));
-  assert.equal(conta(), n0);
-  assert.equal(db.getDb().prepare("SELECT COUNT(*) n FROM revisao_casos WHERE origem = 'staff'").get().n, 0);
-  as.usarFila(fila); as.usarStaff(fila);
+  assert.equal(conta(), n0); assert.equal(n0, 0);
+  as.usarStaff(fila);
 });
 
 console.log("\n── o script de medição dos classificadores (P3b) ──");
@@ -20092,7 +19267,7 @@ const { CONHECIDOS } = await import("./modulos/moderacao/conhecidos.js");
 const cz = await import("./modulos/moderacao/certeza.js");
 const av = await import("./modulos/moderacao/avatar.js");
 const perfil = await import("./modulos/moderacao/perfil.js");
-const revisao = await import("./modulos/moderacao/revisao.js");
+const revisao = await import("./modulos/moderacao/semelhanca.js");   // (P8) as impressões (o revisao.js, a fila do dono, saiu)
 const st = await import("./modulos/moderacao/casos-staff.js");
 
 // ── a arte sintética, inofensiva, no formato do caso 1 ──
@@ -20230,16 +19405,16 @@ await t("limiarAlta: o calibrado do servidor (staff), senão o global; um limiar
     assert.deepEqual(pedidos[0], ["sexual", 0.9, "R"]);
   } finally { cz._trocarStaff(antes); }
 });
-await t("sem a fila (ou com ela quebrada) e sem os casos da staff: nada estoura, o detector segue", async () => {
-  const antes = cz._trocarFila(null), antesS = cz._trocarStaff(null);
+// (24 nov 2026, P8) antes: também "sem a fila do dono (ou com ela quebrada)". agora: o certeza.js não tem fila do dono nenhuma
+await t("sem os casos da staff (ou com eles quebrados): nada estoura, o detector segue; e não há mais fila do dono (P8)", async () => {
+  assert.deepEqual([cz.registrar, cz.amostrar, cz.fila, cz._trocarFila], [undefined, undefined, undefined, undefined]);
+  const antesS = cz._trocarStaff(null);
   try {
-    assert.deepEqual([await cz.registrar({}), await cz.vereditoParecido({}), await cz.amostrar({}), await cz.limiarAlta("x"), await cz.alertarStaff({})], [null, null, false, 0.9, null]);
-    cz._trocarFila({ registrarCaso: () => { throw new Error("quebrou"); }, amostrar: () => "sim" });
+    assert.deepEqual([await cz.vereditoParecido({}), await cz.limiarAlta("x"), await cz.alertarStaff({})], [null, 0.9, null]);
     cz._trocarStaff({ vereditoParecido: () => "talvez", alertar: () => { throw new Error("quebrou"); } });
-    assert.equal(await quieto(() => cz.registrar({})), null);
     assert.equal(await quieto(() => cz.alertarStaff({})), null);
-    assert.deepEqual([await cz.vereditoParecido({}), await cz.amostrar({})], [null, false]);   // fora do vocabulário: nada
-  } finally { cz._trocarFila(antes); cz._trocarStaff(antesS); }
+    assert.equal(await cz.vereditoParecido({}), null);   // fora do vocabulário: nada
+  } finally { cz._trocarStaff(antesS); }
 });
 
 console.log("── a nota da imagem (os erros que o dono relatou, em descrições sintéticas) ──");
@@ -20301,11 +19476,14 @@ const DESCR = new Map(), HASH = new Map();
 av._trocarAnalise(async (u) => { analises.push(u); return DESCR.get(u) ?? { descricao: "Um gato laranja dormindo.", riscoModelo: false }; });
 av._trocarHash(async (u) => { hashesPedidos.push(u); return HASH.has(u) ? { dhash: HASH.get(u) } : { erro: "sem hash" }; });
 let veredito = () => null;
-const filaDuble = { registrarCaso: (c) => { casos.push(c); return { codigo: `K${casos.length}`, herdado: null }; }, vereditoParecido: (q) => veredito(q), limiar: (_c, p) => p, amostrar: () => false };
-cz._trocarFila(filaDuble);
+// (24 nov 2026, P8) antes: `casos` era o que o perfil registrava na amostra do dono (um dublê da fila). A amostra saiu: nada é
+// registrado para o dono. As checagens do que o detector DECIDIU (parte, categoria, certeza, evidência) continuam, agora lidas
+// do próprio resultado (`r.achados`) por `anotar` — a decisão é a mesma, só não vai mais a lugar nenhum além da staff.
+const anotar = (r, extra = {}) => { for (const x of [].concat(r ?? [])) for (const a of x?.achados ?? []) if (a.decisao !== "nada") casos.push({ detector: `perfil:${a.campo}`, tipo: a.tipo, categoria: a.categoria,
+  certeza: a.certeza, acao: a.decisao === "punir" && x.apitou ? "punido" : "alertado", evidencia: a.evidencia, ...extra }); return r; };
 // (31 out 2026, P3a, staff) a herança é da staff de cada servidor (casos-staff.js de verdade, banco zerado a cada teste)
 db.staffContarJulgados("x");
-const zerar = () => { for (const l of [editados, buscados, enviados, casos, analises, hashesPedidos]) l.length = 0; av._zerar(); veredito = () => null; cz._trocarFila(filaDuble); cz._trocarStaff(st); db.getDb().exec("DELETE FROM staff_casos; DELETE FROM staff_limiares"); st._zerar(); };
+const zerar = () => { for (const l of [editados, buscados, enviados, casos, analises, hashesPedidos]) l.length = 0; av._zerar(); veredito = () => null; cz._trocarStaff(st); db.getDb().exec("DELETE FROM staff_casos; DELETE FROM staff_limiares"); st._zerar(); };
 const casoStaff = (userId, parte) => db.getDb().prepare("SELECT * FROM staff_casos WHERE userId = ? AND parte = ? AND veredito IS NULL ORDER BY id DESC").get(userId, parte);
 const PACK = "vendo pack +18 de novinha chama no pv";
 const cacheDe = (mapa) => ({ getByKey: ({ server, user }) => (mapa[server]?.includes(user) ? { id: { server, user }, roles: [] } : undefined) });
@@ -20325,12 +19503,13 @@ await t("★ perfil inteiro na entrada: bio (arte → fila, sem punir), banner (
   assert.match(alerta.title, /Perfil impróprio/);
   assert.match(alerta.description, /banner: sexual explícito/);
   assert.match(alerta.description, /até trocar o perfil/);
+  anotar(r, { userId: PESSOA, serverId: S1 });
   const cb = casos.find((c) => c.detector === "perfil:banner"), cbio = casos.find((c) => c.detector === "perfil:bio");
   assert.deepEqual([cb.tipo, cb.categoria, cb.certeza, cb.acao, cb.evidencia.link, cb.userId, cb.serverId], ["perfil-imagem", "sexual", "alta", "punido", url("backgrounds", "BAN1"), PESSOA, S1]);
   // (31 out 2026, P3a) antes: categoria "arte-texto" e o trecho com "· texto: pt,en" (o texto solto). agora: a categoria
   // do texto do perfil tem prefixo (um limiar por detector) e o resumo leva só números e o idioma
   // (31 out 2026, P3a, staff) antes: acao "nenhuma" (ia à fila do dono). agora: "alertado" — a arte (média) foi à staff
-  assert.deepEqual([cbio.tipo, cbio.categoria, cbio.certeza, cbio.acao, cbio.origem], ["perfil-texto", "perfil-texto:arte-texto", "media", "alertado", "detector"]);
+  assert.deepEqual([cbio.tipo, cbio.categoria, cbio.certeza, cbio.acao], ["perfil-texto", "perfil-texto:arte-texto", "media", "alertado"]);
   const duvida = enviados.find((e) => /Perfil para conferir/.test(e.title));
   assert.ok(duvida && /✅ silenciar até trocar · ❌ não fazer nada/.test(duvida.description) && /bio: arte em texto/.test(duvida.description));
   assert.equal(casoStaff(PESSOA, "bio")?.categoria, "perfil-texto:arte-texto");
@@ -20350,6 +19529,7 @@ await t("★ arte conhecida (o mesmo texto, pelo sha256) → certeza alta, silen
     assert.ok(r.length === 1 && r[0].apitou && editados.some((x) => x.id === S2 && x.d.timeout));
     assert.deepEqual(buscados.map((b) => b[0]), [S2], "só o fetchMember do timeout, e só no servidor do cache");
     // (31 out 2026, P3a) antes: categoria "sexual". agora: "perfil-texto:sexual" (o texto não divide o limiar com a imagem)
+    anotar(r);
     assert.deepEqual([casos[0].certeza, casos[0].categoria, casos[0].acao], ["alta", "perfil-texto:sexual", "punido"]);
     assert.match(enviados[0].description, /bio: arte em texto conhecida/);
     editados.length = 0;
@@ -20397,6 +19577,7 @@ await t("★ nome e status pelo userUpdate (cache de usuários), em todo servido
   assert.deepEqual([buscados.length, editados.length], [0, 0]);
   assert.deepEqual(enviados.map((e) => e.serverId).sort(), [S1, S2].sort());
   assert.ok(enviados.every((e) => /Perfil para conferir/.test(e.title) && /nome de exibição: texto de ódio/.test(e.description) && !/heil/.test(e.description)));
+  anotar(r[0]);
   assert.equal(casos.length, 1);
   // (31 out 2026, P3a) antes: categoria "odio". agora: "perfil-texto:odio"
   assert.deepEqual([casos[0].tipo, casos[0].categoria, casos[0].certeza, casos[0].detector], ["perfil-texto", "perfil-texto:odio", "media", "perfil:nome"]);
@@ -20407,6 +19588,7 @@ await t("apelido e foto deste servidor (serverMemberUpdate); mudança só de car
   const srv = servidor(S1);
   assert.equal(await av.aoTrocarNoServidor({ id: { server: S1, user: PESSOA }, server: srv, nickname: "a", roles: ["x"] }, { nickname: "a", roles: [] }, ctxDe(S1)), null);
   const r = await quieto(() => av.aoTrocarNoServidor({ id: { server: S1, user: PESSOA }, server: srv, nickname: PACK }, { nickname: "a" }, ctxDe(S1)));
+  anotar(r);
   assert.ok(r.apitou && casos[0].detector === "perfil:apelido");
 });
 // (31 out 2026, P3a, staff — R13) antes: "herança pela fila (dublê): o ❌ do DONO impede punir (e o modelo nem roda); o ✅ pune
@@ -20425,6 +19607,7 @@ await t("★ herança da staff (dublê): o ❌ dela impede punir e alertar; o �
   assert.ok(consultas.length && consultas.every((q) => q.serverId === S1));
   r = await quieto(() => av.verificar({ ctx: ctxDe(S1), server: servidor(S1), userId: PESSOA, avatar: { id: "AVY" } }));
   assert.ok(r.apitou && editados.length === 1);
+  anotar(r);
   assert.deepEqual([casos[0].certeza, casos[0].evidencia.hash, casos[0].evidencia.impressao], ["alta", HY, `dhash:${HY}`]);
   assert.match(enviados[0].description, /confirmado pela staff/);
   // texto: o ❌ numa bio de nota alta impede a punição
@@ -20465,14 +19648,13 @@ await t("★ herança da staff de verdade: o ✅ numa arte vale para a MESMA art
 // (31 out 2026, P3a, staff — R13) antes: "ligar: assina o evento cru e os ganchos da fila; o ✅ do DONO revê o perfil ATUAL".
 // agora: `ligar` só assina o evento cru (não há gancho do dono); quem revê o perfil atual é o ✅ da STAFF (decisaoDaStaff)
 await t("★ ligar: só o evento cru (sem ganchos da fila); o ✅ da staff revê o perfil ATUAL — quem já trocou não é punido", async () => {
-  zerar(); revisao._zerar(); revisao._ligarParaTestes(); revisao._trocarSorteio(() => 0);
+  zerar();
   const A = U(11), B = U(12);
   const XADREZ = desenho(24, 12, (x, y) => ((x >> 3) + (y >> 3)) % 2 === 0).join("\n");
   const bios = { [A]: XADREZ, [B]: XADREZ, [U(13)]: PACK };
   const usuario = (id) => ({ id, displayName: "x", fetchProfile: async () => ({ content: bios[id], banner: null }) });
   const client = { events: new EventEmitter(), servers: new Map([[S1, servidor(S1)]]), serverMembers: cacheDe({ [S1]: [A, B, U(13)] }), users: { get: (id) => usuario(id) } };
   assert.equal(await perfil.ligar({ client, criarContexto: (sid) => ctxDe(sid) }), true);
-  assert.equal(revisao.ganchosDoPerfil, undefined); assert.equal(revisao.quandoJulgado, undefined);
   for (const id of [A, B]) await quieto(() => perfil.verificarPerfil({ ctx: ctxDe(S1), server: servidor(S1), userId: id, valores: { bio: XADREZ } }));
   assert.ok(!editados.length);
   const ca = casoStaff(A, "bio"), cb = casoStaff(B, "bio");
@@ -20522,8 +19704,8 @@ await t("sem o modelo de visão: o texto do perfil é visto, as imagens não", a
 // (31 out 2026, P3a, staff) antes: "sem a fila: a arte (média) vai à staff como 'para conferir'" (o caminho de reserva).
 // agora é o caminho de sempre — com a fila do dono ou sem ela: o alerta com ✅/❌, sem a arte e sem punir; e o caso fica
 // guardado (servidor, pessoa, parte, impressão), sem a arte
-await t("a arte (média) vai à staff como \"para conferir\", com ✅/❌, sem a arte e sem punir — com ou sem a fila do dono", async () => {
-  zerar(); cz._trocarFila(null);
+await t("a arte (média) vai à staff como \"para conferir\", com ✅/❌, sem a arte e sem punir", async () => {
+  zerar();
   const r = await quieto(() => perfil.verificarPerfil({ ctx: ctxDe(S1), server: servidor(S1), userId: PESSOA, valores: { bio: BIO } }));
   assert.ok(!r.apitou && !editados.length);
   assert.ok(enviados.length === 1 && /Perfil para conferir/.test(enviados[0].title) && /bio: arte em texto/.test(enviados[0].description) && /✅ .* · ❌ /.test(enviados[0].description) && !BRAILLE.test(JSON.stringify(enviados)));
@@ -20531,14 +19713,18 @@ await t("a arte (média) vai à staff como \"para conferir\", com ✅/❌, sem a
   // (revisão staff) antes: o dHash e a impressão MinHash. agora: só o sha256 exato da arte (64 hex), sem impressão de texto
   assert.ok(c && c.serverId === S1 && c.hash === arte.detectarArte(BIO).impressoes[0] && /^[0-9a-f]{64}$/.test(c.hash) && c.impressao === null && !BRAILLE.test(JSON.stringify(c)));
 });
-await t("a amostra aleatória: só do que não apitou nada, com `origem: amostra`", async () => {
+// (24 nov 2026, P8) antes: "a amostra aleatória: só do que não apitou nada, com `origem: amostra`" (ia à fila do dono). agora:
+// o perfil que não apitou não deixa registro NENHUM, e o que apitou não vai a lugar nenhum além da staff deste servidor
+await t("★ P8: o perfil que não apitou não deixa registro (nem caso, nem alerta, nem `visto`); o que apitou fica só com a staff deste servidor", async () => {
   zerar();
-  cz._trocarFila({ ...filaDuble, amostrar: () => true });
-  await quieto(() => perfil.verificarPerfil({ ctx: ctxDe(S1), server: servidor(S1), userId: PESSOA, valores: { bio: "oi, gosto de jogos" } }));
-  assert.deepEqual([casos.length, casos[0]?.origem, casos[0]?.acao, casos[0]?.certeza], [1, "amostra", "nenhuma", "baixa"]);
-  casos.length = 0;
+  const n0 = db.getDb().prepare("SELECT COUNT(*) n FROM staff_casos").get().n;
+  const aval = await perfil.avaliarValores({ bio: "oi, gosto de jogos" });
+  assert.deepEqual(aval, { achados: [], incertos: [], consultas: [] }, "o texto que não apitou não é guardado nem passado adiante");
+  const r = await quieto(() => perfil.verificarPerfil({ ctx: ctxDe(S1), server: servidor(S1), userId: PESSOA, valores: { bio: "oi, gosto de jogos" } }));
+  assert.ok(!r.apitou && !r.suspeita && !enviados.length && !editados.length);
+  assert.equal(db.getDb().prepare("SELECT COUNT(*) n FROM staff_casos").get().n, n0);
   await quieto(() => perfil.verificarPerfil({ ctx: ctxDe(S1), server: servidor(S1), userId: OUTRA, valores: { bio: PACK } }));
-  assert.ok(casos.length === 1 && casos[0].origem === "detector");
+  assert.equal(db.getDb().prepare("SELECT name FROM sqlite_master WHERE name LIKE 'revisao_%'").all().length, 0, "nenhuma tabela da fila do dono");
 });
 await t("buscarPerfil: uma busca por pessoa (guardada); teto de 20 por minuto", async () => {
   zerar();
@@ -20656,7 +19842,7 @@ await t("★ um limiar por detector: o texto do perfil usa `perfil-texto:<catego
   const consQ = [];
   cz._trocarStaff({ ...st, limiar: (c, p) => { lim.push(c); return p; }, vereditoParecido: (q) => { cons.push(q.categoria); consQ.push(q); return null; } });
   DESCR.set(url("avatars", "AVC"), { descricao: "Fotografia de uma mulher nua deitada na cama.", riscoModelo: true });
-  await quieto(() => perfil.verificarPerfil({ ctx: ctxDe(S1), server: servidor(S1), userId: U(63), valores: { bio: PACK, nome: "bando de macaco", avatar: { id: "AVC", tag: "avatars" } } }));
+  anotar(await quieto(() => perfil.verificarPerfil({ ctx: ctxDe(S1), server: servidor(S1), userId: U(63), valores: { bio: PACK, nome: "bando de macaco", avatar: { id: "AVC", tag: "avatars" } } })));
   for (const c of ["perfil-texto:sexual", "perfil-texto:odio", "sexual"]) assert.ok(lim.includes(c), `limiar ${c}: ${lim.join()}`);
   for (const c of ["perfil-texto:sexual", "perfil-texto:odio"]) assert.ok(cons.includes(c), `herança ${c}: ${cons.join()}`);
   // (31 out 2026, P3a, staff) antes: nenhuma consulta a "sexual"/"odio" (a imagem sem hash não consultava a herança do dono).
@@ -20689,7 +19875,7 @@ await t("★ o resumo da arte leva só números e o idioma — nunca o texto sol
   assert.equal(arte.idiomaDoTexto("hello i am new here and this is my bio"), "en");
   assert.equal(arte.idiomaDoTexto("11 99999-8888"), null);
   zerar();
-  await quieto(() => perfil.verificarPerfil({ ctx: ctxDe(S1), server: servidor(S1), userId: U(65), valores: { bio: comTexto } }));
+  anotar(await quieto(() => perfil.verificarPerfil({ ctx: ctxDe(S1), server: servidor(S1), userId: U(65), valores: { bio: comTexto } })));
   const c = casos.find((x) => x.detector === "perfil:bio");
   assert.ok(c && !/zap|chama|9999|lindo/.test(c.evidencia.trecho), c?.evidencia?.trecho);
 });
@@ -20709,14 +19895,9 @@ await t("★ o registro do silêncio do perfil vencido (28 dias) sai na limpeza 
 // (31 out 2026, P3a, staff — R13) antes: "o DONO julga o caso de perfil de quem ainda está silenciado: ❌ na foto nova (média,
 // na fila) devolve a voz; ✅ mantém". agora: é a STAFF do servidor que julga o alerta (casos-staff.julgar → decisaoDaStaff);
 // o veredito do dono na amostra do mesmo caso não muda nada
-await t("★ a staff julga o caso de perfil de quem ainda está silenciado: ❌ na foto nova (média) devolve a voz; ✅ mantém; o dono não muda nada", async () => {
+await t("★ a staff julga o caso de perfil de quem ainda está silenciado: ❌ na foto nova (média) devolve a voz; ✅ mantém", async () => {
   for (const [veredito, volta, P] of [["errou", true, U(80)], ["certo", false, U(81)]]) {
-    zerar(); revisao._zerar(); revisao._ligarParaTestes(); revisao._trocarSorteio(() => 0);
-    // (12 nov 2026, P7) antes: só `DELETE FROM revisao_casos`. agora: o teto do dia tem contador próprio no `revisao_estado`
-    // (não volta quando as linhas somem — deteccao M2); para o teste recomeçar do zero, o contador sai junto
-    db.getDb().exec("DELETE FROM revisao_casos; DELETE FROM revisao_estado WHERE chave = 'amostrasDoDia'");   // o teto da amostra (3 por servidor por dia) começa do zero
-    const codigos = [];
-    cz._trocarFila({ ...revisao, registrarCaso: (c) => { const r = revisao.registrarCaso(c); codigos.push(r.codigo); return r; } });
+    zerar();
     const A1 = `AJ1${veredito}`, A2 = `AJ2${veredito}`;
     DESCR.set(url("avatars", A1), { descricao: "Fotografia de uma mulher nua deitada na cama.", riscoModelo: true });
     DESCR.set(url("avatars", A2), { descricao: "Desenho em preto e branco, estilo mangá, de uma personagem nua de costas, com sombras fortes.", riscoModelo: true });
@@ -20728,13 +19909,7 @@ await t("★ a staff julga o caso de perfil de quem ainda está silenciado: ❌ 
     r = await quieto(() => perfil.verificarPerfil({ ctx: ctxDe(S1), server: servidor(S1), userId: P, valores: { avatar: usuario.avatar }, origem: "troca" }));
     assert.ok(!r.apitou && !r.devolveu && r.suspeita, "a foto nova é média: alerta à staff, e continua silenciado");
     assert.deepEqual(db.perfilSilencioLer(S1, P)?.campos, ["avatar"]);
-    const cod = codigos.filter(Boolean).at(-1);
-    assert.deepEqual([db.filaCaso(cod).certeza, db.filaCaso(cod).acao], ["media", "alertado"]);
-    // o dono julga a amostra do mesmo caso: nada muda
     editados.length = 0;
-    await quieto(() => revisao.julgar(cod, veredito === "errou" ? "errou" : "certo"));
-    assert.ok(!editados.length, "o veredito do dono não age");
-    assert.deepEqual(db.perfilSilencioLer(S1, P)?.campos, ["avatar"]);
     // a staff julga o alerta
     const caso = casoStaff(P, "avatar");
     assert.ok(caso);
@@ -20747,7 +19922,6 @@ await t("★ a staff julga o caso de perfil de quem ainda está silenciado: ❌ 
       assert.deepEqual(db.perfilSilencioLer(S1, P)?.campos, ["avatar"]);
     }
   }
-  revisao._zerar();
 });
 
 console.log("── ia-servico: o dHash com o sharp ──");
@@ -20789,28 +19963,15 @@ const t = async (nome, fn) => { try { await fn(); console.log(`  ✅ ${nome}`); 
 const quieto = async (fn) => { const o = [console.log, console.info, console.warn, console.error]; console.log = console.info = console.warn = console.error = () => {}; try { return await fn(); } finally { [console.log, console.info, console.warn, console.error] = o; } };
 const db = await import("./modulos/core/db.js");
 await quieto(() => db.abrirBanco(DB));
-const rev = await import("./modulos/moderacao/revisao.js");
-rev._ligarParaTestes();   // (31 out 2026, P3a) a fila desligada não grava nada
-rev._trocarSorteio(() => 0);   // (31 out 2026, P3a, staff) a fila só guarda a amostra: aqui, sempre sorteada
 const reten = await import("./modulos/core/retencao.js");
 
 // (31 out 2026, P3a, staff) antes: o caso era um sinal da staff (`staff:kick`), que saiu; agora um caso do detector na
 // amostra — e também os casos duvidosos que esperam a staff (saem inteiros; o julgado já não tem a pessoa)
-await t("★ &privacidade apagar: a pessoa sai dos casos da amostra (o caso fica, sem conta, canal, mensagem, trecho nem link) e dos casos que esperam a staff", async () => {
-  const caso = (userId) => ({ tipo: "assunto", categoria: "assunto:politica", serverId: SID, userId, canalId: U(110), msgId: U(111), origem: "detector", certeza: "media", nota: 0.6, acao: "alertado", evidencia: { trecho: "um trecho", link: "https://cdn.stoatusercontent.com/attachments/x" }, detector: "assuntos:discussao" });
-  const a = await quieto(() => rev.registrarCaso(caso(ANA)));
-  const b = await quieto(() => rev.registrarCaso(caso(BIA)));
-  assert.ok(a.codigo && b.codigo);
-  const tela = reten.dadosDaPessoa(ANA).find((g) => g.id === "revisao");
-  assert.equal(tela?.n, 1, "a tela de confirmação conta o caso");
-  for (const l of ["pt", "en", "es"]) assert.ok(tela.rotulo[l], l);
-  reten.dadosDaPessoa(ANA, { apagar: true });
-  const ca = db.filaCaso(a.codigo), cb = db.filaCaso(b.codigo);
-  assert.ok(ca, "o caso dela fica (ensina a moderação)");
-  // (31 out 2026, P3a) antes: userId, canalId, msgId, trecho, link. agora: também o pseudônimo do servidor; e a DM fica marcada para editar
-  for (const k of ["userId", "canalId", "msgId", "trecho", "link", "servidor"]) assert.equal(ca[k] ?? null, null, k);
-  assert.equal(cb.userId, BIA, "o caso de outra pessoa não muda");
-  assert.equal(reten.dadosDaPessoa(ANA).find((g) => g.id === "revisao").n, 0);
+await t("★ &privacidade apagar: a pessoa sai dos casos que esperam a staff (P8: a amostra do dono saiu; não há mais caso dela lá)", async () => {
+  // (24 nov 2026, P8) antes: a pessoa saía também dos casos da amostra do dono (o caso ficava, sem ela). agora: a amostra saiu —
+  // a tela do apagar não tem mais esse grupo, e a tabela da fila do dono não existe
+  assert.equal(reten.dadosDaPessoa(ANA).find((g) => g.id === "revisao"), undefined);
+  assert.equal(db.getDb().prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name LIKE 'revisao_%'").get().n, 0);
   // os casos duvidosos que esperam a staff: os da pessoa saem; o julgado (sem pessoa) e o de outra pessoa ficam
   const pend = (userId) => db.staffInserir({ serverId: SID, tipo: "assunto", categoria: "assunto:politica", nota: 0.6, parte: "ataque", userId, canalId: U(110), msgId: U(112), alertaMsgId: `AL${userId}`, criadoEm: Date.now() });
   const pa = pend(ANA), pb = pend(BIA), pj = pend(ANA);
@@ -20829,6 +19990,10 @@ await t("★ o perfil sem o modelo de visão segue vivo na tela do &config (só 
   const store = await import("./modulos/core/config-store.js");
   const { telaDoConfig } = await import("./modulos/moderacao/config-comando.js");
   const cfg = structuredClone(store.padraoServidor);
+  // (24 nov 2026, P8) o perfil vem DESLIGADO por padrão: a tela do padrão mostra 🔴; ligado pela staff, segue vivo sem a visão
+  assert.equal(cfg.automod.antiAvatar.enabled, false);
+  assert.match(telaDoConfig(cfg, { lang: "pt" }).linhas.join("\n"), /🔴 \*\*Perfil\*\*/);
+  cfg.automod.antiAvatar.enabled = true;
   for (const [l, re] of [["pt", /🟢 \*\*Perfil\*\* _\(só o texto\)_/], ["en", /🟢 \*\*Profile\*\* _\(text only\)_/], ["es", /🟢 \*\*Perfil\*\* _\(solo el texto\)_/]]) {
     const txt = telaDoConfig(cfg, { lang: l }).linhas.join("\n");
     assert.match(txt, re, l); assert.match(txt, /⚫/, l);
@@ -20847,16 +20012,15 @@ await t("a ajuda do `sentinela avatar` fala do perfil inteiro e do silêncio at�
   assert.ok(reg);
 });
 
-await t("PRIVACIDADE.md: a fila, o perfil inteiro e o silêncio do perfil nos 3 idiomas; nenhuma linha diz que o apagar não tira da fila", () => {
+await t("PRIVACIDADE.md: os casos da staff, o perfil inteiro e o silêncio do perfil nos 3 idiomas; a linha da amostra do dono saiu (P8)", () => {
   const p = fs.readFileSync("PRIVACIDADE.md", "utf8");
-  // (31 out 2026, P3a, staff) antes: a "Fila de revisão do dono do bot" e "tira você dos casos da fila". agora: os casos
-  // duvidosos com a staff + a amostra diária do dono, e o apagar tira você dos dois
+  // (24 nov 2026, P8) antes: também a linha da "Amostra diária do dono do bot" e "tira você dos casos da amostra e da segunda
+  // análise". agora: a amostra saiu — ficam os casos duvidosos com a staff, e o apagar tira os seus que esperam a staff
   for (const re of [/Casos duvidosos com a staff do servidor/, /Doubtful cases with the server's staff/, /Casos dudosos con el staff del servidor/,
-    /Amostra diária do dono do bot/, /Bot owner's daily sample/, /Muestra diaria del dueño del bot/,
     /O perfil de quem entra/, /The profile of whoever joins/, /El perfil de quien entra/,
     /Silêncio por causa do perfil/, /Timeout because of the profile/, /Silencio por el perfil/,
-    // (3 nov 2026, P5) antes: "tira você dos casos da amostra do dono do bot e apaga…". agora: também da segunda análise, com a impressão de treino
-    /tira você dos\s+casos da\s+amostra e da\s+segunda análise do dono do bot \(com a\s+impressão de treino deles\) e apaga os casos duvidosos seus/, /removes you from the\s+cases in the bot owner's sample and second review \(with their training fingerprint\) and deletes your doubtful cases/, /te saca de\s+los casos de la muestra y del segundo análisis del dueño del bot \(con su huella de entrenamiento\) y borra tus casos dudosos/]) assert.match(p.replace(/\n  /g, " "), re);
+    /apaga os casos duvidosos seus que ainda esperam a staff de um servidor/, /deletes your doubtful cases still waiting for a server's staff/, /borra tus casos dudosos que aún esperan al staff de un servidor/]) assert.match(p.replace(/\n  /g, " "), re);
+  for (const re of [/^\| \*\*Amostra diária do dono do bot\*\*/m, /^\| \*\*Bot owner's daily sample\*\*/m, /^\| \*\*Muestra diaria del dueño del bot\*\*/m, /tira você dos\s+casos da\s+amostra/, /removes you from the\s+cases in the bot owner's sample/, /te saca de\s+los casos de la muestra/]) assert.doesNotMatch(p, re);
   assert.doesNotMatch(p, /mesmo com `&privacidade apagar`|even with `&privacidade apagar`|incluso con `&privacidade apagar`/);
 });
 
@@ -20865,12 +20029,13 @@ await t("PRIVACIDADE.md: a fila, o perfil inteiro e o silêncio do perfil nos 3 
 // em "Para onde". agora: duas linhas — os casos duvidosos com a staff do servidor (14 dias esperando; julgado só com
 // impressão, categoria, nota, veredito e servidor) e a amostra diária do dono (as mesmas regras, sem herdado) —, e
 // nenhuma menção ao sinal da staff; cada frase antiga que continua verdadeira é conferida de novo
-await t("★ PRIVACIDADE.md (staff): casos duvidosos com a staff (14 dias; julgado sem pessoa, só neste servidor); amostra do dono (punidas, alertadas e não punidas; o resto não é guardado; julgado sem servidor nem pseudônimo; DM editada); sem sinal nem herdado; o perfil só vai ao banco por elas; `&caso` só na DM — nos 3 idiomas", () => {
+await t("★ PRIVACIDADE.md (staff): casos duvidosos com a staff (14 dias; julgado sem pessoa, só neste servidor); nada vai ao dono nem treina (P8: sem a amostra); o perfil só vai ao banco pelos casos da staff; os comandos do dono só na DM — nos 3 idiomas", () => {
   const p = fs.readFileSync("PRIVACIDADE.md", "utf8");
   const uma = p.replace(/\n  /g, " ");
   const linha = (re) => p.split("\n").find((l) => re.test(l)) ?? "";
   const staff = { pt: linha(/^\| \*\*Casos duvidosos com a staff do servidor\*\*/), en: linha(/^\| \*\*Doubtful cases with the server's staff\*\*/), es: linha(/^\| \*\*Casos dudosos con el staff del servidor\*\*/) };
-  const dono = { pt: linha(/^\| \*\*Amostra diária do dono do bot\*\*/), en: linha(/^\| \*\*Bot owner's daily sample\*\*/), es: linha(/^\| \*\*Muestra diaria del dueño del bot\*\*/) };
+  // (24 nov 2026, P8) antes: também a linha da "Amostra diária do dono do bot". agora ela não existe; no lugar, a contagem (só números)
+  const dono = { pt: linha(/^\| \*\*Contagem da moderação\*\*/), en: linha(/^\| \*\*Moderation counts\*\*/), es: linha(/^\| \*\*Conteo de la moderación\*\*/) };
   for (const [l, res] of Object.entries({
     // (revisão staff) antes: "fica só a impressão/hash, a categoria, a nota, o veredito e o servidor". agora: também o tipo e
     // as datas, e só os 500 mais recentes por servidor e categoria
@@ -20878,61 +20043,49 @@ await t("★ PRIVACIDADE.md (staff): casos duvidosos com a staff (14 dias; julga
       // treino só até 7 dias depois do alerta (ela permite reconstruir o texto), ligada à pessoa só por um pseudônimo
       // (12 nov 2026, P7) antes: "fica só a impressão/hash … (a impressão de treino fica até 7 dias…)". agora: do julgado fica só o
       // hash da IMAGEM; a impressão do texto (`m1:`) sai em 7 dias, como a de treino — em texto curto ela remonta o texto (deteccao B3)
-      /fica só o hash da imagem, a categoria, o tipo, a nota, o veredito, o servidor e as datas — vale só naquele servidor \(a impressão do texto e a impressão de treino ficam até 7 dias depois do alerta, ligadas à pessoa só por um pseudônimo, para o `&privacidade apagar` as achar; depois disso um texto parecido já não herda o veredito\); ficam só os 500 mais recentes de cada servidor e categoria/,
-      /uma impressão do texto \(em texto curto, como um nome ou uma frase curta, ela \*\*permite remontar o texto\*\*: é tratada como a impressão de treino\)/,
-      // (3 nov 2026, P5) e a impressão de treino (sem texto) no que fica guardado — o trecho do alerta NÃO vai ao banco
-      /a impressão de treino \(ver abaixo\) e o alerta enviado à staff \|/, /Julgado: a pessoa, o canal, a mensagem e o alerta saem na hora/],
-    en: [/nobody is punished and the staff \*\*of that server\*\* gets an alert with ✅\/❌/, /without either, nothing is sent or kept/, /waiting for the staff: \*\*14 days\*\* at most/, /only the image hash, the category, the type, the score, the verdict, the server and the dates remain — it only counts on that server \(the text fingerprint and the training fingerprint stay up to 7 days after the alert, linked to the person only by a pseudonym, so `&privacy delete` can find them; after that a similar text no longer inherits the verdict\); only the 500 most recent per server and category are kept/,
-      /a text fingerprint \(for a short text, such as a name or a short sentence, it \*\*can be used to rebuild the text\*\*: it is handled like the training fingerprint\)/,
-      /the training fingerprint \(see below\) and the alert sent to the staff \|/, /Judged: the person, the channel, the message and the alert are removed right away/],
-    es: [/nadie es castigado y el staff \*\*de ese servidor\*\* recibe una alerta con ✅\/❌/, /sin ninguno de los dos, no se envía ni se guarda nada/, /esperando al staff: \*\*14 días\*\* como máximo/, /solo quedan el hash de la imagen, la categoría, el tipo, la nota, el veredicto, el servidor y las fechas — vale solo en ese servidor \(la huella del texto y la huella de entrenamiento quedan hasta 7 días después de la alerta, ligadas a la persona solo por un seudónimo, para que `&privacidad borrar` las encuentre; después, un texto parecido ya no hereda el veredicto\); se guardan solo los 500 más recientes de cada servidor y categoría/,
-      /una huella del texto \(en un texto corto, como un nombre o una frase corta, \*\*permite recomponer el texto\*\*: se trata como la huella de entrenamiento\)/,
-      /la huella de entrenamiento \(ver abajo\) y la alerta enviada al staff \|/, /Juzgado: la persona, el canal, el mensaje y la alerta salen al momento/],
+      /fica só o hash da imagem, a categoria, o tipo, a nota, o veredito, o servidor e as datas — vale só naquele servidor \(a impressão do texto fica até 7 dias depois do alerta, ligada à pessoa só por um pseudônimo, para o `&privacidade apagar` a achar; depois disso um texto parecido já não herda o veredito\); ficam só os 500 mais recentes de cada servidor e categoria/,
+      /uma impressão do texto \(em texto curto, como um nome ou uma frase curta, ela \*\*permite remontar o texto\*\*: é tratada como o próprio texto\)/,
+      // (24 nov 2026, P8) antes: "a impressão de treino (ver abaixo) e o alerta". agora: não há impressão de treino; e nada vai ao dono
+      /é tratada como o próprio texto\) e o alerta enviado à staff \|/, /Nada disso vai ao dono do bot nem é usado em treino/, /Julgado: a pessoa, o canal, a mensagem e o alerta saem na hora/],
+    en: [/nobody is punished and the staff \*\*of that server\*\* gets an alert with ✅\/❌/, /without either, nothing is sent or kept/, /waiting for the staff: \*\*14 days\*\* at most/, /only the image hash, the category, the type, the score, the verdict, the server and the dates remain — it only counts on that server \(the text fingerprint stays up to 7 days after the alert, linked to the person only by a pseudonym, so `&privacy delete` can find it; after that a similar text no longer inherits the verdict\); only the 500 most recent per server and category are kept/,
+      /a text fingerprint \(for a short text, such as a name or a short sentence, it \*\*can be used to rebuild the text\*\*: it is handled like the text itself\)/,
+      /it is handled like the text itself\) and the alert sent to the staff \|/, /None of it goes to the bot owner or is used for training/, /Judged: the person, the channel, the message and the alert are removed right away/],
+    es: [/nadie es castigado y el staff \*\*de ese servidor\*\* recibe una alerta con ✅\/❌/, /sin ninguno de los dos, no se envía ni se guarda nada/, /esperando al staff: \*\*14 días\*\* como máximo/, /solo quedan el hash de la imagen, la categoría, el tipo, la nota, el veredicto, el servidor y las fechas — vale solo en ese servidor \(la huella del texto queda hasta 7 días después de la alerta, ligada a la persona solo por un seudónimo, para que `&privacidad borrar` la encuentre; después, un texto parecido ya no hereda el veredicto\); se guardan solo los 500 más recientes de cada servidor y categoría/,
+      /una huella del texto \(en un texto corto, como un nombre o una frase corta, \*\*permite recomponer el texto\*\*: se trata como el propio texto\)/,
+      /se trata como el propio texto\) y la alerta enviada al staff \|/, /Nada de esto va al dueño del bot ni se usa para entrenar/, /Juzgado: la persona, el canal, el mensaje y la alerta salen al momento/],
   })) for (const re of res) assert.match(staff[l], re, `${l}: ${re}`);
   for (const [l, res] of Object.entries({
-    // (13 nov 2026, P7b — decisão do dono) antes: "amostra aleatória pequena…, com decisões punidas, alertadas à staff e não
-    // punidas". agora a política diz o que o código passou a fazer: as decisões (punida, alertada) de todos os detectores que
-    // julgam entram por padrão todas, e do que não foi punido, 2% — as três situações continuam declaradas
-    pt: [/as \*\*decisões dos detectores que julgam\*\*[^|]*quando o bot puniu ou alertou a staff[^|]*\*\*amostra aleatória de 2%\*\* do que eles olharam e não puniram/, /O resto \*\*não é guardado\*\*/, /sem pessoa nem servidor \(nem o código\/pseudônimo dele\)/, /DM do dono é editada para tirar o trecho e o link/],
-    en: [/the \*\*decisions of the detectors that judge\*\*[^|]*when the bot punished or alerted the staff[^|]*\*\*2% random sample\*\* of what they looked at and didn't punish/, /The rest \*\*isn't kept\*\*/, /no person, no server \(not even its code\/pseudonym\)/, /owner's DM is edited to remove the excerpt and the link/],
-    es: [/las \*\*decisiones de los detectores que juzgan\*\*[^|]*cuando el bot castigó o alertó al staff[^|]*\*\*muestra aleatoria del 2%\*\* de lo que miraron y no castigaron/, /El resto \*\*no se guarda\*\*/, /sin persona ni servidor \(ni su código\/seudónimo\)/, /DM del dueño se edita para quitar el fragmento y el enlace/],
+    // (24 nov 2026, P8) o que o dono vê: o dia, o servidor, o detector, o desfecho e um número — sem texto nem ID de pessoa, mensagem ou canal
+    pt: [/o dia, o servidor, o detector [^|]*, o desfecho [^|]* e \*\*um número\*\* — nenhum texto, nenhum ID de pessoa, de mensagem ou de canal/, /\*\*30 dias\*\*/],
+    en: [/the day, the server, the detector [^|]*, the outcome [^|]* and \*\*a number\*\* — no text, no person, message or channel ID/, /\*\*30 days\*\*/],
+    es: [/el día, el servidor, el detector [^|]*, el resultado [^|]* y \*\*un número\*\* — ningún texto, ningún ID de persona, de mensaje ni de canal/, /\*\*30 días\*\*/],
   })) for (const re of res) assert.match(dono[l], re, `${l}: ${re}`);
-  // (3 nov 2026, P5) antes: "exceto os casos duvidosos com a staff e a amostra do dono". agora: e a segunda análise
-  for (const re of [/Nada disso vai para o banco, exceto os casos duvidosos com a staff, a amostra do dono e a segunda análise/, /None of it goes to the database, except the doubtful cases with the staff, the owner's sample and the second review/, /Nada de esto va a la base de datos, salvo los casos dudosos con el staff, la muestra del dueño y el segundo análisis/,
-    // (2 nov 2026, P4) antes: "o `&caso` (o comando do dono) só funciona na DM". agora: todos os comandos só do dono do bot
-    // (`&caso`, `&servidores`, os dele no `&banglobal` e na lista de bloqueio) só funcionam na DM
-    // (2 nov 2026, P4.3) antes: sem o `&bateria`; agora: a lista cita também o `&bateria`
-    // (14 nov 2026, P7) antes: sem o `&frase`; agora: a lista cita também o `&frase` (as frases de exemplo do dono)
-    /Os comandos do dono do bot \(`&caso`, `&servidores`, `&bateria`, `&frase`, os dele no `&banglobal` e na lista de bloqueio\) só funcionam na DM com a Judy/,
-    /The bot owner's commands \(`&caso`, `&servidores`, `&bateria`, `&frase`, their `&banglobal` and blocklist ones\) only work in the DM with Judy/,
-    /Los comandos del dueño del bot \(`&caso`, `&servidores`, `&bateria`, `&frase`, los suyos del `&banglobal` y de la lista de bloqueo\) solo funcionan por DM con Judy/,
-    // (3 nov 2026, P5) e a impressão de treino sai junto
-    /o link, a impressão de treino e o código do servidor, e a mensagem do caso na DM do dono é editada/, /the link, the training fingerprint and the server's code are removed from it, and the case's message in the owner's DM is edited/, /el enlace, la huella de entrenamiento y el código del servidor, y el mensaje del caso en el DM del dueño se edita/,
-    /resumo em números e o idioma do texto ao lado, \*\*nunca o desenho\*\* nem o texto/, /summary in numbers and the language of the text next to it, \*\*never the drawing\*\* or the text/, /resumen en números y el idioma del texto de al lado, \*\*nunca el dibujo\*\* ni el texto/,
-    // (3 nov 2026, P5 — decisão do dono) antes: "só mede o acerto e calibra o padrão global, sem modelo novo". agora: o veredito
-    // do dono também treina o classificador de texto (só com a impressão de treino); a segunda análise, à parte, só treina
-    /O veredito dele mede o acerto, calibra o padrão global da moderação e treina o classificador de texto \(só com a impressão de treino\) — nunca age sobre ninguém nem muda o que a staff de um servidor decidiu/,
-    /The owner's verdict measures accuracy, calibrates moderation's global default and trains the text classifier \(only with the training fingerprint\) — it never acts on anyone or changes what a server's staff decided/,
-    /Su veredicto mide el acierto, calibra el valor global de la moderación y entrena el clasificador de texto \(solo con la huella de entrenamiento\) — nunca actúa sobre nadie ni cambia lo que decidió el staff de un servidor/,
-    /À parte, a \*\*segunda análise\*\* \(🔁\) chega do mesmo jeito, com as mesmas regras, até 10 por dia; esse veredito só treina \(não entra no acerto nem no limiar\) e não desfaz nada/,
-    /Apart from it, the \*\*second review\*\* \(🔁\) arrives the same way, with the same rules, up to 10 a day; that verdict only trains \(it doesn't count toward accuracy or the threshold\) and undoes nothing/,
-    /Aparte, el \*\*segundo análisis\*\* \(🔁\) llega del mismo modo, con las mismas reglas, hasta 10 al día; ese veredicto solo entrena \(no cuenta para el acierto ni el umbral\) y no deshace nada/,
-    // (revisão staff) antes: "o que a staff decide vale só naquele servidor e nunca vai a outro servidor" — mas um ban pelo ✅
-    // entra na lista global, como qualquer ban. agora: a herança e o limiar ficam no servidor; o ban entra na lista global
-    // (3 nov 2026, P5) antes: "…e o limiar dali) e nunca vai ao dono do bot; um ban…". agora: no modelo global só mede; o ❌ e o
-    // desfazer de uma punição automática vão à segunda análise do dono, que nunca muda o que a staff decidiu
-    /O que a staff decide ensina a Judy só naquele servidor \(casos parecidos e o limiar dali\); no modelo global, só mede o acerto \(pela impressão de treino, sem servidor\) e nunca treina; um ban aplicado pelo ✅ entra na lista global de bans, como qualquer ban/,
-    /Quando a staff marca ❌ num alerta ou desfaz uma punição automática da Judy, o caso vai também à segunda análise do dono, que nunca muda o que ela decidiu/,
-    /When the staff marks ❌ on an alert or undoes an automatic punishment by Judy, the case also goes to the owner's second review, which never changes what the staff decided/,
-    /Cuando el staff marca ❌ en una alerta o deshace un castigo automático de Judy, el caso va también al segundo análisis del dueño, que nunca cambia lo que decidió el staff/,
-    /What the staff decides only teaches Judy on that server \(similar cases and its threshold\); in the global model it only measures accuracy \(through the training fingerprint, with no server\) and never trains; a ban applied by the ✅ enters the global ban list, like any ban/,
-    /Lo que decide el staff le enseña a Judy solo en ese servidor \(casos parecidos y su umbral\); en el modelo global, solo mide el acierto \(por la huella de entrenamiento, sin servidor\) y nunca entrena; un ban aplicado por el ✅ entra en la lista global de bans, como cualquier ban/,
+  // (24 nov 2026, P8) antes: "exceto os casos duvidosos com a staff, a amostra do dono e a segunda análise". agora: só os da staff e o silêncio
+  for (const re of [/Nada disso vai para o banco, exceto os casos duvidosos com a staff \(ver a linha acima\) e o silêncio por causa do perfil/, /None of it goes to the database, except the doubtful cases with the staff \(see the row above\) and the timeout because of the profile/, /Nada de esto va a la base de datos, salvo los casos dudosos con el staff \(ver la fila de arriba\) y el silencio por el perfil/,
+    // os comandos só do dono do bot só funcionam na DM (P8: sem o `&caso`, que saiu)
+    /Os comandos do dono do bot \(`&servidores`, `&bateria`, `&frase`, os dele no `&banglobal` e na lista de bloqueio\) só funcionam na DM com a Judy/,
+    /The bot owner's commands \(`&servers`, `&testset`, `&phrase`, their `&globalban` and blocklist ones\) only work in the DM with Judy/,
+    /Los comandos del dueño del bot \(`&servidores`, `&bateria`, `&frase`, los suyos en `&banglobal` y en la lista de bloqueo\) solo funcionan por DM con Judy/,
+    // o que a staff decide fica no servidor e não treina; o dono recebe só a contagem
+    /O que a staff decide ensina a Judy \*\*só naquele servidor\*\* \(casos parecidos e o limiar dali\) e não treina modelo nenhum; um ban aplicado pelo ✅ entra na lista global de bans, como qualquer ban/,
+    /What the staff decides teaches Judy \*\*only on that server\*\* \(similar cases and its threshold\) and trains no model; a ban applied by the ✅ enters the global ban list, like any ban/,
+    /Lo que decide el staff le enseña a Judy \*\*solo en ese servidor\*\* \(casos parecidos y su umbral\) y no entrena ningún modelo; un ban aplicado por el ✅ entra en la lista global de bans, como cualquier ban/,
+    /Do ✅\/❌ e da punição desfeita, o dono do bot recebe só a contagem/, /Of the ✅\/❌ and of an undone punishment, the bot owner only gets the count/, /Del ✅\/❌ y del castigo deshecho, el dueño del bot solo recibe el conteo/,
     /As punições manuais da staff não vão para o dono do bot/, /The staff's manual punishments don't go to the bot owner/, /Los castigos manuales del staff no van al dueño del bot/]) assert.match(uma, re);
+  // (24 nov 2026, P8) o princípio, em destaque (um bloco de citação): nada de conteúdo ao dono, só números; nenhum conteúdo treina
+  const princ = p.replace(/\n> ?/g, " ");
+  for (const re of [
+    /\*\*2\. Nenhum conteúdo de usuário vai ao dono do bot \(o operador\) por nenhum canal automático\.\*\* Ele vê só \*\*números\*\*/,
+    /\*\*2\. No user content goes to the bot owner \(the operator\) through any automatic channel\.\*\* The owner only sees \*\*numbers\*\*/,
+    /\*\*2\. Ningún contenido de usuario va al dueño del bot \(el operador\) por ningún canal automático\.\*\* Él solo ve \*\*números\*\*/,
+    /\*\*3\. Nenhum conteúdo de usuário alimenta treino de modelo\.\*\*/, /\*\*3\. No user content feeds model training\.\*\*/, /\*\*3\. Ningún contenido de usuario alimenta el entrenamiento de un modelo\.\*\*/,
+  ]) assert.match(princ, re);
   assert.doesNotMatch(uma, /Nada disso vai para o banco:|None of it goes to the database:|Nada de esto va a la base de datos:/);
   assert.doesNotMatch(uma, /só como sinal|only as a signal|solo como señal|herdado de um julgado|inherited from a similar|heredado de uno juzgado|Fila de revisão do dono|review queue|Cola de revisión/);
   assert.doesNotMatch(uma, /nunca vai a outro servidor nem ao dono|never goes to another server or to the bot owner|nunca va a otro servidor ni al dueño/);
-  // (3 nov 2026, P5) o que deixou de ser verdade não volta: o veredito do dono agora treina; a staff vai à segunda análise no ❌
-  assert.doesNotMatch(uma, /sem modelo novo|with no new model|sin modelo nuevo|e nunca vai ao dono do bot|and never goes to the bot owner|y nunca va al dueño del bot/);
+  // (24 nov 2026, P8) o que deixou de ser verdade não volta: o veredito do dono, o treino com casos e a segunda análise
+  assert.doesNotMatch(uma, /sem modelo novo|with no new model|sin modelo nuevo/);
+  assert.doesNotMatch(uma, /O veredito dele mede o acerto|The owner's verdict measures accuracy|Su veredicto mide el acierto|vai também à segunda análise|also goes to the owner's second review|va también al segundo análisis|`&caso`/);
   // os itens quebrados em ~88 colunas
   for (const l of p.split("\n")) if (/^(- |  )/.test(l) && /casos duvidosos|doubtful cases|casos dudosos|amostra diária|daily sample|muestra diaria|amostra do dono|owner's sample|muestra del dueño|perfil de quien|profile of whoever|perfil de quem/i.test(l)) assert.ok([...l].length <= 90, l);
 });
@@ -20989,14 +20142,14 @@ const quieto = async (fn) => { const o = [console.log, console.info, console.war
 const db = await import("./modulos/core/db.js");
 await quieto(() => db.abrirBanco(DB));
 const st = await import("./modulos/moderacao/casos-staff.js");
-const rev = await import("./modulos/moderacao/revisao.js");
+const rev = await import("./modulos/moderacao/semelhanca.js");   // (P8) as impressões (o revisao.js, a fila do dono, saiu)
 const as = await import("./modulos/moderacao/assuntos.js");
 const perfil = await import("./modulos/moderacao/perfil.js");
 const av = await import("./modulos/moderacao/avatar.js");
 const cz = await import("./modulos/moderacao/certeza.js");
 const reten = await import("./modulos/core/retencao.js");
 const cru = db.getDb();
-db.staffContarJulgados("x"); db.filaContar(["amostra"]); db.perfilSilencioLer("x", "y"); db.lerPunicao("x", "y");
+db.staffContarJulgados("x"); db.perfilSilencioLer("x", "y"); db.lerPunicao("x", "y");
 
 // ── o mundo de mentira: dois servidores, cada um com o seu canal, alerta e log ──
 const enviados = [], reacoes = [], editados = [], apagadas = [];
@@ -21034,10 +20187,10 @@ const ctxDe = (sid, opcoes = {}) => {
 const criarContexto = (sid) => ctxDe(sid);
 const reagir = (alertaMsgId, quem, emoji = "✅") => quieto(() => st.aoReagir(alertaMsgId, quem, emoji, { client, criarContexto }));
 
-// o juiz dos temas e a amostra do dono (ligada, sorteando tudo)
+// o juiz dos temas (P8: a amostra do dono saiu; os casos da staff são os de verdade)
 let resposta = '{"categoria":"ataque","motivo":"ofensa a quem vota"}';
 as.configurar({ avaliar: async () => resposta });
-as._filaReal(); rev._ligarParaTestes(); rev._trocarSorteio(() => 0);
+as._staffReal();
 const ATAQUE = "quem vota no Bolsonaro é burro, a eleição foi roubada";
 let nM = 0;
 async function falar(sid, texto, { autor = ANA, fio = true } = {}) {
@@ -21048,9 +20201,12 @@ async function falar(sid, texto, { autor = ANA, fio = true } = {}) {
   const r = await quieto(() => as.verificar({ ctx: ctxDe(sid), server: SERVIDORES.get(sid), canal: CANAIS.get(ch), message: m, userId: autor, aplicarPunicao: async (o) => { punicoes.push(o); } }));
   return { r, m, punicoes };
 }
-const zerar = () => { for (const l of [enviados, reacoes, editados, apagadas]) l.length = 0; cru.exec("DELETE FROM revisao_estado WHERE chave = 'amostrasDoDia'; DELETE FROM staff_casos; DELETE FROM staff_limiares; DELETE FROM revisao_casos; DELETE FROM revisao_limiares; DELETE FROM perfil_silencio; DELETE FROM punicoes"); banidos.length = 0; st._zerar(); rev._zerar(); rev._ligarParaTestes(); rev._trocarSorteio(() => 0); CONFIGS.clear(); perfil._zerar(); av._zerar(); as._zerar(); };
-// o limiar global alto: a nota 8 do ataque fica em certeza MÉDIA
-const limiarAlto = () => db.filaSalvarLimiar("assunto:politica", { limiar: 0.95, padrao: 0.45, casos: 30, precisao: 1 });
+const zerar = () => { for (const l of [enviados, reacoes, editados, apagadas]) l.length = 0; cru.exec("DELETE FROM staff_casos; DELETE FROM staff_limiares; DELETE FROM perfil_silencio; DELETE FROM punicoes"); banidos.length = 0; st._zerar(); CONFIGS.clear(); perfil._zerar(); av._zerar(); as._zerar(); };
+// o limiar alto: a nota 8 do ataque fica em certeza MÉDIA
+// (24 nov 2026, P8) antes: o limiar GLOBAL (o do dono, `db.filaSalvarLimiar`), que saiu com a amostra. agora: o limiar calibrado
+// de cada servidor do teste (o da staff dele) — a mesma faixa, pelo único caminho que existe
+const limiarDe = (cat, limiar) => { for (const sid of [SID, SID2]) db.staffSalvarLimiar(sid, cat, { limiar, casos: 30, precisao: 1 }); st._zerar(); };
+const limiarAlto = () => limiarDe("assunto:politica", 0.95);
 const ultimo = () => cru.prepare("SELECT * FROM staff_casos ORDER BY id DESC LIMIT 1").get();
 
 console.log("── o alerta do caso duvidoso ──");
@@ -21112,7 +20268,7 @@ await t("★ reação de membro comum, de bot e do dono do bot que não é staff
   assert.ok(!apagadas.length && !enviados.some((e) => /julgado pela staff/.test(e.title ?? "")));
 });
 await t("★ o dono do bot vale se for staff daquele servidor pelo critério normal (em SID2 ele tem a permissão)", async () => {
-  zerar(); db.filaSalvarLimiar("assunto:politica", { limiar: 0.95, padrao: 0.45, casos: 30, precisao: 1 });
+  zerar(); limiarAlto();
   CARGOS[DONO] = ["R_MOD"];
   try {
     await falar(SID2, ATAQUE);
@@ -21273,25 +20429,22 @@ await t("★ herança: o ✅ da staff de SID → o mesmo texto em SID age direto
 });
 // (31 out 2026, P3a, staff — decisão do coordenador) antes: a rodada diária DO DONO recalculava o limiar de cada servidor.
 // agora: o ciclo de 6 h (casos-staff.recalcularLimiares, chamado pelo main.js), com a fila do dono desligada ou não
-await t("★ limiar: com a fila do dono DESLIGADA, o limiar de SID é recalculado com os vereditos da staff (partindo do global, 0,05 por dia); SID2 fica no global; o detector usa", async () => {
+// (24 nov 2026, P8) antes: "partindo do global (0,8)" — o global saía dos vereditos do dono, que saíram. agora: parte do padrão do
+// detector (0,45 nos temas) e fica no intervalo [0,5; 0,98]: 0,5 no primeiro dia, depois até o alvo (0,54)
+await t("★ limiar: o limiar de SID é recalculado com os vereditos da staff (partindo do padrão do detector, 0,05 por dia); SID2 fica no padrão; o detector usa", async () => {
   zerar();
-  db.filaSalvarLimiar("assunto:religiao", { limiar: 0.8, padrao: 0.45, casos: 30, precisao: 1 });
-  rev.desligar(); rev._zerar();
   for (let i = 0; i < 30; i++) db.staffJulgar(db.staffInserir({ serverId: SID, tipo: "assunto", categoria: "assunto:religiao", nota: 0.5 + i / 100, userId: ANA, alertaMsgId: `L${i}`, criadoEm: Date.now() }), 0.5 + i / 100 >= 0.55 ? "certo" : "errou");
   st._zerar();
-  assert.equal(rev.timerLigado(), false, "a fila do dono está desligada");
-  assert.equal(st.limiar("assunto:religiao", 0.45, { serverId: SID }), 0.8, "antes: o global");
+  assert.equal(st.limiar("assunto:religiao", 0.45, { serverId: SID }), 0.45, "antes: o padrão do detector");
   const mud = st.recalcularLimiares(Date.now());
-  assert.deepEqual(mud.map((m) => [m.serverId, m.categoria, m.para]), [[SID, "assunto:religiao", 0.75]]);
-  assert.equal(st.limiar("assunto:religiao", 0.45, { serverId: SID }), 0.75, "desceu 0,05 a partir do global");
+  assert.deepEqual(mud.map((m) => [m.serverId, m.categoria, m.para]), [[SID, "assunto:religiao", 0.5]]);
+  assert.equal(st.limiar("assunto:religiao", 0.45, { serverId: SID }), 0.5, "andou 0,05 a partir do padrão do detector");
   assert.deepEqual(st.recalcularLimiares(Date.now()), [], "uma vez por dia: a segunda passada do dia não anda");
-  assert.equal(st.limiar("assunto:religiao", 0.45, { serverId: SID }), 0.75);
-  assert.equal(st.recalcularLimiares(Date.now() + 86400e3)[0]?.para, 0.7, "no dia seguinte anda mais 0,05");
-  assert.equal(st.limiar("assunto:religiao", 0.45, { serverId: SID2 }), 0.8, "SID2: o global");
-  assert.equal(rev.limiar("assunto:religiao", 0.45), 0.8, "o global não mexeu");
-  assert.equal(await cz.limiarAlta("assunto:religiao", 0.45, SID), 0.7);
-  assert.equal(await cz.limiarAlta("assunto:religiao", 0.45, SID2), 0.8);
-  rev._ligarParaTestes(); rev._trocarSorteio(() => 0);
+  assert.equal(st.limiar("assunto:religiao", 0.45, { serverId: SID }), 0.5);
+  assert.equal(st.recalcularLimiares(Date.now() + 86400e3)[0]?.para, 0.54, "no dia seguinte anda até o alvo (0,54: precisão ≥ 95%)");
+  assert.equal(st.limiar("assunto:religiao", 0.45, { serverId: SID2 }), 0.45, "SID2: o padrão do detector");
+  assert.equal(await cz.limiarAlta("assunto:religiao", 0.45, SID), 0.54);
+  assert.equal(await cz.limiarAlta("assunto:religiao", 0.45, SID2), 0.45);
 });
 // (31 out 2026, P3a, staff — decisão do coordenador) o ✅ que pune pede a permissão do degrau que a escada vai aplicar
 await t("★ ✅ em tema: quem só tem ManageMessages não consegue que vire ban (modo `banir` e escada no degrau do ban); com BanMembers, vira", async () => {
@@ -21387,7 +20540,7 @@ await t("★ o ✅ sem a permissão mais forte do módulo vale só para o caso (
   assert.equal(st.vereditoParecido({ serverId: SID, categoria: "assunto:politica", texto: ATAQUE }), "errou", "o ❌ (ManageMessages) ensina");
 });
 await t("★ hierarquia no ✅ sem o atalho do dono do bot: staff ali, abaixo da pessoa, não aplica — o ❌ vale", async () => {
-  zerar(); db.filaSalvarLimiar("assunto:politica", { limiar: 0.95, padrao: 0.45, casos: 30, precisao: 1 });
+  zerar(); limiarAlto();
   CARGOS[DONO] = ["R_MEMBRO"];   // staff em SID2 pelo critério normal, mas abaixo de BIA (R_ALTO)
   try {
     await falar(SID2, ATAQUE, { autor: BIA, fio: false });
@@ -21411,7 +20564,7 @@ await t("★ o ban pelo ✅ entra na lista global como o de um `&ban` manual (te
   NOMES[BAIXO] = undefined;
 });
 await t("★ teto dos alertas de tema: um por (servidor, pessoa, tema) a cada 6 h; no máximo 20 por servidor por hora; o excedente nem sai nem fica guardado", async () => {
-  zerar(); db.filaSalvarLimiar("assunto:politica", { limiar: 0.98, padrao: 0.45, casos: 30, precisao: 1 }); db.filaSalvarLimiar("assunto:religiao", { limiar: 0.98, padrao: 0.45, casos: 30, precisao: 1 });
+  zerar(); limiarDe("assunto:politica", 0.98); limiarDe("assunto:religiao", 0.98);
   CONFIGS.set(SID, config(SID, { acoes: { politica: "punir", religiao: "punir" } }));
   let { r } = await falar(SID, ATAQUE, { fio: false });
   assert.equal(r.alertou, true);
@@ -21458,7 +20611,7 @@ await t("★ o ✅ no perfil sem conseguir ler o perfil atual (a API falhou): n�
   assert.ok(editados.some((x) => x.u === BAIXO && x.d.timeout));
 });
 await t("★ o 1º limiar de um servidor parte do padrão do DETECTOR (nunca salta ao alvo); categoria sem padrão conhecido não é calculada", async () => {
-  zerar(); rev._zerar();
+  zerar();
   assert.equal(st.padraoDoDetector("assunto:esportes"), as.LIMIAR_ALTA_PADRAO);
   assert.equal(st.padraoDoDetector("perfil-texto:golpe"), cz.PADRAO.alta);
   assert.equal(st.padraoDoDetector("sexual"), cz.PADRAO.alta);
@@ -21491,29 +20644,7 @@ await t("o alerta de um item da lista CONHECIDOS diz \"já conhecido (lista do b
   assert.match(fs.readFileSync("modulos/moderacao/perfil.js", "utf8"), /motivos: \["já conhecido \(lista do bot\)"\]/);
 });
 
-console.log("── o dono do bot ──");
-await t("★ o veredito do dono não age sobre ninguém (nem pune, nem libera, nem vira herança) e só muda o padrão global", async () => {
-  zerar();
-  // um caso de perfil silenciado (certeza alta) sorteado para a amostra: o ❌ do dono não devolve a voz
-  BIOS[ANA] = "vendo pack +18 de novinha chama no pv";
-  await quieto(() => perfil.verificarPerfil({ ctx: ctxDe(SID), server: SERVIDORES.get(SID), userId: ANA, valores: { bio: BIOS[ANA] } }));
-  const amostra = cru.prepare("SELECT codigo FROM revisao_casos WHERE userId = ? ORDER BY criadoEm DESC").get(ANA)?.codigo;
-  assert.ok(amostra, "foi para a amostra");
-  editados.length = 0; const n0 = enviados.length;
-  await quieto(() => rev.julgar(amostra, "errou"));
-  assert.ok(!editados.length && enviados.length === n0, "nada com a pessoa, nada no servidor");
-  assert.deepEqual(db.perfilSilencioLer(SID, ANA)?.campos, ["bio"]);
-  assert.equal(st.vereditoParecido({ serverId: SID, categoria: "perfil-texto:sexual", texto: BIOS[ANA] }), null, "nem herança");
-  // 25 vereditos do dono: o global muda; o servidor sem casos da staff segue o global; o que tem o seu, não
-  for (let i = 0; i < 25; i++) { const c = rev.registrarCaso({ tipo: "assunto", categoria: "assunto:drogas", serverId: U(3000 + i), userId: ANA, origem: "detector", certeza: "media", nota: 0.5 + i / 50, acao: "nenhuma", evidencia: {} }); await rev.julgar(c.codigo, "certo"); }
-  rev.limiar("assunto:drogas", 0.45);
-  db.staffSalvarLimiar(SID2, "assunto:drogas", { limiar: 0.7, casos: 25, precisao: 1 }); st._zerar();
-  const mud = rev.recalcularLimiares();
-  assert.deepEqual(mud.map((m) => m.categoria), ["assunto:drogas"]);
-  assert.equal(rev.limiar("assunto:drogas", 0.45), 0.5);
-  assert.equal(st.limiar("assunto:drogas", 0.45, { serverId: SID }), 0.5, "SID segue o global");
-  assert.equal(st.limiar("assunto:drogas", 0.45, { serverId: SID2 }), 0.7, "SID2 tem o da staff dele");
-});
+// (24 nov 2026, P8) a parte "o dono do bot" (o veredito dele na amostra não agia e só mudava o padrão global) saiu com a amostra
 
 console.log("── retenção ──");
 await t("★ o caso que espera a staff some em 14 dias (limparVencidos); o julgado fica sem pessoa até o servidor sair (staff_casos e staff_limiares)", async () => {
@@ -21559,14 +20690,12 @@ const pessoaB = (u) => ({ id: { server: SB, user: u }, roles: CARGOS[u] ?? [], u
   hasPermission: (_s, p) => u === MOD && ["ManageMessages", "TimeoutMembers", "KickMembers"].includes(p), edit: async (d) => { editados.push({ sid: SB, u, d }); } });
 const srvB = { id: SB, ownerId: DONA, name: "SB", roles: new Map([["R_ALTO", { rank: 0 }], ["R_MOD", { rank: 1 }], ["R_MEMBRO", { rank: 5 }]]), channels: [geral, alertaB, logB], channelIds: new Set([CB, AB, LB]),
   member: { roles: [] }, havePermission: () => true, fetchMember: async (u) => pessoaB(String(u?.user ?? u)), fetchMembers: async () => ({ members: [], users: [] }), fetchBans: async () => [], kickUser: async () => {}, banUser: async () => {} };
-// (31 out 2026, P3a, staff) o ciclo de 6 h roda no `ready`: 25 vereditos da staff de SB já no banco, e a fila do dono
-// DESLIGADA (`REVISAO_POR_DIA=0` inválido) — o limiar de SB tem de ser recalculado mesmo assim
-cru.exec("DELETE FROM staff_casos; DELETE FROM staff_limiares; DELETE FROM revisao_limiares; DELETE FROM punicoes");
-db.filaSalvarLimiar("assunto:drogas", { limiar: 0.8, padrao: 0.45, casos: 30, precisao: 1 });
+// (31 out 2026, P3a, staff) o ciclo de 6 h roda no `ready`: 25 vereditos da staff de SB já no banco — o limiar de SB tem de
+// ser recalculado ali (P8: não há mais fila do dono nem limiar global: parte do padrão do detector, 0,45 → 0,5)
+cru.exec("DELETE FROM staff_casos; DELETE FROM staff_limiares; DELETE FROM punicoes");
 for (let i = 0; i < 25; i++) db.staffJulgar(db.staffInserir({ serverId: SB, tipo: "assunto", categoria: "assunto:drogas", nota: 0.5 + i / 50, userId: ANA, alertaMsgId: `B${i}`, criadoEm: Date.now() }), "certo");
-rev._zerar(); st._zerar();
-process.env.REVISAO_POR_DIA = "0";
-try { await quieto(() => c.emitAll("ready")); } finally { delete process.env.REVISAO_POR_DIA; }
+st._zerar();
+await quieto(() => c.emitAll("ready"));
 c.servers.set(SB, srvB);
 for (const x of [geral, alertaB, logB]) c.channels.set(x.id, x);
 c.users.set(ANA, { id: ANA, username: "ana", bot: false, displayName: "卐卐卐 heil hitler", fetchProfile: async () => ({ content: null, background: null }) });
@@ -21583,11 +20712,10 @@ async function alertaNoBot(nome = "卐卐卐 heil hitler") {
   await quieto(() => perfil.verificarPerfil({ ctx: ctxBot, server: srvB, userId: ANA, valores: { nome } }));
   return cru.prepare("SELECT * FROM staff_casos WHERE serverId = ? ORDER BY id DESC").get(SB);
 }
-await t("★ (bot inteiro) com a fila do dono desligada, o ciclo de 6 h (no `ready`) recalculou o limiar do servidor pela staff dele", async () => {
-  assert.equal(rev.timerLigado(), false);
-  assert.equal(rev.registrarCaso({ tipo: "assunto", categoria: "assunto:drogas", serverId: SB, origem: "detector", certeza: "media", nota: 0.6 }).codigo, null, "a fila do dono está desligada");
-  assert.equal(db.staffLimiar(SB, "assunto:drogas")?.limiar, 0.75, "0,8 (global) → 0,75");
-  assert.equal(st.limiar("assunto:drogas", 0.45, { serverId: SB }), 0.75);
+await t("★ (bot inteiro) o ciclo de 6 h (no `ready`) recalculou o limiar do servidor pela staff dele — sem fila do dono nenhuma (P8)", async () => {
+  assert.equal(cru.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name LIKE 'revisao_%'").get().n, 0, "nenhuma tabela da fila do dono");
+  assert.equal(db.staffLimiar(SB, "assunto:drogas")?.limiar, 0.5, "0,45 (o padrão do detector) → 0,5");
+  assert.equal(st.limiar("assunto:drogas", 0.45, { serverId: SB }), 0.5);
 });
 await t("★ (bot inteiro) o ✅ de membro comum, de bot e do dono do bot sem cargo ali não vale; o do moderador vale e silencia", async () => {
   const caso = await alertaNoBot();
@@ -21930,8 +21058,10 @@ const { REGISTRO } = await import("./modulos/comandos/index.js");
 const LINHA = /^🔒 (Use na DM com a Judy|Use it in your DM with Judy|Úsalo por DM con Judy)\.$/;
 
 console.log("── 1. o inventário: o que é só do dono do bot ──");
-await t("★ só do dono (só na DM): &servidores, &caso, os subcomandos de dono do &banglobal, &automod debug e as mudanças na blocklist", () => {
-  const soDono = [["servidores", []], ["servidores", ["relatorio", "on"]], ["servers", ["report"]], ["caso", []], ["caso", ["exportar"]],
+// (24 nov 2026, P8) antes: também o `&caso` (a amostra do dono), que saiu; no lugar dele na lista, o `&bateria` e o `&frase`
+await t("★ só do dono (só na DM): &servidores, &bateria, &frase, os subcomandos de dono do &banglobal, &automod debug e as mudanças na blocklist", () => {
+  assert.equal(visao.soDoDono("caso", []), false, "P8: o `&caso` não existe mais (nem no MAPA)");
+  const soDono = [["servidores", []], ["servidores", ["relatorio", "on"]], ["servers", ["report"]], ["bateria", []], ["frase", ["lista"]],
     ...["off", "avisar", "imediato", "consenso", "lista", "varrer", "revisar", "add", "esquecer", "lembrar", "ignorados", "bots"].map((s) => ["banglobal", [s]]),
     ["banglobal", ["desfazer"]], ["banglobal", ["desfazer", "confirmar"]], ["globalban", ["undo", "confirm"]], ["banglobal", ["instant"]],
     ["automod", ["debug", "on"]], ...["add", "remove", "adddomain", "removedomain", "clear", "reload"].flatMap((a) => [["automod", ["blocklist", a]], ["automod", ["bloqueio", a]]])];
@@ -21945,7 +21075,7 @@ await t("★ o dono agindo como staff fica no servidor: comandos de staff/membro
 });
 await t("★ todo comando do grupo \"dono\" do registro é só do dono (o MAPA e a ajuda contam a mesma coisa)", () => {
   const doGrupo = REGISTRO.filter((c) => c.ajuda?.grupo === "dono").map((c) => c.id);
-  assert.ok(doGrupo.includes("servidores") && doGrupo.includes("caso"), doGrupo.join(","));
+  assert.ok(doGrupo.includes("servidores") && doGrupo.includes("bateria") && !doGrupo.includes("caso"), doGrupo.join(","));
   for (const id of doGrupo) assert.equal(visao.soDoDono(id, []), true, id);
 });
 await t("a linha da DM nos 3 idiomas, e só ela", () => {
@@ -21974,9 +21104,12 @@ await t("dmDoDono: a DM do PRIMEIRO de SUPER_ADMINS, aberta uma vez; sem SUPER_A
   const falha = { users: new Map([[DONO, { id: DONO, openDM: async () => { throw new Error("403"); } }]]) };
   assert.equal(await quieto(() => dono.dmDoDono(falha)), null, "a DM que não abre vira null (e o erro vai ao log)");
 });
-await t("★ a fila de revisão e o relatório usam a mesma fonte (core/dono.js) — nenhuma cópia de SUPER_ADMINS", () => {
-  const rev = fs.readFileSync("modulos/moderacao/revisao.js", "utf8"), relSrc = fs.readFileSync("modulos/ferramentas/relatorio.js", "utf8");
-  for (const [nome, src] of [["revisao.js", rev], ["relatorio.js", relSrc]]) {
+// (24 nov 2026, P8) antes: "a fila de revisão e o relatório" — a fila saiu; quem ainda manda algo à DM do dono (o relatório e os
+// avisos da bateria) continua usando a mesma fonte
+await t("★ o relatório e os avisos da bateria usam a mesma fonte (core/dono.js) — nenhuma cópia de SUPER_ADMINS", () => {
+  const rev = fs.readFileSync("modulos/moderacao/bateria-avisos.js", "utf8"), relSrc = fs.readFileSync("modulos/ferramentas/relatorio.js", "utf8");
+  assert.equal(fs.existsSync("modulos/moderacao/revisao.js"), false, "a fila de revisão do dono saiu");
+  for (const [nome, src] of [["bateria-avisos.js", rev], ["relatorio.js", relSrc]]) {
     assert.match(src, /from "\.\.\/core\/dono\.js"/, nome);
     assert.doesNotMatch(src, /process\.env\.SUPER_ADMINS/, nome);
   }
@@ -22064,7 +21197,7 @@ await diz(OUTRO, "&config idioma pt", "srv"); await diz(ANA, "&config idioma pt"
 
 await t("★ num servidor, o comando de dono responde SÓ a linha da DM — e nada roda (nem log, nem mudança)", async () => {
   const antes = { manual: JSON.stringify(gl().linkBlocklistManual ?? []), debug: gl().debug, rel: JSON.stringify(gl().relatorio ?? null), modo2: store.configDoServidor(SID2).banGlobal?.modo };
-  for (const cmd of ["&servidores", "&servidores relatorio on", "&servidores aviso oi a todos", "&servers report now", "&caso", "&caso exportar",
+  for (const cmd of ["&servidores", "&servidores relatorio on", "&servidores aviso oi a todos", "&servers report now", "&bateria", "&frase lista",
     `&banglobal add ${ALVO} spam`, `&banglobal imediato`, `&banglobal imediato ${SID2}`, "&banglobal varrer confirmar", "&banglobal desfazer confirmar", "&banglobal lista", `&banglobal esquecer ${ALVO}`, "&banglobal bots confirmar",
     "&automod debug on", "&automod blocklist adddomain p4-teste.example", "&automod blocklist clear", "&automod blocklist reload"]) {
     logc.enviados.length = 0;
@@ -22084,7 +21217,7 @@ await t("★ até no servidor do próprio dono (e no do relatório): só a linha
   const antes = process.env.RELATORIO_SERVIDOR;
   process.env.RELATORIO_SERVIDOR = SID_DONO;
   try {
-    for (const cmd of ["&servidores", "&servidores pseudonimo " + ANA, "&caso"]) {
+    for (const cmd of ["&servidores", "&servidores pseudonimo " + ANA, "&frase"]) {
       const out = await diz(DONO, cmd, "meu");
       assert.match(out, LINHA, cmd); assert.equal(saidas.length, 1, cmd);
     }
@@ -22111,10 +21244,13 @@ await t("★ quem não é o dono não vê diferença: no servidor e na DM, a rec
   for (const cmd of ["&servidores", `&banglobal add ${ALVO}`, "&automod blocklist clear"]) assert.doesNotMatch(await diz(OUTRO, cmd, "srv"), LINHA, cmd);
   assert.equal(bans(), 0);
 });
-await t("★ na DM, o comando de dono roda: &servidores, &caso, &automod debug e a blocklist", async () => {
+await t("★ na DM, o comando de dono roda: &servidores, &frase, &automod debug e a blocklist", async () => {
   const out = await diz(DONO, "&servidores");
   assert.doesNotMatch(out, LINHA); assert.match(out, /Servidores|Servers/);
-  assert.doesNotMatch(await diz(DONO, "&caso"), LINHA);
+  // (24 nov 2026, P8) antes: o segundo comando era o `&caso` (a amostra do dono), que saiu; o painel mostra a moderação só em números
+  assert.match(out, /🛡️ (Moderação \(só números\)|Moderation \(numbers only\)|Moderación \(solo números\))/);
+  assert.doesNotMatch(out, /Amostra|Sample today|Muestra hoy/);
+  assert.doesNotMatch(await diz(DONO, "&frase"), LINHA);
   const debugAntes = gl().debug;
   await diz(DONO, "&automod debug off");
   assert.equal(gl().debug, false);
@@ -22211,7 +21347,7 @@ await t("★ na DM, comando que precisa de servidor responde só \"Use num servi
     [OUTRO, "&rolar 1d6", /🎲/], [OUTRO, "&entretenimento sorte", /🥠/], [OUTRO, "&userinfo", /👤/], [OUTRO, "&sobre", /Judy/],
     // (12 nov 2026, P7 — comandos C6, decisão do dono de 2 nov) antes: /Só o dono do bot/ e /🚫/ (permissão); agora: os dois são comando desconhecido para quem não é o dono
     [OUTRO, "&servidores", RE_DESCONHECIDO], [OUTRO, "&automod debug on", RE_DESCONHECIDO],
-    [DONO, "&servidores", /🌐/], [DONO, "&caso", /📋/], [DONO, "&banglobal lista", /🌐/], [DONO, "&banglobal imediato", /Qual servidor/]]) {
+    [DONO, "&servidores", /🌐/], [DONO, "&frase", /🧪/], [DONO, "&caso", RE_DESCONHECIDO], [DONO, "&banglobal lista", /🌐/], [DONO, "&banglobal imediato", /Qual servidor/]]) {
     const r = await diz(quem, cmd);
     assert.match(r, re, `${cmd} → ${r}`); assert.doesNotMatch(r, LINHA_SRV, cmd);
   }
@@ -22726,7 +21862,8 @@ await t("★ nenhuma novidade cita comando que saiu; as antigas perderam o tópi
 console.log("── PRIVACIDADE.md ──");
 await t("★ última atualização 2 nov 2026; o que saiu não aparece mais (chat, memória, busca, GitHub, imagem gerada, personalidade, RPG, duelos, era v4)", () => {
   // (3 nov 2026, P5) antes: 2 nov 2026; agora: 3 nov (a impressão de treino e a segunda análise)
-  assert.match(POL, /^_Última atualização \/ Last updated \/ Última actualización: 3 nov 2026\._$/m);
+  // (24 nov 2026, P8) antes: 3 nov 2026; agora: 24 nov (a amostra do dono, a segunda análise e a impressão de treino saíram)
+  assert.match(POL, /^_Última atualização \/ Last updated \/ Última actualización: 24 nov 2026\._$/m);
   for (const [l, s] of Object.entries(SEC)) {
     assert.doesNotMatch(s.replace(/\n\n(Em|On|El) 2 (nov|Nov) 2026[^\n]*(\n[^\n]+)*/, ""), /SearXNG|GitHub(?! ,| Crafty|, Crafty)|&game|&privac\w+ (memor|chat|esquecer|forget|olvidar|mapear|map)|&config ia|personalidade da Judy|single personality|sola personalidad|era v4|duelo|duel|teto diário de imagens|image cap|tope diario|Pedido de silêncio|Silence request|Petición de silencio|Histórico da conversa|conversation history|Historial de la conversación|Para frear spam|To curb spam|Para frenar el spam|busca na web|web search|búsqueda en la web/, l);
     assert.doesNotMatch(s, /RPG(?! saíram| were removed| salieron|, de todas| character, item|, from every| de todas)/, `${l}: RPG só no parágrafo do que foi apagado`);
@@ -22774,27 +21911,32 @@ await t("★ o relatório: sai do código e chega por DM ao operador, nunca num 
 await t("★ os comandos do dono: os só dele só na DM; no servidor alheio, o log de lá — a lista da política é a do visao.soDoDono", async () => {
   // (2 nov 2026, P4.3) antes: a lista da política sem as imagens de teste; agora: com elas (e o `&bateria` no soDoDono)
   // (14 nov 2026, P7) antes: a lista acabava em "imagens de teste"; agora: e as frases de exemplo (o `&frase`, também no soDoDono)
-  for (const re of [/\| Comandos do dono do bot num servidor que não é dele \| quando ele usa um comando ali, ou age nele pela DM com a Judy \(os comandos só dele — painel, lista global, lista de bloqueio, amostra, imagens de teste, frases de exemplo — só funcionam na DM; os que mexem num servidor recebem o ID dele\) \| vão para o \*\*canal de log daquele servidor\*\*/,
-    /\| The bot owner's commands on a server that isn't theirs \| when they use a command there, or act on it from their DM with Judy \(their own commands — panel, global list, blocklist, sample, test images, example phrases — only work in that DM; the ones that change a server take its ID\) \| go to \*\*that server's log channel\*\*/,
-    /\| Comandos del dueño del bot en un servidor que no es suyo \| cuando usa un comando allí, o actúa en él desde su DM con Judy \(sus propios comandos — panel, lista global, lista de bloqueo, muestra, imágenes de prueba, frases de ejemplo — solo funcionan en ese DM; los que cambian un servidor reciben su ID\) \| van al \*\*canal de log de ese servidor\*\*/]) assert.match(POL, re);
+  for (const re of [/\| Comandos do dono do bot num servidor que não é dele \| quando ele usa um comando ali, ou age nele pela DM com a Judy \(os comandos só dele — painel, lista global, lista de bloqueio, imagens de teste, frases de exemplo — só funcionam na DM; os que mexem num servidor recebem o ID dele\) \| vão para o \*\*canal de log daquele servidor\*\*/,
+    /\| The bot owner's commands on a server that isn't theirs \| when they use a command there, or act on it from their DM with Judy \(their own commands — panel, global list, blocklist, test images, example phrases — only work in that DM; the ones that change a server take its ID\) \| go to \*\*that server's log channel\*\*/,
+    /\| Comandos del dueño del bot en un servidor que no es suyo \| cuando usa un comando allí, o actúa en él desde su DM con Judy \(sus propios comandos — panel, lista global, lista de bloqueo, imágenes de prueba, frases de ejemplo — solo funcionan en ese DM; los que cambian un servidor reciben su ID\) \| van al \*\*canal de log de ese servidor\*\*/]) assert.match(POL, re);
   const { soDoDono } = await import("./modulos/moderacao/visao.js");
-  // painel, amostra, lista global, lista de bloqueio — (2 nov 2026, P4.3) e as imagens de teste (`&bateria`)
-  for (const [c, a] of [["servidores", []], ["caso", []], ["bateria", []], ["bateria", ["remover", "ultima"]], ["frase", []], ["frase", ["remover", "ultima"]], ["banglobal", ["add"]], ["banglobal", ["imediato"]], ["automod", ["blocklist", "add"]]]) assert.equal(soDoDono(c, a), true, `${c} ${a.join(" ")}`);
+  // painel, lista global, lista de bloqueio — (2 nov 2026, P4.3) e as imagens de teste (`&bateria`); (P8) a amostra (`&caso`) saiu
+  assert.equal(soDoDono("caso", []), false, "P8: o `&caso` não existe mais");
+  for (const [c, a] of [["servidores", []], ["bateria", []], ["bateria", ["remover", "ultima"]], ["frase", []], ["frase", ["remover", "ultima"]], ["banglobal", ["add"]], ["banglobal", ["imediato"]], ["automod", ["blocklist", "add"]]]) assert.equal(soDoDono(c, a), true, `${c} ${a.join(" ")}`);
   for (const [c, a] of [["banglobal", []], ["automod", ["blocklist"]], ["privacidade", []], ["debug", []]]) assert.equal(soDoDono(c, a), false, `${c} ${a.join(" ")}`);
   const main = ler("main.js");
   assert.match(main, /if \(serverId && ehSuperAdmin\(message\.authorId\) && soDoDono\(canonico, args\)\) \{\n\s+return sendEmbed\(message\.channel, pedirDM\(ctx\)\);/);
   assert.match(main, /if \(serverId && ehSuperAdmin\(message\.authorId\) && donoDoServidor !== message\.authorId\) \{[\s\S]{0,200}registrarComandoDoDono/);
   assert.match(ler("modulos/moderacao/ban-global.js"), /servidorDoArgumento\(args\.slice\(1\), ctx\.client\)[\s\S]{0,300}registrarComandoDoDono\(ctxS/, "o ID do servidor e o log de lá");
 });
-await t("★ o log técnico: trecho de mensagem e de comando só com a depuração do dono ligada (como no main.js)", () => {
-  for (const re of [/trechos curtos das mensagens e dos comandos só entram com a depuração ligada pelo dono do bot \(`&automod debug`, desligada por padrão\)/,
-    /short excerpts of messages and commands only go in with debugging turned on by the bot owner \(`&automod debug`, off by default\)/,
-    /fragmentos cortos de los mensajes y de los comandos solo entran con la depuración activada por el dueño del bot \(`&automod debug`, desactivada por defecto\)/]) assert.match(POL, re);
+// (24 nov 2026, P8) antes: "trecho de mensagem e de comando só com a depuração do dono ligada" — com ela, os 120 primeiros
+// caracteres de TODA mensagem iam ao log da máquina do dono. agora: nem com a depuração — só o tamanho e o nome do comando
+await t("★ o log técnico: NENHUM texto de mensagem nem de comando, nem com a depuração do dono ligada — só o tamanho e o nome do comando (P8)", () => {
+  for (const re of [/Com a depuração ligada pelo dono do bot \(`&automod debug`, desligada por padrão\) entram mais linhas — o tamanho de cada mensagem, o comando usado, os nomes dos sinais \(rótulos fixos do código\) —, nunca o texto/,
+    /With debugging turned on by the bot owner \(`&automod debug`, off by default\) more lines go in — each message's length, the command used, the names of the signals \(fixed labels from the code\) — never the text/,
+    /Con la depuración activada por el dueño del bot \(`&automod debug`, desactivada por defecto\) entran más líneas — el tamaño de cada mensaje, el comando usado, los nombres de las señales \(etiquetas fijas del código\) —, nunca el texto/]) assert.match(POL, re);
   const main = ler("main.js");
   // (12 nov 2026, P7 — core C11) antes: `process.env.MSG_LOG !== "off"` (só "off" desligava; MSG_LOG=0 deixava ligado);
   // agora: o leitor único `ligado("MSG_LOG", true)` — a mesma trava (só com a depuração do dono), e 0/off/false/não desligam
-  assert.match(main, /if \(cfgGlobal\.debug === true && ligado\("MSG_LOG", true\)\) \{\n\s+const c = message\.content/);
-  assert.match(main, /if \(cfgGlobal\.debug === true\) console\.log\(`\[CMD\] Executando/);
+  assert.match(main, /if \(cfgGlobal\.debug === true && ligado\("MSG_LOG", true\)\) \{/);
+  assert.match(main, /console\.log\(`\[MSG\] \$\{message\.authorId\} no canal \$\{message\.channelId\}: \$\{String\(message\.content \?\? ""\)\.length\} caractere\(s\)/, "só o tamanho");
+  assert.doesNotMatch(main, /console\.log\(`\[MSG\][^\n]*(resumo|JSON\.stringify|slice)/, "nenhum trecho da mensagem no log");
+  assert.match(main, /if \(cfgGlobal\.debug === true\) console\.log\(`\[CMD\] Executando "\$\{command\}" \(\$\{args\.length\} argumento\(s\)\)`\);/, "o comando sem o texto dos argumentos");
   assert.match(ler("modulos/core/config-store.js"), /cfgGlobal\.debug = false;/, "a depuração nasce desligada");
   assert.doesNotMatch(POL, /mensagens dirigidas à Judy|messages addressed to Judy|mensajes dirigidos a Judy/);
 });
@@ -22802,18 +21944,20 @@ await t("★ `&privacidade`: status, `xp sair|voltar` e `apagar` (XP e saldo) �
   for (const re of [/- `&privacidade xp sair` — o seu XP neste servidor é apagado e para de contar \(`&privacidade xp voltar` volta a contar, do zero\)\./,
     /- `&privacy xp leave` — your XP on this server is erased and stops counting \(`&privacy xp back` starts counting again, from zero\)\./,
     /- `&privacidad xp salir` — tu XP en este servidor se borra y deja de contar \(`&privacidad xp volver` vuelve a contarlo, desde cero\)\./,
-    /- `&privacidade apagar` — apaga \*\*tudo\*\* o que é seu \(XP e saldo\), em todos os servidores, tira você dos casos/,
-    /- `&privacy delete` — erases \*\*everything\*\* that's yours \(XP and balance\) on every server, removes you from the cases/,
-    /- `&privacidad borrar` — borra \*\*todo\*\* lo tuyo \(XP y saldo\) en todos los servidores, te saca de los casos/]) assert.match(UMA, re);
+    // (24 nov 2026, P8) antes: "…, tira você dos casos [da amostra e da segunda análise do dono]". agora: a amostra saiu — o apagar
+    // tira os seus casos que esperam a staff
+    /- `&privacidade apagar` — apaga \*\*tudo\*\* o que é seu \(XP e saldo\), em todos os servidores, e apaga os casos duvidosos seus que ainda esperam a staff de um servidor/,
+    /- `&privacy delete` — erases \*\*everything\*\* that's yours \(XP and balance\) on every server, and deletes your doubtful cases still waiting for a server's staff/,
+    /- `&privacidad borrar` — borra \*\*todo\*\* lo tuyo \(XP y saldo\) en todos los servidores, y borra tus casos dudosos que aún esperan al staff de un servidor/]) assert.match(UMA, re);
   for (const l of ["pt", "en", "es"]) assert.equal((SEC[l].match(/^- `&privac\w+/gm) ?? []).length, 3, `${l}: três direitos (status, xp, apagar)`);
   const reten = await import("./modulos/core/retencao.js");
   await quieto(async () => (await import("./modulos/core/config-store.js")).inicializar(null, process.env.DB_PATH));
   assert.deepEqual(reten.dadosDaPessoa("01KP4INT0000000000000000AA").map((g) => g.id).slice(0, 2), ["xp", "economia"]);
   const src = ler("modulos/core/retencao.js");
-  assert.deepEqual([...src.slice(src.indexOf("const DA_PESSOA = ["), src.indexOf("];", src.indexOf("const DA_PESSOA = ["))).matchAll(/\{ id: "(\w+)"/g)].map((m) => m[1]), ["xp", "economia"], "só XP e saldo (mais os casos da amostra e da staff)");
-  // (3 nov 2026, P5 revisão) antes: `db.staffDaPessoa(u, { apagar })`. agora: com o pseudônimo — o vetor dos julgados da staff
-  // (já sem userId) também sai enquanto vive
-  assert.match(src, /filaEsquecerUsuario\(u\)/); assert.match(src, /db\.staffDaPessoa\(u, \{ apagar, pseudo: apagar \? pseudonimo\(u\) : null \}\)/);
+  assert.deepEqual([...src.slice(src.indexOf("const DA_PESSOA = ["), src.indexOf("];", src.indexOf("const DA_PESSOA = ["))).matchAll(/\{ id: "(\w+)"/g)].map((m) => m[1]), ["xp", "economia"], "só XP e saldo (mais os casos da staff)");
+  // (3 nov 2026, P5 revisão) antes: `db.staffDaPessoa(u, { apagar })`. agora: com o pseudônimo — a impressão de texto dos julgados
+  // da staff (já sem userId) também sai enquanto vive. (P8) a fila do dono saiu: o `filaEsquecerUsuario` não existe mais
+  assert.doesNotMatch(src, /filaEsquecerUsuario|revisao_casos/); assert.match(src, /db\.staffDaPessoa\(u, \{ apagar, pseudo: apagar \? pseudonimo\(u\) : null \}\)/);
   const reg = (await import("./modulos/comandos/privacidade.js")).default;
   assert.deepEqual(reg.aninhados, ["apagar", "xp"]);
   assert.deepEqual(Object.keys(reg.subcomandos).sort(), ["apagar", "confirmar", "sair", "status", "voltar", "xp"]);
@@ -22935,13 +22079,15 @@ await t("★ nenhum Math.random no código do bot, dos scripts, dos serviços ne
   assert.match(helper, /randomBytes\(7\)/);
 });
 await t("★ quem sorteava com Math.random agora importa o helper (códigos, ids, amostras, jogos, XP, economia)", () => {
-  const usam = ["modulos/moderacao/limpar.js", "modulos/moderacao/reset.js", "modulos/moderacao/revisao.js", "modulos/moderacao/montar-servidor.js",
-    "modulos/moderacao/perfil.js", "modulos/core/anexos.js", "modulos/ferramentas/economia.js", "modulos/ferramentas/entretenimento.js",
+  // (24 nov 2026, P8) antes: também o revisao.js (o sorteio da amostra do dono) e o perfil.js (a amostra do perfil que não apitou):
+  // os dois sorteios saíram com a amostra — o perfil.js não sorteia mais nada e o revisao.js não existe
+  const usam = ["modulos/moderacao/limpar.js", "modulos/moderacao/reset.js", "modulos/moderacao/montar-servidor.js",
+    "modulos/core/anexos.js", "modulos/ferramentas/economia.js", "modulos/ferramentas/entretenimento.js",
     "modulos/ferramentas/dados-rpg.js", "modulos/ferramentas/nivel.js", "modulos/ferramentas/jogos.js", "modulos/ferramentas/privacidade.js", "scripts/simular-automod.mjs"];
   const sem = usam.filter((a) => !/import (\* as aleatorio|\{ [a-z, ]+ \}) from "(\.\.?\/)+(core\/|modulos\/core\/)?aleatorio\.js"/.test(ler(a)));
   assert.deepEqual(sem, []);
   // e os parâmetros de injeção dos testes continuam
-  assert.match(ler("modulos/moderacao/revisao.js"), /export function _trocarSorteio\(fn\)/);
+  assert.doesNotMatch(ler("modulos/moderacao/perfil.js"), /aleatorio|Math\.random/, "P8: o perfil não sorteia nada");
   assert.match(ler("modulos/ferramentas/jogos.js"), /rng = aleatorio\.fracao/);
 });
 await t("★ fracao(): sempre em [0, 1), espalhada (média ~0,5) e sem repetir", () => {
@@ -22991,7 +22137,8 @@ await t("★ os códigos de confirmação saem do helper com o formato de sempre
   assert.match(ler("modulos/moderacao/reset.js"), /const novoCodigo = \(\) => aleatorio\.codigo\(aleatorio\.BASE36, 4\)\.toUpperCase\(\);/);
   assert.match(ler("modulos/moderacao/limpar.js"), /return aleatorio\.codigo\(alfabeto, 4\);/);
   assert.match(ler("modulos/ferramentas/privacidade.js"), /const codigo = aleatorio\.codigo\("0123456789ABCDEF", 4\);/);
-  assert.match(ler("modulos/moderacao/perfil.js"), /const v = aleatorio\.escolher\(aval\.vistos\);/);
+  // (P8) antes: também `aleatorio.escolher(aval.vistos)` no perfil.js — a amostra do perfil que não apitou, que saiu
+  assert.doesNotMatch(ler("modulos/moderacao/perfil.js"), /aval\.vistos|\bvisto:/);
 });
 
 console.log("── 2. escape da célula de tabela markdown ──");
@@ -23261,7 +22408,8 @@ await t("★ nada de download no código: a bateria não importa rede nem sobe/b
     const src = fs.readFileSync(arq, "utf8");
     assert.doesNotMatch(src, /\bfetch\s*\(|node:https?\b|buscarSeguro|subirAnexo|resgatarMidias|\bbaixar\s*\(|arrayBuffer|createWriteStream/, arq);
   }
-  assert.match(fs.readFileSync("modulos/moderacao/bateria.js", "utf8"), /import \{ linkDeOrigem \} from "\.\/revisao\.js"/, "a validação do link é a da fila (DRY)");
+  // (24 nov 2026, P8) antes: importava do revisao.js (a fila do dono, que saiu); a mesma validação mora agora no semelhanca.js
+  assert.match(fs.readFileSync("modulos/moderacao/bateria.js", "utf8"), /import \{ linkDeOrigem \} from "\.\/semelhanca\.js"/, "a validação do link é uma só (DRY)");
   assert.match(fs.readFileSync("modulos/core/db.js", "utf8"), /\n\/\/ ── P4\.3 bateria ──\n[\s\S]*CREATE TABLE IF NOT EXISTS bateria_imagens/);
 });
 
@@ -23969,631 +23117,6 @@ console.log(`\nP4.4 AVISOS: ${ok} ok, ${falhou} falha(s)`);
 process.exit(falhou ? 1 : 0);
 };
 
-// ════════════════════════════════════════════════════════════════════════════
-// p5-dados — P5 (3 nov 2026), área dados: a impressão de treino nos casos (o vetor do
-// contrato 1, guardado no registro e mantido depois da retenção; imagem sem vetor), a
-// segunda análise do dono (os casos que deram problema, à parte da amostra aleatória:
-// staff desfez a punição automática, staff ❌, detectores discordaram, punição falhou),
-// com teto diário próprio, cartão próprio na DM e veredito que não age (R13), e o
-// bateria-treino.jsonl (contrato 3): atômico, só os campos do contrato, nenhum dado
-// pessoal, a staff só como `medir`. E o `&privacidade apagar` continua tirando a pessoa.
-// ════════════════════════════════════════════════════════════════════════════
-SUITES["p5-dados"] = async () => {
-const fs = (await import("node:fs")).default;
-const assert = (await import("node:assert")).default;
-const { DatabaseSync } = await import("node:sqlite");
-const DIR = "/tmp/p5-dados";
-fs.rmSync(DIR, { recursive: true, force: true }); fs.mkdirSync(DIR, { recursive: true });
-const DB = `${DIR}/p5.db`, ARQ = `${DIR}/bateria-treino.jsonl`;
-const U = (n) => `01KP5D${String(n).padStart(20, "0")}`;
-const DONO = U(1), MOD = U(3), ANA = U(4), BIA = U(5), CAIO = U(6);
-const SID = U(100), SID2 = U(200), C1 = U(300), ALERTA = U(301), M1 = U(400);
-Object.assign(process.env, { BOT_TOKEN: "tok", DB_PATH: DB, CONFIG_PATH: `${DIR}/p5.json`, SUPER_ADMINS: DONO, LOG_SEGREDO: "segredo-de-teste" });
-for (const v of ["IA_MODO", "IA", "IA_SERVICO_URL", "LLM_URL", "RELATORIO_SERVIDOR", "REVISAO_POR_DIA", "REVISAO_HORA", "REVISAO_AMOSTRA", "REVISAO_PROBLEMAS_POR_DIA"]) delete process.env[v];
-globalThis.fetch = async () => ({ ok: false, status: 503, text: async () => "", json: async () => ({}), headers: new Map() });
-
-let ok = 0, falhou = 0;
-const t = async (nome, fn) => { try { await fn(); console.log(`  ✅ ${nome}`); ok++; } catch (e) { console.log(`  ❌ ${nome}\n     ${String(e?.stack ?? e).split("\n").slice(0, 6).join("\n     ")}`); falhou++; } };
-const quieto = async (fn) => { const o = [console.log, console.info, console.warn, console.error]; console.log = console.info = console.warn = console.error = () => {}; try { return await fn(); } finally { [console.log, console.info, console.warn, console.error] = o; } };
-const comEnv = async (vars, fn) => { const antes = {}; for (const k of Object.keys(vars)) { antes[k] = process.env[k]; if (vars[k] === undefined) delete process.env[k]; else process.env[k] = vars[k]; }
-  try { return await fn(); } finally { for (const [k, v] of Object.entries(antes)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } } };
-
-const db = await import("./modulos/core/db.js");
-await quieto(() => db.abrirBanco(DB));
-const rev = await import("./modulos/moderacao/revisao.js");
-const treino = await import("./modulos/moderacao/treino.js");
-const segunda = await import("./modulos/moderacao/segunda-analise.js");
-const st = await import("./modulos/moderacao/casos-staff.js");
-const sinaisMod = await import("./modulos/moderacao/texto-sinais.js");
-const engine = await import("./modulos/moderacao/automod-engine.js");
-const punir = await import("./modulos/moderacao/punir.js");
-const retencao = await import("./modulos/core/retencao.js");
-const cru = new DatabaseSync(DB);
-const EXTRATOR = treino._trocarExtrator(sinaisMod);   // o extrator de verdade (o da área sinais)
-const limpar = () => {
-  db.filaPorEstado("amostra"); db.staffContarJulgados("x");
-  for (const tb of ["revisao_casos", "revisao_limiares", "revisao_estado", "staff_casos", "staff_limiares", "punicoes"]) cru.exec(`DELETE FROM ${tb}`);
-  rev._zerar(); st._zerar(); segunda._zerar(); treino._zerar(); treino._trocarExtrator(sinaisMod);
-  rev._ligarParaTestes(); rev._trocarSorteio(() => 0);
-};
-// (3 nov 2026, P5 revisão) antes: AGORA fixo (3 nov). agora: o meio-dia UTC de HOJE — o arquivo só leva o vetor
-// vivo (registrado há menos de 7 dias pelo relógio de verdade), e o teste não pode vencer com o calendário
-const DIA = 86400e3, AGORA = Math.floor(Date.now() / DIA) * DIA + 12 * 3600e3;
-// frases que a bateria mostrou escapando (nota 0): é o que o dono quer treinar
-const AMEACA = "paga até sexta ou vou mandar o endereço da sua mãe pro grupo, Ana";
-const GOLPE = "me passa sua conta que eu te mostro como ganhar cripto rapidinho";
-const ODIO = "essa gente toda é praga, tinha que sumir do país";
-const caso = (x = {}) => ({ tipo: "assunto", categoria: "assunto:politica", serverId: SID, userId: ANA, canalId: C1, msgId: M1, origem: "detector", certeza: "media", nota: 0.6, acao: "nenhuma", detector: "teste", evidencia: { trecho: AMEACA, texto: AMEACA }, ...x });
-const reg = (x = {}, agora = AGORA) => rev.registrarCaso(caso(x), { agora });
-const linha = (codigo) => db.filaCaso(codigo);
-const problemas = () => db.filaPorEstado(["problema", "enviado", "julgado"]).filter((c) => c.origem === "problema");
-const linhasArq = () => (fs.existsSync(ARQ) ? fs.readFileSync(ARQ, "utf8") : "").split("\n").filter(Boolean).map((l) => JSON.parse(l));
-const esperarArquivo = () => treino.emAndamento();
-const vetorDe = (texto) => JSON.stringify(sinaisMod.sinais(texto));
-const { pseudonimo } = await import("./modulos/core/pseudonimo.js");
-
-console.log("── 1. a impressão de treino no registro ──");
-await t("★ caso de texto (assunto, perfil-texto, mensagem) guarda o vetor do contrato 1 — o sinais() do texto INTEIRO — e a versaoSinais", () => {
-  limpar();
-  for (const [tipo, categoria] of [["assunto", "assunto:politica"], ["perfil-texto", "perfil-texto:sexual"], ["mensagem", "sentinela"]]) {
-    const { codigo } = reg({ tipo, categoria, serverId: U(500 + tipo.length), evidencia: { trecho: AMEACA.slice(0, 20), texto: AMEACA } });
-    const l = linha(codigo);
-    assert.ok(l, tipo);
-    assert.equal(l.vetor, vetorDe(AMEACA), `${tipo}: o vetor é o do texto inteiro (não o do trecho)`);
-    assert.equal(l.versaoSinais, sinaisMod.VERSAO_SINAIS);
-    assert.ok(!/[a-zà-ú]/i.test(l.vetor), "o vetor só tem números");
-  }
-});
-await t("★ imagem não tem vetor (perfil-imagem, imagem), nem texto vazio; sem o extrator (ou com saída fora do contrato) o caso fica sem vetor e nada quebra", () => {
-  limpar();
-  const img = reg({ tipo: "perfil-imagem", categoria: "sexual", evidencia: { hash: "c37379279f3d6633", texto: AMEACA } }).codigo;
-  const img2 = reg({ tipo: "imagem", categoria: "gore", serverId: SID2, evidencia: { hash: "c37379279f3d6634", trecho: "uma descrição", texto: AMEACA } }).codigo;
-  for (const c of [img, img2]) assert.deepEqual([linha(c).vetor, linha(c).versaoSinais], [null, null], c);
-  assert.deepEqual(treino.vetorDe("assunto", "   "), { vetor: null, versaoSinais: null });
-  treino._trocarExtrator(null);
-  const sem = reg({ serverId: U(901) }).codigo;
-  assert.equal(linha(sem).vetor, null);
-  for (const torto of [{ VERSAO_SINAIS: "1.x", sinais: () => [[5, 0.5], [3, 0.5]] }, { VERSAO_SINAIS: "1.x", sinais: () => [[1, NaN]] }, { VERSAO_SINAIS: "1.x", sinais: () => [["a", 1]] },
-    { VERSAO_SINAIS: "1.x", sinais: () => Array.from({ length: 2001 }, (_, i) => [i, 0.01]) }, { VERSAO_SINAIS: "versão com espaço", sinais: () => [[1, 1]] }, { VERSAO_SINAIS: "1.x", sinais: () => { throw new Error("x"); } }]) {
-    treino._trocarExtrator(torto);
-    assert.deepEqual(quietoSync(() => treino.vetorDe("assunto", AMEACA)), { vetor: null, versaoSinais: null });
-  }
-  treino._trocarExtrator(sinaisMod);
-});
-function quietoSync(fn) { const o = console.error; console.error = () => {}; try { return fn(); } finally { console.error = o; } }
-await t("★ o vetor só é calculado para o caso que fica (R11): o não sorteado não chama o extrator; a discordância (amostra + segunda análise) chama uma vez só", () => {
-  limpar();
-  let chamadas = 0;
-  treino._trocarExtrator({ VERSAO_SINAIS: sinaisMod.VERSAO_SINAIS, sinais: (x) => { chamadas++; return sinaisMod.sinais(x); } });
-  assert.equal(rev.registrarCaso(caso(), { agora: AGORA, sorteio: () => 0.99 }).codigo, null);
-  assert.equal(chamadas, 0, "não sorteado: nada");
-  reg({ origem: "discordancia", certeza: "baixa", serverId: U(902) });
-  assert.equal(chamadas, 1, "uma vez para os dois registros");
-  const [a, b] = db.filaPorEstado(["registro", "problema"]);
-  assert.equal(a.vetor, b.vetor);
-  treino._trocarExtrator(sinaisMod);
-});
-// (3 nov 2026, P5 revisão) antes: "com 7 dias o texto sai e o VETOR FICA; com 1 ano o vetor sai". agora: a revisão
-// remontou o texto a partir do vetor — ele sai JUNTO com o trecho (7 dias depois do registro), em todo caso, e nunca
-// depois da pessoa (dentro da janela, o `&privacidade apagar` o alcança)
-await t("★ retenção (P5 revisão): o vetor sai JUNTO com o trecho, 7 dias depois do registro — julgado ou não, amostra, segunda análise e staff; antes disso a pessoa continua ligada ao caso", () => {
-  limpar();
-  const velho = AGORA - 8 * DIA, recente = AGORA - 6 * DIA;
-  const j = reg({}, velho).codigo; rev.julgar(j, "certo", { agora: velho + 1000 });
-  const pend = reg({ serverId: U(903) }, velho).codigo;
-  rev.registrarProblema(caso({ serverId: U(904), userId: BIA }), { evento: "quarentena", agora: velho });
-  const novo = reg({ serverId: U(905) }, recente).codigo; rev.julgar(novo, "errou", { agora: recente + 1000 });
-  const p = reg({ serverId: SID2, evidencia: { trecho: GOLPE, texto: GOLPE } }, AGORA - 15 * DIA).codigo;
-  const r = quietoSync(() => rev.reter(AGORA));
-  assert.equal(r.vetores, 4, "o julgado, o pendente e a segunda análise de 8 dias, e o de 15 dias");
-  const l = linha(j);
-  assert.deepEqual([l.trecho, l.link, l.userId, l.serverId, l.servidor, l.canalId, l.msgId, l.vetor, l.versaoSinais], [null, null, null, null, null, null, null, null, null], "o texto, o vetor e a pessoa saem juntos");
-  assert.deepEqual([linha(pend).vetor, linha(pend).trecho], [null, null], "o não julgado também perde o vetor com o trecho");
-  assert.equal(problemas()[0].vetor, null, "a segunda análise também");
-  assert.equal(linha(p), null, "o não julgado de 15 dias saiu");
-  assert.equal(linha(j).veredito, "certo", "o veredito fica (o limiar)");
-  const n = linha(novo);
-  assert.deepEqual([n.vetor, n.userId], [vetorDe(AMEACA), ANA], "6 dias: o vetor vive e o caso ainda está ligado à pessoa");
-  assert.equal(treino.DIAS_VETOR, db.TREINO_DIAS_VETOR); assert.equal(db.TREINO_DIAS_VETOR, db.FILA_DIAS_TRECHO, "o mesmo prazo do trecho, uma fonte só");
-  // o ciclo de 6 h (retencao.limparVencidos) também tira o vetor da fila do dono, sem esperar a rodada; e o da staff (mesmo o que espera)
-  limpar();
-  const k = reg({}, velho).codigo;
-  const sEsp = db.staffInserir({ serverId: SID, tipo: "assunto", categoria: "assunto:politica", userId: ANA, alertaMsgId: "ALV", criadoEm: velho, vetor: vetorDe(ODIO), versaoSinais: sinaisMod.VERSAO_SINAIS, vetorPessoa: "~x" });
-  const sJul = db.staffInserir({ serverId: SID, tipo: "assunto", categoria: "assunto:politica", userId: ANA, alertaMsgId: "ALW", criadoEm: velho, vetor: vetorDe(ODIO), versaoSinais: sinaisMod.VERSAO_SINAIS, vetorPessoa: "~x" });
-  db.staffJulgar(sJul, "certo", velho + 1000);
-  const sNovo = db.staffInserir({ serverId: SID, tipo: "assunto", categoria: "assunto:politica", userId: ANA, alertaMsgId: "ALZ", criadoEm: recente, vetor: vetorDe(ODIO), versaoSinais: sinaisMod.VERSAO_SINAIS, vetorPessoa: "~x" });
-  quietoSync(() => retencao.limparVencidos(AGORA));
-  assert.equal(linha(k).vetor, null, "fila do dono: no ciclo de 6 h");
-  assert.equal(linha(k).trecho !== undefined, true);
-  for (const id of [sEsp, sJul]) assert.deepEqual([db.staffCaso(id).vetor, db.staffCaso(id).vetorPessoa], [null, null], `staff ${id}: 7 dias (antes: 1 ano depois do veredito)`);
-  assert.equal(db.staffCaso(sNovo).vetor, vetorDe(ODIO));
-});
-
-console.log("── 2. a segunda análise: os eventos ──");
-await t("★ detectores discordaram → caso de segunda análise (origem problema, evento discordancia), À PARTE do sorteio, que segue igual", () => {
-  limpar();
-  // não sorteado para a amostra: ainda assim vai à segunda análise
-  const r = rev.registrarCaso(caso({ origem: "discordancia", certeza: "baixa" }), { agora: AGORA, sorteio: () => 0.99 });
-  assert.equal(r.codigo, null, "a amostra continua 100% aleatória");
-  const [p] = problemas();
-  assert.deepEqual([p.origem, p.evento, p.estado, p.tipo, p.categoria, p.userId, p.serverId], ["problema", "discordancia", "problema", "assunto", "assunto:politica", ANA, SID]);
-  assert.equal(p.vetor, vetorDe(AMEACA));
-  assert.equal(db.filaAmostrasDesde(rev.inicioDoDia(AGORA)), 0, "não come o teto da amostra");
-  // a fila desligada não grava nada
-  rev.desligar();
-  assert.equal(rev.registrarProblema(caso(), { evento: "discordancia", agora: AGORA }).codigo, null);
-  rev._ligarParaTestes();
-  assert.equal(rev.registrarProblema(caso(), { evento: "inventado", agora: AGORA }).codigo, null, "evento fora da lista");
-});
-
-// o cenário do automod (como o p1-moderacao): um servidor, um membro que o timeout pode falhar
-function cenario({ editFalha = null, modo = "acumular", escada = "5m,ban" } = {}) {
-  const edicoes = [];
-  const membro = (uid) => ({ id: { server: SID, user: uid }, roles: [], timeout: new Date(Date.now() + 3600e3).toISOString(),
-    edit: async (d) => { if (editFalha && d.timeout) throw editFalha; edicoes.push({ uid, d }); } });
-  const server = { id: SID, ownerId: MOD, roles: new Map(), fetchMember: async (u) => membro(String(u?.id ?? u?.user ?? u)), channels: [], fetchBans: async () => [] };
-  const enviados = [];
-  const ctx = {
-    serverId: SID, PREFIXO: "&", COR: { erro: 1, aviso: 2, mod: 3, sucesso: 4, info: 5 },
-    config: { language: "pt", automod: { punicao: { modo, escada } }, log: {} },
-    sendEmbed: async (_c, e) => { enviados.push(e); return { id: `m${enviados.length}`, react: async () => {} }; },
-    membroTemPermissao: () => true, ehSuperAdmin: () => false,
-  };
-  return { edicoes, server, ctx, enviados };
-}
-let nMsg = 0;
-const mensagem = (texto, uid = ANA) => ({ id: U(41000 + ++nMsg), channelId: C1, content: texto, author: { id: uid, username: "x" }, delete: async () => {} });
-
-await t("★ a punição automática falhou (quarentena) → segunda análise com o trecho seguro, o vetor e a nota de 0 a 1; sem texto, nada", async () => {
-  limpar();
-  const c = cenario({ editFalha: '{"type":"IsElevated"}' });
-  const m = mensagem(`${GOLPE} <@${BIA}>`);
-  await quieto(() => engine._aplicarPunicao(c.ctx, { server: c.server, channel: {}, message: m, userId: ANA, motivo: "conteúdo proibido detectado", nota: 7.5 }));
-  const [p] = problemas();
-  assert.ok(p, "registrado");
-  assert.deepEqual([p.evento, p.tipo, p.categoria, p.nota, p.acao, p.userId, p.serverId, p.msgId], ["quarentena", "mensagem", "sentinela", 0.75, "punido", ANA, SID, m.id]);
-  // (3 nov 2026, P5 revisão) antes: o vetor do texto inteiro. agora: a lembrança guarda só o trecho (R11), e o vetor sai dele
-  assert.equal(p.vetor, vetorDe(p.trecho), "o vetor do trecho seguro");
-  assert.ok(p.trecho.startsWith(GOLPE) && !p.trecho.includes(BIA), "o trecho sem a menção (R9)");
-  // imagem sem texto: nada
-  limpar();
-  await quieto(() => engine._aplicarPunicao(c.ctx, { server: c.server, channel: {}, message: { ...mensagem(""), content: "" }, userId: BIA, motivo: "x", nota: 7 }));
-  assert.equal(problemas().length, 0);
-});
-await t("★ a staff desfez a punição automática (&untimeout e ↩️) → segunda análise com o que o automod viu; a staff decide do mesmo jeito", async () => {
-  limpar();
-  const c = cenario();
-  // o automod silenciou (o 1º degrau da escada) — a lembrança fica só na memória, sem o texto inteiro
-  const LONGO = `${AMEACA} ${"e ".repeat(200)} FIM-SECRETO`;
-  const m = mensagem(LONGO);
-  await quieto(() => engine._aplicarPunicao(c.ctx, { server: c.server, channel: {}, message: m, userId: ANA, motivo: "x", nota: 8, tipo: "assunto", categoria: "assunto:politica" }));
-  assert.ok(c.edicoes.some((e) => e.uid === ANA && e.d.timeout), "silenciou");
-  assert.equal(problemas().length, 0, "punir não é problema");
-  const lembrada = segunda.punicaoLembrada(SID, ANA);
-  // (3 nov 2026, P5 revisão) antes: a lembrança levava o vetor do texto inteiro. agora: só o trecho (sem vetor)
-  assert.ok(lembrada && !JSON.stringify(lembrada).includes("FIM-SECRETO"), "o texto inteiro não fica na memória (só o trecho de até 300)");
-  assert.ok(lembrada.trecho.length <= 300 && lembrada.trecho.startsWith(AMEACA));
-  assert.equal(lembrada.vetor, undefined, "nem o vetor");
-  assert.equal(lembrada._texto, lembrada.trecho, "o vetor, se for preciso, sai do trecho");
-  assert.equal(segunda.MAX, 200, "teto menor na memória (antes: 500)");
-  // a staff tira o silêncio
-  const r = await quieto(() => punir.desfazerTimeout(c.ctx, c.server, ANA, MOD));
-  assert.equal(r.ok, true);
-  assert.ok(c.edicoes.some((e) => e.uid === ANA && e.d.remove?.includes("Timeout")), "a staff desfez de verdade");
-  const [p] = problemas();
-  assert.deepEqual([p.evento, p.tipo, p.categoria, p.nota, p.acao, p.userId, p.serverId], ["desfeita", "assunto", "assunto:politica", 0.8, "punido", ANA, SID]);
-  assert.equal(p.vetor, vetorDe(p.trecho), "o vetor do trecho (P5 revisão; antes: do texto inteiro)");
-  assert.notEqual(p.vetor, vetorDe(LONGO));
-  assert.equal(segunda.punicaoLembrada(SID, ANA), null, "um desfazer, um caso");
-  await quieto(() => punir.desfazerTimeout(c.ctx, c.server, ANA, MOD));
-  assert.equal(problemas().length, 1, "o segundo desfazer não repete");
-  // ↩️ na mensagem do silêncio (o mesmo núcleo do &untimeout)
-  await quieto(() => engine._aplicarPunicao(c.ctx, { server: c.server, channel: {}, message: mensagem(ODIO, BIA), userId: BIA, motivo: "x", nota: 9 }));
-  const msgPunicao = { id: U(777), channelId: C1 };
-  punir.lembrarPunicao(msgPunicao, { serverId: SID, alvoId: BIA, tipo: "timeout", canalId: C1 });
-  const ctxBase = { ...c.ctx, client: { user: { id: "BOT" }, servers: { get: () => c.server }, channels: { get: () => null } }, criarContexto: () => c.ctx };
-  assert.equal(await quieto(() => punir.aoReagirDesfazer(msgPunicao, MOD, encodeURIComponent("↩️"), ctxBase)), true);
-  assert.deepEqual(problemas().map((x) => [x.evento, x.userId, x.categoria]).sort(), [["desfeita", ANA, "assunto:politica"], ["desfeita", BIA, "sentinela"]]);
-});
-await t("★ &unban e `&automod sentinela liberar` também avisam a segunda análise; a punição MANUAL da staff apaga a lembrança (o que ela desfaz depois é dela); o modo só-aviso/apagar não é lembrado", async () => {
-  limpar();
-  const fonte = (f) => fs.readFileSync(f, "utf8");
-  assert.match(fonte("modulos/moderacao/punir.js"), /console\.log\(`\[UNBAN\][^\n]*\n\s+segunda\.aoDesfazer\(serverId, alvoId\);/, "o núcleo do &unban (comando e ↩️)");
-  assert.match(fonte("modulos/moderacao/punir.js"), /console\.log\(`\[UNTIMEOUT\][^\n]*\n\s+segunda\.aoDesfazer\(serverId, alvoId\);/);
-  assert.match(fonte("modulos/moderacao/automod-comandos.js"), /liberarQuarentena\(ctx\.serverId, uid\);\n\s+\(await import\("\.\/segunda-analise\.js"\)\)\.aoDesfazer\(ctx\.serverId, uid\);/);
-  assert.match(fonte("modulos/moderacao/punir.js"), /const ctxAcao = [^\n]*\n[^\n]*\n\s+segunda\.esquecerPunicao\(ctx\.serverId \?\? server\.id, alvoId\);\n\n\s+if \(tipo === "warn"\)/, "antes de qualquer punição manual");
-  // o comportamento
-  segunda.lembrarPunicao({ tipo: "mensagem", categoria: "sentinela", serverId: SID, userId: CAIO, evidencia: { texto: GOLPE, trecho: GOLPE } });
-  segunda.esquecerPunicao(SID, CAIO);
-  assert.equal(segunda.aoDesfazer(SID, CAIO), null);
-  segunda.lembrarPunicao({ tipo: "mensagem", categoria: "sentinela", serverId: SID, userId: CAIO, evidencia: { texto: GOLPE, trecho: GOLPE } });
-  assert.equal(segunda.aoDesfazer(SID2, CAIO), null, "outro servidor: nada");
-  assert.match(segunda.aoDesfazer(SID, CAIO)?.codigo ?? "", rev.CODIGO);
-  for (const modo of ["avisar", "apagar"]) {
-    const c = cenario({ modo });
-    await quieto(() => engine._aplicarPunicao(c.ctx, { server: c.server, channel: {}, message: mensagem(GOLPE, BIA), userId: BIA, motivo: "x", nota: 8 }));
-    assert.equal(segunda.punicaoLembrada(SID, BIA), null, modo);
-  }
-  // o ✅ da staff (podeAplicar) não é punição automática
-  const c = cenario();
-  await quieto(() => engine._aplicarPunicao(c.ctx, { server: c.server, channel: {}, message: mensagem(GOLPE, BIA), userId: BIA, motivo: "x", nota: 8, podeAplicar: () => true, origemBan: "manual" }));
-  assert.equal(segunda.punicaoLembrada(SID, BIA), null, "decisão da staff");
-  // memória com teto e validade
-  for (let i = 0; i < segunda.MAX + 20; i++) segunda.lembrarPunicao({ tipo: "imagem", categoria: "gore", serverId: SID, userId: U(10000 + i), evidencia: { hash: "c37379279f3d6633" } });
-  assert.equal(segunda._tamanho(), segunda.MAX);
-  segunda.lembrarPunicao({ tipo: "mensagem", categoria: "sentinela", serverId: SID, userId: CAIO, evidencia: { texto: GOLPE } }, { agora: AGORA - segunda.VALIDADE_MS - 1 });
-  assert.equal(segunda.punicaoLembrada(SID, CAIO, AGORA), null, "passou da validade (a mesma do ↩️)");
-});
-await t("★ a staff marcou ❌ num alerta → segunda análise (o trecho vem da MEMÓRIA, nunca do banco; o vetor, do caso); o ✅ não vai; a decisão da staff fica", async () => {
-  limpar();
-  const enviadosStaff = [];
-  const ctx = { serverId: SID, config: { language: "pt", automod: { antiScam: { alertChannelId: ALERTA } }, log: {} }, COR: {},
-    client: { channels: { get: (id) => (id === ALERTA ? { id: ALERTA, serverId: SID } : null) } },
-    sendEmbed: async (_c, e) => { enviadosStaff.push(e); return { id: U(600 + enviadosStaff.length), react: async () => {} }; } };
-  const alertar = (uid, texto) => quieto(() => st.alertar({ ctx, server: { id: SID }, embed: { title: "x", description: "y" },
-    caso: { tipo: "assunto", categoria: "assunto:politica", userId: uid, canalId: C1, msgId: M1, nota: 0.55, certeza: "media", parte: "ataque", evidencia: { texto: `${texto} <@${MOD}>` } } }));
-  const a = await alertar(ANA, AMEACA), b = await alertar(BIA, GOLPE);
-  const linhaA = db.staffCaso(a.id);
-  assert.equal(linhaA.vetor, vetorDe(`${AMEACA} <@${MOD}>`), "o vetor feito no alerta, enquanto o texto existe");
-  assert.equal(linhaA.certeza, "media");
-  assert.ok(!JSON.stringify(cru.prepare("SELECT * FROM staff_casos").all()).includes("sexta"), "o banco da staff continua sem o texto");
-  const juiz = { ctx, server: { id: SID }, quem: MOD, mod: { decisaoDaStaff: async () => "nada" } };
-  await quieto(() => st.julgar(db.staffCaso(b.id), "certo", juiz));
-  assert.equal(problemas().length, 0, "o ✅ não vai ao dono");
-  await quieto(() => st.julgar(db.staffCaso(a.id), "errou", juiz));
-  const [p] = problemas();
-  assert.deepEqual([p.evento, p.tipo, p.categoria, p.certeza, p.nota, p.acao, p.userId, p.serverId], ["staff-errou", "assunto", "assunto:politica", "media", 0.55, "alertado", ANA, SID]);
-  assert.equal(p.vetor, linhaA.vetor);
-  assert.equal(p.trecho, `${AMEACA} @…`, "o trecho seguro (sem a menção), da memória");
-  assert.equal(db.staffCaso(a.id).veredito, "errou", "a decisão da staff fica");
-  assert.equal(st._trechos().size, 0, "julgado: sai da memória");
-  // sem a memória (reiniciou): vai sem trecho, com o vetor do banco
-  limpar();
-  const c2 = await alertar(CAIO, ODIO);
-  st._zerar();
-  await quieto(() => st.julgar(db.staffCaso(c2.id), "errou", juiz));
-  assert.deepEqual([problemas()[0].trecho, problemas()[0].vetor], [null, vetorDe(`${ODIO} <@${MOD}>`)]);
-});
-
-console.log("── 3. teto, cartão e veredito ──");
-await t("★ teto diário próprio (REVISAO_PROBLEMAS_POR_DIA, padrão 10): registrados e enviados; não come o teto da amostra; a mesma pessoa e o mesmo problema não repetem em 24 h; inválido derruba o configurar", async () => {
-  limpar();
-  assert.equal(rev.problemasPorDia(), 10);
-  await comEnv({ REVISAO_PROBLEMAS_POR_DIA: "3" }, () => {
-    for (let i = 0; i < 6; i++) rev.registrarProblema(caso({ userId: U(2000 + i) }), { evento: "discordancia", agora: AGORA + i });
-    assert.equal(problemas().length, 3, "no máximo 3 hoje");
-    rev.registrarProblema(caso({ userId: U(2100) }), { evento: "discordancia", agora: AGORA + DIA });
-    assert.equal(problemas().length, 4, "amanhã, de novo");
-    assert.equal(rev.escolherProblemas({ agora: AGORA + DIA }).length, 3);
-  });
-  limpar();
-  rev.registrarProblema(caso(), { evento: "discordancia", agora: AGORA });
-  rev.registrarProblema(caso(), { evento: "discordancia", agora: AGORA + 1000 });
-  rev.registrarProblema(caso(), { evento: "quarentena", agora: AGORA + 2000 });
-  rev.registrarProblema(caso(), { evento: "discordancia", agora: AGORA + DIA + 1 });
-  assert.deepEqual(problemas().map((p) => p.evento), ["discordancia", "quarentena", "discordancia"]);
-  // os enviados da segunda análise não contam no teto da amostra (e vice-versa)
-  db.filaAtualizar(problemas()[0].codigo, { estado: "enviado", enviadoEm: AGORA });
-  assert.equal(db.filaEnviadosDesde(rev.inicioDoDia(AGORA)), 0);
-  assert.equal(db.filaEnviadosDesde(rev.inicioDoDia(AGORA), { problema: true }), 1);
-  for (const ruim of ["0", "101", "dez", "2.5"]) await comEnv({ REVISAO_PROBLEMAS_POR_DIA: ruim }, () => assert.throws(() => rev.conferirEnv(), /REVISAO_PROBLEMAS_POR_DIA/));
-  // (3 nov 2026, P5 revisão) e no máximo 3 por servidor por dia (um servidor não enche a segunda análise sozinho)
-  limpar();
-  assert.equal(rev.PROBLEMAS_TETO_SERVIDOR, 3);
-  for (let i = 0; i < 5; i++) rev.registrarProblema(caso({ userId: U(2200 + i) }), { evento: "quarentena", agora: AGORA + i });
-  for (let i = 0; i < 2; i++) rev.registrarProblema(caso({ userId: U(2300 + i), serverId: SID2 }), { evento: "quarentena", agora: AGORA + 10 + i });
-  assert.deepEqual([SID, SID2].map((sv) => problemas().filter((p) => p.serverId === sv).length), [3, 2]);
-  rev.registrarProblema(caso({ userId: U(2400) }), { evento: "quarentena", agora: AGORA + DIA });
-  assert.equal(problemas().filter((p) => p.serverId === SID).length, 4, "amanhã, de novo");
-  rev._ligarParaTestes();
-});
-await t("★ cartão próprio na DM: 🔁 Segunda análise, o porquê, cor própria, ✅/❌ — nos 3 idiomas; a rodada manda a amostra e, à parte, a segunda análise", async () => {
-  limpar();
-  rev.registrarProblema(caso(), { evento: "desfeita", agora: AGORA });
-  const p = problemas()[0];
-  const semMarcas = (x) => String(x).replace(/[\u2063\u2064]/g, "");   // as marcas de tradução do tr()
-  const e = (lang) => { const x = rev.embedDoCaso(p, { config: { language: lang } }); return { ...x, title: semMarcas(x.title), description: semMarcas(x.description) }; };
-  assert.match(e("pt").title, new RegExp(`^🔁 Segunda análise · ${p.codigo} · assunto · assunto:politica$`));
-  assert.match(e("en").title, /^🔁 Second review · /); assert.match(e("es").title, /^🔁 Segundo análisis · /);
-  assert.match(e("pt").description, /\*\*Por quê\*\* a staff desfez a punição automática/);
-  assert.match(e("en").description, /\*\*Why\*\* the staff undid the automatic punishment/);
-  assert.match(e("es").description, /\*\*Por qué\*\* el staff deshizo el castigo automático/);
-  assert.match(e("pt").description, /\*\*Origem\*\* segunda análise/);
-  assert.match(e("pt").description, /✅ o bot acertou · ❌ errou/);
-  assert.equal(e("pt").colour, "#E67E22");
-  assert.notEqual(rev.embedDoCaso(reg({ serverId: SID2 }) && db.filaPorEstado(["registro"])[0]).colour, "#E67E22", "a amostra fica com a cor dela");
-  for (const [ev, re] of [["staff-errou", /marcou ❌ no alerta/], ["discordancia", /os detectores discordaram/], ["quarentena", /a punição falhou \(quarentena\)/]]) assert.match(rev.embedDoCaso({ ...p, evento: ev }).description, re);
-  // a rodada: o resumo, a amostra e a segunda análise, cada caso com ✅ e ❌
-  const msgs = [];
-  rev._ligarParaTestes();
-  const antes = rev._trocarEnvioParaTestes(async (_dm, emb) => { msgs.push(emb); return { id: U(800 + msgs.length), react: async (x) => { (msgs.at(-1).reacoes ??= []).push(decodeURIComponent(x)); } }; });
-  try {
-    const r = await quieto(() => rev.rodadaDiaria({ agora: AGORA + 3600e3 }));
-    assert.ok(r.enviados.includes(p.codigo));
-    const cartao = msgs.find((m) => m.title?.startsWith("🔁"));
-    assert.ok(cartao && cartao.reacoes.join("") === "✅❌");
-    assert.equal(db.filaCaso(p.codigo).estado, "enviado", "não é apagado com a amostra não escolhida");
-    assert.equal(db.filaEnviadosDesde(rev.inicioDoDia(AGORA), { problema: true }), 1);
-  } finally { rev._trocarEnvioParaTestes(antes); }
-});
-await t("★ o veredito da segunda análise NÃO AGE (R13): ✅/❌ do dono só grava e confirma (P4.2); nenhuma punição, nenhum desfazer, o caso da staff fica como ela decidiu; não entra no acerto nem no limiar global", async () => {
-  limpar();
-  const c = cenario();
-  // um ❌ da staff vira segunda análise
-  const id = db.staffInserir({ serverId: SID, tipo: "assunto", categoria: "assunto:politica", nota: 0.55, userId: ANA, alertaMsgId: "AL1", criadoEm: AGORA, vetor: vetorDe(AMEACA), versaoSinais: sinaisMod.VERSAO_SINAIS });
-  await quieto(() => st.julgar(db.staffCaso(id), "errou", { ctx: { config: {}, serverId: SID }, server: { id: SID }, quem: MOD, mod: { decisaoDaStaff: async () => null } }));
-  const p = problemas()[0];
-  const editados = [];
-  rev._ligarParaTestes({ editar: async (canal, msg, emb) => { editados.push(emb); } });
-  db.filaAtualizar(p.codigo, { estado: "enviado", enviadoEm: AGORA, dmCanalId: "DM-TESTE", dmMsgId: "DMX" });
-  const staffAntes = JSON.stringify(db.staffCaso(id));
-  assert.equal(await quieto(() => rev.aoReagir("DMX", DONO, "✅", { canalId: "DM-TESTE", agora: AGORA + 5000 })), true);
-  const j = db.filaCaso(p.codigo);
-  assert.deepEqual([j.estado, j.veredito, j.violacao], ["julgado", "certo", 1], "o bot alertou e o dono disse que acertou: violação");
-  assert.match(editados[0].title, /^✔️ 🔁 Segunda análise · /, "a mensagem do caso confirma (P4.2)");
-  assert.equal(JSON.stringify(db.staffCaso(id)), staffAntes, "a decisão da staff não muda");
-  assert.equal(c.edicoes.length, 0, "ninguém punido nem liberado");
-  const fonte = fs.readFileSync("modulos/moderacao/revisao.js", "utf8");
-  assert.doesNotMatch(fonte, /aplicarPunicao|desfazer(Ban|Timeout)|tirarTimeout|banir\(|staffJulgar|staffReabrir/, "a fila do dono não tem como agir");
-  // o "discordaram" em que o bot não agiu: ✅ = não agir estava certo
-  rev.registrarProblema(caso({ acao: "nenhuma", serverId: SID2 }), { evento: "discordancia", agora: AGORA });
-  const d = problemas().find((x) => x.evento === "discordancia");
-  assert.equal(rev.julgar(d.codigo, "certo", { agora: AGORA + 1 }).violacao, 0);
-  // o acerto medido e o limiar são da amostra aleatória
-  assert.deepEqual(rev.acertoPorCategoria(AGORA + DIA), []);
-  // (P5 revisão) servidores diferentes: o teto de 3 por servidor
-  for (let i = 0; i < 30; i++) { rev.registrarProblema(caso({ userId: U(3000 + i), serverId: U(5000 + i), nota: 0.6 }), { evento: "quarentena", agora: AGORA + 10 + i }); }
-  await comEnv({ REVISAO_PROBLEMAS_POR_DIA: "100" }, () => { for (let i = 0; i < 30; i++) rev.registrarProblema(caso({ userId: U(3000 + i), serverId: U(5000 + i), nota: 0.6 }), { evento: "quarentena", agora: AGORA + 10 + i }); });
-  for (const x of problemas().filter((y) => !y.veredito)) rev.julgar(x.codigo, "errou", { agora: AGORA + 100 });
-  assert.ok(problemas().filter((x) => x.veredito).length >= 20);
-  assert.deepEqual(rev.recalcularLimiares(AGORA + DIA), [], "a segunda análise não mexe no limiar global");
-  await esperarArquivo();
-});
-
-console.log("── 4. o arquivo da bateria (contrato 3) ──");
-const CAMPOS = ["id", "uso", "origem", "categoria", "rotulo", "certeza", "nota", "versaoSinais", "vetor", "julgadoEm"];
-async function cenarioArquivo() {
-  limpar();
-  // dono: amostra (✅) e segunda análise (❌); staff: ✅ e ❌; imagem julgada (sem vetor); um caso sem veredito
-  const a = reg({ categoria: "assunto:politica", certeza: "alta", nota: 0.9, acao: "punido" }, AGORA).codigo;
-  rev.julgar(a, "certo", { agora: AGORA + 1000 });
-  rev.registrarProblema(caso({ userId: BIA, evidencia: { trecho: GOLPE, texto: GOLPE }, acao: "punido", categoria: "sentinela", tipo: "mensagem", certeza: "alta", nota: 0.75 }), { evento: "desfeita", agora: AGORA });
-  const p = problemas()[0].codigo;
-  rev.julgar(p, "errou", { agora: AGORA + 2000 });
-  const img = reg({ tipo: "perfil-imagem", categoria: "sexual", serverId: SID2, evidencia: { hash: "c37379279f3d6633", link: "https://cdn.stoatusercontent.com/avatars/" + U(999) } }).codigo;
-  rev.julgar(img, "certo", { agora: AGORA + 3000 });
-  reg({ serverId: U(950), evidencia: { trecho: ODIO, texto: ODIO } });
-  const s1 = db.staffInserir({ serverId: SID, tipo: "assunto", categoria: "assunto:religiao", nota: 0.5, certeza: "baixa", userId: CAIO, alertaMsgId: "ALS1", criadoEm: AGORA, vetor: vetorDe(ODIO), versaoSinais: sinaisMod.VERSAO_SINAIS });
-  const s2 = db.staffInserir({ serverId: SID2, tipo: "perfil-texto", categoria: "perfil-texto:sexual", nota: 0.6, userId: ANA, alertaMsgId: "ALS2", criadoEm: AGORA, vetor: vetorDe(AMEACA), versaoSinais: sinaisMod.VERSAO_SINAIS, vetorPessoa: pseudonimo(ANA) });
-  const juiz = { ctx: { config: {}, serverId: SID }, server: { id: SID }, quem: MOD, mod: { decisaoDaStaff: async () => null } };
-  await quieto(() => st.julgar({ ...db.staffCaso(s1) }, "certo", { ...juiz, agora: AGORA + 4000 }));
-  await quieto(() => st.julgar({ ...db.staffCaso(s2) }, "errou", { ...juiz, agora: AGORA + 5000 }));
-  await esperarArquivo();
-  return { a, p, img, s1, s2 };
-}
-await t("★ bateria-treino.jsonl na pasta do banco: exatamente os campos do contrato, na ordem; dono = treino (amostra | problema), staff = medir; só julgado com vetor; do mais velho ao mais novo", async () => {
-  const { a, p, s1, s2 } = await cenarioArquivo();
-  const ls = linhasArq();
-  for (const l of ls) assert.deepEqual(Object.keys(l), CAMPOS, JSON.stringify(l).slice(0, 80));
-  const semVetor = ls.map(({ vetor, ...r }) => r);
-  const V = sinaisMod.VERSAO_SINAIS;
-  // o ❌ da staff em s2 também virou segunda análise (sem veredito ainda: fora do arquivo)
-  assert.deepEqual(semVetor, [
-    { id: a, uso: "treino", origem: "amostra", categoria: "assunto:politica", rotulo: "violacao", certeza: "alta", nota: 0.9, versaoSinais: V, julgadoEm: new Date(AGORA + 1000).toISOString() },
-    { id: p, uso: "treino", origem: "problema", categoria: "sentinela", rotulo: "ok", certeza: "alta", nota: 0.75, versaoSinais: V, julgadoEm: new Date(AGORA + 2000).toISOString() },
-    { id: `S${s1}`, uso: "medir", origem: "staff", categoria: "assunto:religiao", rotulo: "violacao", certeza: "baixa", nota: 0.5, versaoSinais: V, julgadoEm: new Date(AGORA + 4000).toISOString() },
-    { id: `S${s2}`, uso: "medir", origem: "staff", categoria: "perfil-texto:sexual", rotulo: "ok", certeza: null, nota: 0.6, versaoSinais: V, julgadoEm: new Date(AGORA + 5000).toISOString() },
-  ]);
-  assert.deepEqual(ls[0].vetor, sinaisMod.sinais(AMEACA), "o vetor é o do contrato 1");
-  assert.deepEqual(ls[1].vetor, sinaisMod.sinais(GOLPE));
-  assert.deepEqual(ls[2].vetor, sinaisMod.sinais(ODIO));
-  assert.ok(fs.readFileSync(ARQ, "utf8").endsWith("}\n"), "cada linha termina em \\n");
-  assert.equal(ls.filter((l) => l.uso === "treino").every((l) => l.origem !== "staff"), true, "a staff nunca vira treino");
-  assert.equal(treino.ARQUIVO, "bateria-treino.jsonl");
-});
-await t("★ NENHUM dado pessoal no arquivo: nem texto, nem trecho, nem pedaço de palavra, nem ID de pessoa/canal/mensagem/servidor, nem pseudônimo, nem link, nem o alerta", async () => {
-  await cenarioArquivo();
-  const txt = fs.readFileSync(ARQ, "utf8");
-  const pseudos = cru.prepare("SELECT DISTINCT servidor FROM revisao_casos WHERE servidor IS NOT NULL").all().map((r) => r.servidor);
-  assert.ok(pseudos.length, "havia pseudônimo no banco");
-  for (const proibido of [ANA, BIA, CAIO, MOD, DONO, SID, SID2, C1, M1, "ALS1", "ALS2", ...pseudos, "stoatusercontent", "https", "sexta", "cripto", "praga", "Ana", "@…",
-    ...AMEACA.split(/\s+/).filter((w) => w.length >= 4), ...GOLPE.split(/\s+/).filter((w) => w.length >= 4), ...ODIO.split(/\s+/).filter((w) => w.length >= 4)]) {
-    assert.ok(!txt.toLowerCase().includes(String(proibido).toLowerCase()), `"${proibido}" no arquivo`);
-  }
-  for (const l of linhasArq()) {
-    assert.ok(!/serv|user|pessoa|canal|chan|msg|mensag|trecho|texto|link|hash|impress|dm/i.test(Object.keys(l).join(",")), "nenhum campo a mais");
-    assert.match(l.id, /^(S\d+|[B-DF-HJ-NP-TV-XZ][2-9][B-DF-HJ-NP-TV-XZ]{2}[2-9])$/, "o id é o código do caso");
-  }
-  // o vetor guardado que não é só número não entra (nada de campo injetado)
-  assert.equal(treino.linhaDoArquivo({ codigo: "K7FQ2", estado: "julgado", origem: "amostra", categoria: "x", violacao: 1, versaoSinais: "1.a", julgadoEm: AGORA, vetor: '[[1,0.5]],"texto":"oi"' }, "dono"), null);
-  assert.equal(treino.linhaDoArquivo({ id: 1, veredito: "certo", categoria: "x", versaoSinais: "1.a", julgadoEm: AGORA, vetor: null }, "staff"), null);
-});
-await t("★ atômico: temporário na mesma pasta + rename (inode novo), sem .tmp sobrando; o leitor do arquivo velho o lê inteiro; pedidos durante a escrita viram UMA escrita a mais; sem nada, o arquivo existe vazio; banco em memória: null", async () => {
-  limpar();
-  assert.equal(await treino.reescrever({ forcar: true }), true);
-  assert.equal(fs.readFileSync(ARQ, "utf8"), "", "sem caso: vazio");
-  await cenarioArquivo();
-  const textoAntes = fs.readFileSync(ARQ, "utf8"), inoAntes = fs.statSync(ARQ).ino;
-  const fd = fs.openSync(ARQ, "r");
-  const j = reg({ serverId: U(960), evidencia: { trecho: ODIO, texto: ODIO } }).codigo;
-  const p1 = treino.reescrever(), p2 = treino.reescrever(), p3 = treino.reescrever();
-  assert.equal(p1, p2); assert.equal(p2, p3, "a mesma escrita em andamento");
-  rev.julgar(j, "certo", { agora: AGORA + 9000 });
-  await p1; await esperarArquivo();
-  const velho = Buffer.alloc(textoAntes.length + 10);
-  const lidos = fs.readSync(fd, velho, 0, velho.length, 0); fs.closeSync(fd);
-  assert.equal(velho.subarray(0, lidos).toString("utf8"), textoAntes, "o leitor antigo continua com o arquivo velho, inteiro");
-  assert.notEqual(fs.statSync(ARQ).ino, inoAntes, "arquivo novo no lugar (rename)");
-  assert.equal(linhasArq().at(-1).id, j, "o veredito novo entrou");
-  assert.deepEqual(fs.readdirSync(DIR).filter((f) => /^\.bateria-treino\.jsonl\..*\.tmp$/.test(f)), []);
-  assert.equal(await treino.reescrever(), "igual", "nada mudou: não regrava");
-  const src = fs.readFileSync("modulos/moderacao/treino.js", "utf8");
-  // (3 nov 2026, P5 revisão) antes: `fh = await open(tmp, "wx", 0o644)`. agora: o temporário nasce síncrono (o gancho de saída do
-  // core/temporarios.js o apaga sempre — um open assíncrono na fila podia criá-lo depois e deixá-lo órfão), e é reaberto r+
-  assert.match(src, /closeSync\(openSync\(tmp, "wx", 0o644\)\);\n\s+fh = await open\(tmp, "r\+"\);[\s\S]*await fh\.sync\(\);[\s\S]*await rename\(tmp, join\(pasta, ARQUIVO\)\);/);
-  assert.ok(src.indexOf("temporarios.abrir(") < src.indexOf("closeSync(openSync(tmp"), "marcado antes de nascer");
-  // (3 nov 2026, P5, integração) antes: `const tmp = join(pasta, …)`; agora: o mesmo nome, marcado em core/temporarios.js
-  // (o process.exit no meio da escrita não deixa o temporário órfão — p5-integracao)
-  assert.match(src, /const tmp = temporarios\.abrir\(join\(pasta, `\.\$\{ARQUIVO\}\.\$\{process\.pid\}\.\$\{aleatorio\.sufixo\(8\)\}\.tmp`\)\);/);
-});
-await t("★ quem regrava: o veredito do dono, o da staff com vetor, o `&privacidade apagar` e a limpeza (só se mudou); teto de linhas (os mais recentes); o vetor vencido sai do arquivo", async () => {
-  await cenarioArquivo();
-  assert.equal(linhasArq().length, 4);
-  // a retenção (a da fila, na rodada; a da staff, no ciclo de 6 h — retencao.limparVencidos): o vetor vencido sai
-  const T = AGORA + 10000 + treino.DIAS_VETOR * DIA;
-  quietoSync(() => rev.reter(T));
-  await esperarArquivo();
-  assert.deepEqual(linhasArq().map((l) => l.origem), ["staff", "staff"], "o vetor do dono venceu e saiu do arquivo");
-  // o arquivo nunca leva vetor de mais de 7 dias, mesmo que a limpeza do banco ainda não tenha passado
-  await cenarioArquivo();
-  assert.equal(await treino.reescrever({ agora: AGORA + 10000 + treino.DIAS_VETOR * DIA }), true);
-  assert.deepEqual(linhasArq(), [], "só vetor vivo");
-  assert.ok(cru.prepare("SELECT COUNT(*) n FROM revisao_casos WHERE vetor IS NOT NULL").get().n > 0, "(o banco ainda não limpou)");
-  quietoSync(() => rev.reter(AGORA + 10000 + treino.DIAS_VETOR * DIA)); await esperarArquivo();
-  quietoSync(() => retencao.limparVencidos(AGORA + 10000 + treino.DIAS_VETOR * DIA));
-  quietoSync(() => retencao.limparVencidos(T));
-  await new Promise((r) => setTimeout(r, 50)); await esperarArquivo();
-  assert.deepEqual(linhasArq().map((l) => l.origem), [], "7 dias depois do registro (P5 revisão; antes: 1 ano): dono e staff saíram");
-  // teto: os mais recentes
-  await cenarioArquivo();
-  treino._trocarTeto(2);
-  await treino.reescrever({ forcar: true });
-  assert.deepEqual(linhasArq().map((l) => l.origem), ["staff", "staff"], "os 2 mais recentes");
-  treino._trocarTeto(treino.TETO);
-  assert.equal(treino.TETO, 20000);
-  // o veredito da staff SEM vetor (imagem) não pede escrita
-  const src = fs.readFileSync("modulos/moderacao/casos-staff.js", "utf8");
-  assert.match(src, /if \(caso\.vetor\) treino\.pedirReescrita\(\);/);
-  assert.match(fs.readFileSync("modulos/moderacao/revisao.js", "utf8"), /if \(caso\.vetor\) treino\.pedirReescrita\(\);   \/\/ \(P5\)/);
-});
-await t("★ `&privacidade apagar` continua tirando a pessoa dos casos (amostra e segunda análise) — e agora o vetor dela, a lembrança da segunda análise e o trecho do alerta na memória; o arquivo é regravado sem ela", async () => {
-  await cenarioArquivo();
-  // ANA: amostra julgada (ainda com ela: < 7 dias) e o ❌ da staff que virou segunda análise; uma lembrança de punição
-  segunda.lembrarPunicao({ tipo: "mensagem", categoria: "sentinela", serverId: SID, userId: ANA, evidencia: { texto: GOLPE } });
-  assert.ok(linhasArq().some((l) => l.origem === "amostra"));
-  const antes = retencao.dadosDaPessoa(ANA);
-  assert.ok(antes.find((x) => x.id === "revisao").n >= 2, "a amostra e a segunda análise dela");
-  assert.deepEqual(antes.find((x) => x.id === "revisao").rotulo, { pt: "casos na amostra e na segunda análise do dono do bot (o caso fica, sem você)",
-    en: "cases in the bot owner's sample and second review (the case stays, without you)", es: "casos en la muestra y el segundo análisis del dueño del bot (el caso queda, sin ti)" }, "o que a pessoa vê na confirmação");
-  const codigos = cru.prepare("SELECT codigo FROM revisao_casos WHERE userId = ?").all(ANA).map((r) => r.codigo);
-  assert.ok(codigos.length >= 2);
-  retencao.dadosDaPessoa(ANA, { apagar: true });
-  await retencao._depoisDeApagar.pronto;
-  const dela = cru.prepare("SELECT * FROM revisao_casos WHERE userId = ?").all(ANA);
-  assert.equal(dela.length, 0, "ela saiu dos casos");
-  const casosDela = codigos.map((c) => db.filaCaso(c));
-  assert.ok(casosDela.every((c) => c && c.trecho === null && c.servidor === null && c.canalId === null && c.msgId === null && c.vetor === null && c.versaoSinais === null), "o caso fica, sem ela: sem trecho, pseudônimo nem vetor");
-  assert.ok(casosDela.some((c) => c.origem === "problema"), "inclusive a segunda análise");
-  // (3 nov 2026, P5 revisão) o julgado da staff já perdeu o userId; dentro dos 7 dias, o pseudônimo leva ao vetor dela
-  assert.deepEqual(cru.prepare("SELECT vetor, vetorPessoa, userId FROM staff_casos WHERE alertaMsgId IS NULL AND categoria = 'perfil-texto:sexual'").all(), [{ vetor: null, vetorPessoa: null, userId: null }]);
-  assert.ok(!linhasArq().some((l) => l.categoria === "perfil-texto:sexual"), "a linha da staff dela saiu do arquivo");
-  assert.ok(linhasArq().some((l) => l.categoria === "assunto:religiao"), "a de outra pessoa fica");
-  assert.equal(segunda.punicaoLembrada(SID, ANA), null, "a memória da segunda análise a esqueceu");
-  assert.ok(!linhasArq().some((l) => l.origem === "amostra"), "o arquivo foi regravado sem o vetor dela");
-  assert.ok(linhasArq().some((l) => l.origem === "problema"), "o caso de BIA continua");
-  // o trecho do alerta que espera, na memória, também sai
-  const ctx = { serverId: SID, config: { language: "pt", automod: { antiScam: { alertChannelId: ALERTA } }, log: {} }, COR: {},
-    client: { channels: { get: () => ({ id: ALERTA, serverId: SID }) } }, sendEmbed: async () => ({ id: U(690), react: async () => {} }) };
-  await quieto(() => st.alertar({ ctx, server: { id: SID }, embed: {}, caso: { tipo: "assunto", categoria: "assunto:politica", userId: CAIO, canalId: C1, msgId: M1, nota: 0.5, evidencia: { texto: ODIO } } }));
-  assert.equal(st._trechos().size, 1);
-  assert.equal(cru.prepare("SELECT vetorPessoa FROM staff_casos ORDER BY id DESC LIMIT 1").get().vetorPessoa, pseudonimo(CAIO), "o alerta guarda o pseudônimo (HMAC com o segredo), nunca o ID, para depois do veredito");
-  retencao.dadosDaPessoa(CAIO, { apagar: true });
-  await retencao._depoisDeApagar.pronto;
-  assert.equal(st._trechos().size, 0);
-});
-
-// (3 nov 2026, P5 revisão) a revisão independente remontou o texto a partir do vetor. Aqui: com o vetor vivo, o ataque
-// de candidatos acha as palavras (por isso o vetor é tratado como o texto); depois de 7 dias não há vetor nenhum —
-// nem no banco nem no arquivo — e o mesmo ataque não acha nada. E os números não entram no vetor.
-await t("★ reconstruir o texto pelo JSONL: com o vetor vivo, palavras candidatas aparecem; depois de 7 dias não há vetor (banco nem arquivo) e nada é achado; números viram marcador", async () => {
-  limpar();
-  const SEGREDO = "rua das flores 123, me liga 11 98765-4321 ou paga até sexta";
-  const { codigo } = reg({ serverId: U(970), evidencia: { trecho: SEGREDO, texto: SEGREDO } }, AGORA - 6 * DIA);
-  rev.julgar(codigo, "certo", { agora: AGORA - 6 * DIA + 1000 });
-  await treino.reescrever({ forcar: true });
-  const DIM = sinaisMod.DIMENSOES;
-  const atacar = () => {
-    const indices = new Set(linhasArq().flatMap((l) => l.vetor.map(([i]) => i)));
-    for (const c of cru.prepare("SELECT vetor FROM revisao_casos WHERE vetor IS NOT NULL UNION ALL SELECT vetor FROM staff_casos WHERE vetor IS NOT NULL").all()) for (const [i] of JSON.parse(c.vetor)) indices.add(i);
-    return ["rua", "flores", "liga", "paga", "sexta", "banana", "teclado"].filter((w) => indices.has(sinaisMod.fnv1a(`w:${w}`) & (DIM - 1)));
-  };
-  const achadas = atacar();
-  assert.ok(["rua", "flores", "liga", "paga", "sexta"].every((w) => achadas.includes(w)), `com o vetor vivo, o ataque acha as palavras (${achadas})`);
-  assert.equal(linhasArq().length, 1);
-  // números: o telefone não entra (dois telefones diferentes dão o mesmo vetor)
-  assert.deepEqual(sinaisMod.sinais("me liga 11 98765-4321"), sinaisMod.sinais("me liga 21 91234-0000"));
-  assert.match(sinaisMod.normalizar("pix 123.456.789-00"), /^pix qqnumero qqnumero qqnumero qqnumero$/);
-  assert.notEqual(sinaisMod.VERSAO_SINAIS, "1.c9055195", "a versão mudou com o marcador de número (o vetor de antes não vale)");
-  // 7 dias depois do registro: a limpeza (rodada ou ciclo de 6 h) e o arquivo
-  const depois = AGORA + DIA + 1;
-  quietoSync(() => rev.reter(depois)); quietoSync(() => retencao.limparVencidos(depois));
-  await new Promise((r) => setTimeout(r, 50)); await esperarArquivo();
-  await treino.reescrever({ forcar: true, agora: depois });
-  assert.equal(fs.readFileSync(ARQ, "utf8"), "", "o arquivo não tem linha nenhuma");
-  assert.equal(cru.prepare("SELECT COUNT(*) n FROM revisao_casos WHERE vetor IS NOT NULL").get().n, 0, "nem o banco");
-  assert.deepEqual(atacar(), [], "o mesmo ataque não acha nada");
-  assert.equal(linha(codigo).veredito, "certo", "o veredito continua (o limiar)");
-});
-
-console.log("── 5. documentos ──");
-// (3 nov 2026, P5 revisão) antes: "1 ano; 20 000 no arquivo; não é anonimização perfeita". agora: permite reconstruir → 7 dias
-await t("★ PRIVACIDADE.md: a impressão de treino (pedaços de palavra por hash, números viram marcador; PERMITE RECONSTRUIR a mensagem → o prazo do texto, 7 dias, em todo caso; o que fica é o modelo, sem garantia formal de anonimato), a segunda análise (10/dia, 3 por servidor) e a staff só medindo — nos 3 idiomas", () => {
-  const p = fs.readFileSync("PRIVACIDADE.md", "utf8");
-  const uma = p.replace(/\n  /g, " ");
-  const linhaDe = (re) => p.split("\n").find((l) => re.test(l)) ?? "";
-  const imp = { pt: linhaDe(/^\| \*\*Impressão de treino\*\*/), en: linhaDe(/^\| \*\*Training fingerprint\*\*/), es: linhaDe(/^\| \*\*Huella de entrenamiento\*\*/) };
-  const seg = { pt: linhaDe(/^\| \*\*Segunda análise do dono do bot\*\*/), en: linhaDe(/^\| \*\*Bot owner's second review\*\*/), es: linhaDe(/^\| \*\*Segundo análisis del dueño del bot\*\*/) };
-  // (3 nov 2026, P5 revisão) antes: "não é anonimização perfeita: uma frase curta pode ser adivinhada", 1 ano, 20 000 no
-  // arquivo. agora: a verdade — ela permite reconstruir a mensagem, por isso o prazo do texto (7 dias); o que fica é o
-  // modelo (pesos somados), sem garantia formal de anonimato; números viram marcador
-  for (const [l, res] of Object.entries({
-    pt: [/passados por hash para números; menções, links, IDs e números \(telefone, valores\) viram marcadores antes/, /imagem não tem/, /\*\*Ela permite reconstruir a mensagem\*\* \(testando pedaços candidatos\), por isso é tratada como o próprio texto/, /Os casos julgados pelo dono \*\*treinam\*\* o classificador de texto; os julgados pela staff \*\*só medem\*\* o acerto, nunca treinam/, /não guarda as linhas nem as impressões: soma tudo no treino e as descarta/, /O que fica é o \*\*modelo\*\* \(pesos somados de muitos casos\), que não guarda os casos um a um — mas \*\*não há garantia formal de anonimato\*\* \(numa rodada com um só caso novo, ele pesa sozinho\)/, /o mesmo prazo do trecho: \*\*7 dias\*\* depois do registro, em todo caso \(amostra, segunda análise e staff\); `&privacidade apagar` a apaga enquanto ela existir \|$/],
-    en: [/hashed into numbers; mentions, links, IDs and numbers \(phone numbers, amounts\) become placeholders first/, /images have none/, /\*\*It can be used to rebuild the message\*\* \(by trying candidate pieces\), so it's treated as the text itself/, /Cases judged by the owner \*\*train\*\* the text classifier; those judged by the staff \*\*only measure\*\* accuracy, never train/, /doesn't keep the lines or the fingerprints: it adds everything into the training and discards them/, /What remains is the \*\*model\*\* \(weights summed over many cases\), which doesn't keep cases one by one — but \*\*there's no formal guarantee of anonymity\*\* \(in a run with a single new case, that case weighs alone\)/, /the same period as the excerpt: \*\*7 days\*\* after it's recorded, in every case \(sample, second review and staff\); `&privacy delete` deletes it while it exists \|$/],
-    es: [/pasados por hash a números; menciones, enlaces, IDs y números \(teléfono, importes\) se vuelven marcadores antes/, /las imágenes no tienen/, /\*\*Permite reconstruir el mensaje\*\* \(probando trozos candidatos\), por eso se trata como el propio texto/, /Los casos juzgados por el dueño \*\*entrenan\*\* el clasificador de texto; los juzgados por el staff \*\*solo miden\*\* el acierto, nunca entrenan/, /no guarda las líneas ni las huellas: lo suma todo en el entrenamiento y las descarta/, /Lo que queda es el \*\*modelo\*\* \(pesos sumados de muchos casos\), que no guarda los casos uno a uno — pero \*\*no hay garantía formal de anonimato\*\* \(en una ronda con un solo caso nuevo, ese caso pesa solo\)/, /el mismo plazo que el fragmento: \*\*7 días\*\* después del registro, en todo caso \(muestra, segundo análisis y staff\); `&privacidad borrar` la borra mientras exista \|$/],
-  })) for (const re of res) assert.match(imp[l], re, `${l}: ${re}`);
-  assert.doesNotMatch(uma, /Não é anonimização perfeita|isn't perfect anonymization|No es una anonimización perfecta|1 ano\*\* depois|1 year\*\* after|1 año\*\* después|do vetor não se reconstrói/);
-  // (12 nov 2026, P7) antes: "trecho, link e impressão de treino: 7 dias" e "fica só a impressão/hash". agora: a impressão do TEXTO
-  // (`m1:`) também sai em 7 dias (em texto curto ela remonta o texto — deteccao B3); do julgado fica só o hash da imagem
-  for (const re of [/\| trecho, link, impressão do texto e impressão de treino: \*\*7 dias\*\*/, /\| excerpt, link, text fingerprint and training fingerprint: \*\*7 days\*\*/, /\| fragmento, enlace, huella del texto y huella de entrenamiento: \*\*7 días\*\*/,
-    /Caso julgado: depois de 7 dias fica só o hash da imagem, a categoria, a nota e o veredito/, /Judged case: after 7 days only the image hash, the category, the score and the verdict remain/, /Caso juzgado: después de 7 días solo quedan el hash de la imagen, la categoría, la nota y el veredicto/]) assert.match(p, re);
-  assert.doesNotMatch(p, /não permite reconstruir o texto|can't rebuild the text|no permite reconstruir el texto/, "a impressão do texto não é mais descrita como irreversível");
-  assert.match(fs.readFileSync("modulos/moderacao/texto-sinais.js", "utf8"), /\(3 nov 2026, P5 revisão\) ATENÇÃO — antes este comentário dizia "do vetor não se reconstrói a\n\/\/ mensagem"\. É falso/, "o comentário do extrator diz a verdade");
-  for (const [l, res] of Object.entries({
-    // (3 nov 2026, P5 revisão) + "e 3 por servidor"; a lembrança só com o trecho (antes: "o trecho e a impressão de treino")
-    pt: [/a staff desfez uma punição automática da Judy \(`&unban`, `&untimeout`, ↩️, liberar\), marcou ❌ num alerta, os detectores discordaram ou a punição falhou \(quarentena\) — no máximo 10 por dia e 3 por servidor/, /\*\*só na memória do processo\*\* \(só o trecho, nunca o texto inteiro nem a impressão de treino\), por até 7 dias ou até ela reiniciar/, /também só na memória, até 14 dias \(para o caso do ❌\)/, /os mesmos prazos da amostra/],
-    en: [/the staff undid an automatic punishment by Judy \(`&unban`, `&untimeout`, ↩️, release\), marked ❌ on an alert, the detectors disagreed or the punishment failed \(quarantine\) — at most 10 a day and 3 per server/, /\*\*only in the process memory\*\* \(only the excerpt, never the whole text or the training fingerprint\), for up to 7 days or until she restarts/, /also only in memory, up to 14 days \(for the ❌ case\)/, /the same periods as the sample/],
-    es: [/el staff deshizo un castigo automático de Judy \(`&unban`, `&untimeout`, ↩️, liberar\), marcó ❌ en una alerta, los detectores discreparon o el castigo falló \(cuarentena\) — como máximo 10 al día y 3 por servidor/, /\*\*solo en la memoria del proceso\*\* \(solo el fragmento, nunca el texto entero ni la huella de entrenamiento\), hasta 7 días o hasta que se reinicie/, /también solo en la memoria, hasta 14 días \(para el caso del ❌\)/, /los mismos plazos que la muestra/],
-  })) for (const re of res) assert.match(seg[l], re, `${l}: ${re}`);
-  // os números do texto são os do código
-  // (3 nov 2026, P5 revisão) antes: TREINO_DIAS_VETOR 365. agora: 7 (= o trecho)
-  assert.equal(treino.TETO, 20000); assert.equal(db.TREINO_DIAS_VETOR, 7); assert.equal(segunda.VALIDADE_MS, 7 * DIA); assert.equal(st.TRECHOS_VALIDADE_MS, db.STAFF_DIAS_PENDENTE * DIA);
-  assert.equal(rev.problemasPorDia(), 10);
-  for (const re of [/tira você dos casos da amostra e da segunda análise do dono do bot \(com a impressão de treino deles\)/, /removes you from the cases in the bot owner's sample and second review \(with their training fingerprint\)/, /te saca de los casos de la muestra y del segundo análisis del dueño del bot \(con su huella de entrenamiento\)/]) assert.match(uma, re);
-  // nada diz que é anônimo de verdade
-  assert.doesNotMatch(uma, /totalmente anônim|fully anonymous|completamente anónim|impossível adivinhar|impossible to guess|imposible adivinar/);
-  for (const l of p.split("\n")) if (/^(- |  )/.test(l) && /segunda análise|second review|segundo análisis|impressão de treino|training fingerprint|huella de entrenamiento/.test(l)) assert.ok([...l].length <= 90, l);
-});
-await t("★ .env.example e a ajuda do `&caso` (pt/en/es): REVISAO_PROBLEMAS_POR_DIA e a segunda análise (🔁) que só treina e não desfaz nada", async () => {
-  const ex = fs.readFileSync(".env.example", "utf8");
-  assert.match(ex, /\n#REVISAO_AMOSTRA=0\.02\n# Casos da segunda análise que chegam por DM ao dono do bot por dia \(1–100\), à parte da amostra\.\n[\s\S]{0,300}nunca age\.\n#REVISAO_PROBLEMAS_POR_DIA=10\n/);
-  for (const f of ["README.md", "README.pt-BR.md", "README.es.md"]) assert.match(fs.readFileSync(f, "utf8"), /\| `REVISAO_PROBLEMAS_POR_DIA` \| `10` \| Casos da segunda análise que chegam por DM ao dono do bot por dia \(1–100\), à parte da amostra\. \|/, f);
-  assert.doesNotMatch(ex, /^REVISAO_PROBLEMAS_POR_DIA=/m);
-  const { default: reg } = await import("./modulos/comandos/caso.js");
-  const d = reg.ajuda.desc;
-  assert.match(d.pt, /🔁 \*\*Segunda análise\*\* — à parte da amostra, até `REVISAO_PROBLEMAS_POR_DIA` casos por dia que deram problema[\s\S]*Esse veredito só treina: não entra no acerto nem no limiar, e não desfaz nada/);
-  assert.match(d.en, /🔁 \*\*Second review\*\* — apart from the sample, up to `REVISAO_PROBLEMAS_POR_DIA` cases a day that went wrong[\s\S]*That verdict only trains: it doesn't count toward accuracy or the threshold, and undoes nothing/);
-  assert.match(d.es, /🔁 \*\*Segundo análisis\*\* — aparte de la muestra, hasta `REVISAO_PROBLEMAS_POR_DIA` casos al día que salieron mal[\s\S]*Ese veredicto solo entrena: no cuenta para el acierto ni el umbral, y no deshace nada/);
-  for (const l of ["pt", "en", "es"]) assert.match(d[l], /classificador de texto|text classifier|clasificador de texto/, l);
-  // `&caso` sozinho mostra o teto da segunda análise
-  assert.match(fs.readFileSync("modulos/moderacao/revisao-comando.js", "utf8"), /enviados hoje \*\*\$\{s\.hoje\}\/\$\{s\.teto\}\*\* · 🔁 \*\*\$\{s\.problemasHoje\}\/\$\{s\.tetoProblemas\}\*\*/);
-});
-
-treino._trocarExtrator(EXTRATOR);
-rev.desligar();
-console.log(`\nP5 DADOS: ${ok} ok, ${falhou} falha(s)`);
-process.exit(falhou ? 1 : 0);
-};
-
 SUITES["p5-sinais"] = async () => {
 // (P5, 3 nov 2026, área sinais) A bateria de 3 nov: o julgamento quase não pega ameaça/ódio sem
 // palavrão (nota 0), disfarces derrubam mais, e os motivos de ruído saem em português num servidor
@@ -25293,42 +23816,6 @@ await t("★ servidor em inglês: o toque, o aviso e o que vai ao banco saem em 
   assert.match(aviso.texto, /please avoid excessive CAPS \*\(warning 1\)\*/);
   assert.equal(db.lerPunicao("01SRVP5", autor)?.motivo, "please avoid excessive CAPS", "o banco guarda o texto que a staff de lá lê");
 });
-await t("★ (pedido do coordenador) a punição automática leva `tipo` e `categoria` à segunda análise: a família do sentinela, `automod:<motivo>` nas regras", async () => {
-  const segunda = await import("./modulos/moderacao/segunda-analise.js");
-  // a família que mais somou (o classificador vai para a da classe dele)
-  const cat = (txt, classes) => sc.categoriaDoConteudo(sc.analisarConteudo(txt, { classes }).features);
-  assert.equal(cat("paga até sexta ou vai se arrepender"), "ameaca");
-  assert.equal(cat("vou mandar o endereço da sua mãe pro grupo"), "ameaca");
-  assert.equal(cat("ganhe dinheiro fácil, chama no privado bit.ly/x"), "golpe");
-  assert.equal(cat("bom dia"), "sentinela");
-  // (3 nov 2026, P5 revisão, R3) antes: "bom dia" + classe odio → "odio". Agora o classificador sozinho não soma
-  // nada, então a categoria fica "sentinela"; junto de outro sinal, os pontos dele vão para a família da classe
-  assert.equal(cat("bom dia", { odio: 0.9 }), "sentinela");
-  assert.equal(sc.categoriaDoConteudo({ link_encurtador: 1, classe_odio: 1, classificador: 3 }), "odio");
-  assert.equal(sc.categoriaDoConteudo({ link_encurtador: 1, classe_chocante: 1, classificador: 3 }), "chocante");
-  assert.equal(cat("se você não pagar até sexta eu vazo suas fotos"), "ameaca");
-  for (const c of ["ameaca", "golpe", "sentinela", "odio", "chocante", "adulto", "grave", "automod:caps", "automod:risadatitulo", "automod:massspam"]) assert.match(c, /^[a-z0-9][a-z0-9:_-]{0,39}$/);
-  // pelo runAutomod: o sentinela (acumular, sem rede) e uma regra de ruído
-  await quieto(() => cl.carregar(gravar(BOM2)));
-  const config = cfg("pt", (am) => { sentinelaAlta(am); am.antiScam.punicao = { modo: "acumular" }; am.antiCaps.enabled = true; am.punicao.modo = "acumular"; });
-  // (a segunda análise só guarda IDs válidos do Stoat: 26 caracteres Crockford)
-  const SIDC = "01SRVP5CAT000000000000000Z", a1 = "01KP5CAT00000000000000000A", a2 = "01KP5CAT00000000000000000B";
-  assert.equal((await rodar(FRASE.ameaca, { config, autor: a1, sid: SIDC })).apagou, true);
-  const c1 = segunda.punicaoLembrada(SIDC, a1);
-  assert.equal(c1?.categoria, "ameaca", JSON.stringify(c1)); assert.equal(c1?.tipo, "mensagem");
-  const estado = novoEstado();
-  await rodar("ISTO E UM TEXTO TODO EM CAIXA ALTA GRITANDO", { config, estado, autor: a2, sid: SIDC });   // o toque não pune
-  assert.equal(segunda.punicaoLembrada(SIDC, a2), null);
-  await rodar("OUTRO TEXTO TODO EM CAIXA ALTA AQUI GRITANDO", { config, estado, autor: a2, sid: SIDC });
-  const c2 = segunda.punicaoLembrada(SIDC, a2);
-  assert.equal(c2?.categoria, "automod:caps"); assert.equal(c2?.tipo, "mensagem");
-  const src = fs.readFileSync("modulos/moderacao/automod-engine.js", "utf8");
-  assert.equal((src.match(/return (barrar|punirRuido)\(/g) ?? []).length, (src.match(/return (barrar|punirRuido)\([^\n]*qual\(/g) ?? []).length, "toda punição de regra passa a chave");
-  // (13 nov 2026, P7b) antes: terminava em `categoriaDoConteudo(r.features) });`. agora: + `amostra: true` (a decisão do
-  // sentinela também vai à amostra diária do dono) — o tipo e a categoria continuam indo à segunda análise
-  // (coordenador, 13 nov) antes: terminava em `amostra: true });`. agora: `amostra: !r.grave` (o grave não vai à DM do dono)
-  assert.match(src, /motivo: motivoDe\("conteudo"\), nota: r\.nota, grave: r\.grave,\n\s+tipo: "mensagem", categoria: categoriaDoConteudo\(r\.features\),\n[^\n]*\n[^\n]*\n\s+amostra: !r\.grave \}\);/);
-});
 await t("★ servidor em espanhol: idem em espanhol (caps, caracteres invisíveis, emoji, menções)", async () => {
   const config = cfg("es", (am) => { capsLigado("avisar")(am); am.antiCaracteres.enabled = true; am.antiEmoji = { ...(am.antiEmoji ?? {}), enabled: true, maxEmojis: 5 }; am.antiMassMention.enabled = true; am.antiMassMention.maxMentions = 2; });
   const casos = [
@@ -25435,7 +23922,9 @@ await t("★ relatório por hora: a linha do tempo do automod da hora do relató
   assert.doesNotMatch(r.description, /Automod/);
   tempo.registrar("total", 2, desde + 5); tempo.registrar("total", 4, desde + 6); tempo.registrar("total", 99, ate + 5);
   r = await quieto(() => rel.gerar({ client: { servers: new Map() }, cfg: {}, ate, esvaziar: false }));
-  assert.match(r.description, /\n\n⏱️ \*\*Automod:\*\* 2 msg · p50 2\.\d ms · p95 4\.\d ms · máx 4\.0 ms$/, "só a hora do relatório (não a atual)");
+  // (24 nov 2026, P8) depois da linha do tempo pode vir a da moderação do dia em números (o que ficou no lugar do resumo da amostra do dono)
+  assert.match(r.description, /\n\n⏱️ \*\*Automod:\*\* 2 msg · p50 2\.\d ms · p95 4\.\d ms · máx 4\.0 ms(\n\n🛡️ \*\*[^\n*]+:\*\* [^\n]*)?$/, "só a hora do relatório (não a atual)");
+  assert.doesNotMatch(r.description.split("🛡️")[1] ?? "", /[0-9A-HJKMNP-TV-Z]{26}|<[@#]/, "a linha da moderação é só números");
   assert.equal(r.vazio, true, "a hora sem evento continua vazia (pularVazias segue valendo)");
   assert.equal(rel.linhaDoTempo(ate - 10 * tempo.HORA), null);
   // (3 nov 2026, P5 revisão) antes: sempre em português; agora no idioma do dono (o do servidor dele)
@@ -25685,34 +24174,6 @@ await t("★ o processo sai no meio de uma escrita (process.exit, como o SIGTERM
   assert.equal(r.status, 0, r.stderr);
   assert.ok(!fs.existsSync(a), "o marcado saiu"); assert.ok(fs.existsSync(b), "o fechado não é com o gancho");
   fs.rmSync(b);
-});
-await t("★ treino.js de verdade: process.exit no meio da escrita do bateria-treino.jsonl não deixa .tmp; o código marca e desmarca o temporário", () => {
-  const pasta = path.join(DIR, "filho");
-  let pegos = 0;
-  for (let i = 0; i < 5; i++) {
-    const r = filho(`import fs from "node:fs";
-      const db = await import("./modulos/core/db.js"); db.abrirBanco(process.env.DB_PATH);
-      const treino = await import("./modulos/moderacao/treino.js");
-      const pasta = ${JSON.stringify(pasta)};
-      treino.reescrever({ forcar: true });
-      let n = 0;
-      const olhar = () => {
-        if (fs.readdirSync(pasta).some((f) => f.endsWith(".tmp"))) { console.log("no meio"); process.exit(0); }
-        if (++n > 200000) { console.log("terminou antes"); process.exit(0); }
-        setImmediate(olhar);
-      };
-      olhar();`);
-    assert.equal(r.status, 0, r.stderr);
-    if (/no meio/.test(r.stdout)) pegos++;
-    assert.deepEqual(fs.readdirSync(pasta).filter((f) => f.endsWith(".tmp")), [], `rodada ${i}: ${r.stdout}`);
-  }
-  assert.ok(pegos >= 1, "nenhuma das 5 saídas pegou a escrita no meio");
-  const src = ler("modulos/moderacao/treino.js");
-  assert.match(src, /const tmp = temporarios\.abrir\(join\(pasta, `\.\$\{ARQUIVO\}\.\$\{process\.pid\}\.\$\{aleatorio\.sufixo\(8\)\}\.tmp`\)\);/);
-  assert.match(src, /\} finally \{ temporarios\.fechar\(tmp\); \}/);
-  assert.match(ler("modulos/moderacao/indice-dominios.js"), /const tmp = temporarios\.abrir\(alvo \+ "\.tmp"\);[\s\S]{0,200}\} finally \{ temporarios\.fechar\(tmp\); \}/);
-  // o runner confere /tmp depois da rodada
-  assert.match(ler("testes.mjs"), /let tmpOrfaos = temporariosDoBot\(\)\.filter\(\(f\) => !TMP_ANTES\.has\(f\)\);/);
 });
 
 console.log("── PRIVACIDADE: o classificador e o tempo do automod ──");
@@ -27055,7 +25516,10 @@ await t("★ o que FICA depois do apagar é contado (avisos, silêncio de perfil
   // do ticket dela, com telefone); a linha do ticket fica, e continua contada no que fica (logo abaixo)
   assert.equal(antes.ticketsMotivo, 1); assert.equal(apagou.ticketsMotivo, 1);
   assert.deepEqual(cru().prepare("SELECT autorId, motivo FROM tickets WHERE serverId = ? ORDER BY numero").all(SP).map((x) => [x.autorId, x.motivo]), [[PES, ""], [OUTRA, "outro"]]);
-  assert.deepEqual(Object.fromEntries(ret.dadosDaPessoa(PES).map((g) => [g.id, g.n])), { xp: 0, economia: 0, revisao: 0, staff: 0, paginas: 0, ticketsMotivo: 0 });
+  // (24 nov 2026, P8) antes: também `revisao: 0` (os casos dela na amostra do dono) e `staff: 0`. agora: a amostra saiu, o grupo
+  // não existe; e a tabela dos casos da staff só nasce com o primeiro alerta (antes, o arquivo de treino a criava na limpeza) —
+  // neste banco nunca houve alerta, então o grupo `staff` não aparece (com a tabela, aparece: suíte p3a-integracao)
+  assert.deepEqual(Object.fromEntries(ret.dadosDaPessoa(PES).map((g) => [g.id, g.n])), { xp: 0, economia: 0, paginas: 0, ticketsMotivo: 0 });
   assert.deepEqual(Object.fromEntries(ret.oQueFica(PES).map((g) => [g.id, g.n])), fica, "o que fica, fica — e continua contado");
 });
 await t("★ `&privacidade` mostra o que o apagar não apaga, com a contagem, nos 3 idiomas; quem não tem nada vê a tela de sempre; a tela do apagar diz tudo o que fica", async () => {
@@ -27126,9 +25590,8 @@ if (off) { D.now = () => real() + off;
     assert.equal(r.status, 0, `+${dias} dias: ${(r.stdout + r.stderr).split("\n").filter((l) => /❌/.test(l)).slice(0, 4).join(" | ")}`);
     assert.match(r.stdout, /P3A FILA: \d+ ok, 0 falha/);
   }
-  const fonte = ler("testes.mjs");
-  const i = fonte.indexOf('await t("★ fila desligada (sem configurar, ou REVISAO_* inválido)');
-  assert.match(fonte.slice(i, i + 1500), /const velho = Date\.now\(\) - 9 \* DIA;/, "o caso velho é relativo ao relógio real");
+  // (24 nov 2026, P8) antes: conferia também que o "caso velho" do teste da fila desligada era relativo ao relógio real — esse teste
+  // saiu com a fila do dono; a suíte (agora a herança e o limiar da staff) continua tendo de passar com o relógio deslocado
 });
 await t("★ limpeza: o que era sobra do chat IA e do RPG saiu do repositório, e nada o cita", () => {
   for (const f of ["REFATORACAO.md", "modulos/economia/README.md", "scripts/baixar-modelos.sh", "scripts/medir-modelos.sh"]) assert.equal(fs.existsSync(f), false, f);
@@ -27151,13 +25614,8 @@ process.exit(falhou ? 1 : 0);
 // p7-amostra  (P7, segunda parte, 13 nov 2026) — decisões do dono depois da revisão geral
 // ═══════════════════════════════════════════════════════════════════════════
 SUITES["p7-amostra"] = async () => {
-// Uma regressão por mudança (R3), com os dois lados (o que passou a acontecer E o que continua barrado):
-//   1. a fração das decisões (REVISAO_AMOSTRA_DECISOES) e a das não punidas (REVISAO_AMOSTRA);
-//   2. o sorteio justo do dia (reservatório), as duas classes e os tetos;
-//   3. a escolha do dia em rodízio entre servidores;
-//   4. as fontes ligadas de ponta a ponta pelo runAutomod: sentinela, anti-ódio, alerta à staff, mensagem não
-//      punida, imagem — e o que NÃO vai (regra fixa, staff, fila desligada); os temas e o perfil continuam;
-//   5. R13, privacidade e retenção dos casos novos; a linha de diagnóstico (`&servidores`, resumo diário);
+// (24 nov 2026, P8) As partes 1 a 5 testavam a amostra diária do dono (frações, sorteio do dia, rodízio, fontes, R13 e o
+// diagnóstico): saíram com ela — o que as substitui (nenhuma DM ao dono, só números) está na suíte `p8-conformidade`. Ficam:
 //   6. tickets no `&privacidade` (ver e apagar) e a PRIVACIDADE nos 3 idiomas;
 //   7. deploy-stoat.sh (testes por padrão) e atualizar-minipc.sh (CI do GitHub antes de atualizar).
 // As frases são sintéticas e brandas: bastam as palavras que os detectores procuram.
@@ -27183,520 +25641,9 @@ const db = await import("./modulos/core/db.js");
 await quieto(() => db.abrirBanco(process.env.DB_PATH));
 const store = await import("./modulos/core/config-store.js");
 const { pseudonimo } = await import("./modulos/core/pseudonimo.js");
-const sc = await import("./modulos/moderacao/scorecard.js");
-const engine = await import("./modulos/moderacao/automod-engine.js");
-const imagem = await import("./modulos/moderacao/imagem.js");
-const rev = await import("./modulos/moderacao/revisao.js");
-const st = await import("./modulos/moderacao/casos-staff.js");
-const treino = await import("./modulos/moderacao/treino.js");
-const segunda = await import("./modulos/moderacao/segunda-analise.js");
-const confianca = await import("./modulos/moderacao/confianca.js");
-const { ConstrutorIndice } = await import("./modulos/moderacao/indice-dominios.js");
 const cru = db.getDb();
-
-const DIA = 86400e3;
 const S = (n) => `01HAM${String(n).padStart(21, "0")}`;   // servidor (ULID válido: sem I, L, O, U)
 const P = (n) => `01HPE${String(n).padStart(21, "0")}`;   // pessoa
-const D0 = Math.floor(Date.now() / DIA) * DIA + 30 * DIA; // um dia (UTC) só destes testes
-const limpar = () => { db.filaPorEstado("amostra"); db.staffContarJulgados("x"); for (const tb of ["revisao_casos", "revisao_limiares", "revisao_estado", "staff_casos", "staff_limiares"]) cru.exec(`DELETE FROM ${tb}`);
-  rev._zerar(); st._zerar(); treino._zerar(); segunda._zerar(); rev._ligarParaTestes(); rev._trocarSorteio(() => 0); };
-const linhas = (onde = "1 = 1", ...p) => cru.prepare(`SELECT * FROM revisao_casos WHERE ${onde} ORDER BY criadoEm, codigo`).all(...p);
-const contador = () => JSON.parse(db.filaEstado("amostrasDoDia") ?? "null");
-let nCaso = 0;
-const caso = (x = {}) => ({ tipo: "mensagem", categoria: "golpe", serverId: S(1), userId: P(++nCaso), origem: "detector", certeza: "alta", nota: 0.8, acao: "punido",
-  evidencia: { texto: `frase de teste numero ${nCaso}`, trecho: `frase de teste numero ${nCaso}` }, detector: "teste", ...x });
-const naoPunida = (x = {}) => caso({ origem: "amostra", acao: "nenhuma", certeza: "baixa", categoria: "sentinela", nota: 0.1, ...x });
-const reg = (x, sorteio = () => 0, agora = D0) => rev.registrarCaso(x, { agora, sorteio }).codigo;
-// um gerador com semente (o teste estatístico dá sempre o mesmo resultado)
-const semente = (s) => () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
-
-// ── 1. as frações ────────────────────────────────────────────────────────────
-console.log("── 1. as frações ──");
-await t("★ a decisão (punida, alertada) entra por REVISAO_AMOSTRA_DECISOES, padrão 1 = todas (antes: 2% — 1 em 50 chegava); a que terminou em \"nenhuma\" e a não punida seguem nos 2%", async () => {
-  limpar();
-  assert.equal(rev.fracaoDasDecisoes(), 1); assert.equal(rev.fracaoDaAmostra(), 0.02);
-  // o pior sorteio possível (0,999…) ainda deixa a decisão entrar — de qualquer fonte
-  for (const [i, x] of [{ tipo: "mensagem", acao: "punido" }, { tipo: "assunto", categoria: "assunto:politica", acao: "punido" }, { tipo: "imagem", categoria: "imagem:gore", acao: "alertado", evidencia: {} },
-    { tipo: "perfil-texto", categoria: "sexual", acao: "alertado" }, { tipo: "mensagem", origem: "discordancia", acao: "punido" }].entries()) {
-    const c = reg(caso({ ...x, serverId: S(10 + i) }), () => 0.999);
-    assert.ok(c, JSON.stringify(x)); assert.equal(db.filaCaso(c).estado, "registro");
-  }
-  // o detector olhou e não fez nada: 2%, como antes
-  assert.equal(reg(caso({ acao: "nenhuma", serverId: S(20) }), () => 0.5), null);
-  assert.equal(reg(caso({ acao: "nenhuma", serverId: S(20) }), () => 0.021), null);
-  assert.ok(reg(caso({ acao: "nenhuma", serverId: S(20) }), () => 0.019));
-  // a não punida: o sorteio é do `amostrar` (2%)
-  assert.equal(rev.amostrar({ serverId: S(21) }, { agora: D0, sorteio: () => 0.021 }), false);
-  assert.equal(rev.amostrar({ serverId: S(21) }, { agora: D0, sorteio: () => 0.019 }), true);
-});
-await t("★ REVISAO_AMOSTRA_DECISOES: 0 = nenhuma decisão entra; 0,3 sorteia; fora de 0–1 ou torto → a fila fica desligada no boot e o detector nunca quebra", async () => {
-  limpar();
-  await comEnv({ REVISAO_AMOSTRA_DECISOES: "0" }, () => { assert.equal(reg(caso({ serverId: S(30) }), () => 0), null); assert.ok(reg(naoPunida({ serverId: S(30) })), "a não punida não depende desta fração"); });
-  await comEnv({ REVISAO_AMOSTRA_DECISOES: "0.3" }, () => { assert.equal(reg(caso({ serverId: S(31) }), () => 0.3), null); assert.ok(reg(caso({ serverId: S(31) }), () => 0.29)); });
-  for (const ruim of ["2", "-0.1", "metade", "1e3"]) {
-    await comEnv({ REVISAO_AMOSTRA_DECISOES: ruim }, async () => {
-      assert.throws(() => rev.conferirEnv(), /REVISAO_AMOSTRA_DECISOES/, ruim);
-      let r; const { log } = await comLog(() => { r = rev.registrarCaso(caso({ serverId: S(32) }), { agora: D0, sorteio: () => 0 }); });
-      assert.deepEqual(r, { codigo: null }, ruim); assert.match(log.join("\n"), /\[REVISAO:registrar\].*REVISAO_AMOSTRA_DECISOES/);
-      // no boot: `configurar` lança e a fila fica desligada (nada é gravado)
-      rev._zerar();
-      await quieto(() => assert.throws(() => rev.configurar({ client: null, enviar: async () => null }), /REVISAO_AMOSTRA_DECISOES/));
-      assert.deepEqual(rev.registrarCaso(caso({ serverId: S(33) }), { agora: D0, sorteio: () => 0 }), { codigo: null });
-      rev._ligarParaTestes();
-    });
-  }
-  assert.equal(linhas("serverId IN (?, ?)", S(32), S(33)).length, 0);
-  // a variável está documentada onde o dono a procura
-  assert.match(ler(".env.example"), /\n#REVISAO_AMOSTRA_DECISOES=1\n/);
-  for (const f of ["README.md", "README.pt-BR.md", "README.es.md"]) assert.match(ler(f), /\| `REVISAO_AMOSTRA_DECISOES` \| `1` \|/, f);
-});
-
-// ── 2. o sorteio justo do dia ────────────────────────────────────────────────
-console.log("── 2. o sorteio justo do dia ──");
-await t("★ com o teto do servidor cheio a vaga é sorteada: quem ganha entra NO LUGAR de uma guardada (que sai do banco na hora), quem perde não é guardado — nunca mais de 3 por servidor", async () => {
-  limpar();
-  const tres = [1, 2, 3].map(() => reg(caso()));
-  assert.ok(tres.every(Boolean));
-  assert.equal(reg(caso(), () => 0.999), null, "4ª do dia, sorteio ruim: fica de fora");
-  assert.deepEqual(linhas().map((l) => l.codigo).sort(), [...tres].sort());
-  const quinta = reg(caso(), () => 0);   // 5ª do dia, sorteio bom: entra, e uma das guardadas sai
-  assert.ok(quinta);
-  const agora = linhas().map((l) => l.codigo);
-  assert.equal(agora.length, rev.AMOSTRA_TETO_SERVIDOR); assert.ok(agora.includes(quinta));
-  const saiu = tres.filter((c) => !agora.includes(c));
-  assert.equal(saiu.length, 1, "exatamente uma das três perdeu a vaga"); assert.equal(db.filaCaso(saiu[0]), null, "e foi apagada do banco na hora");
-  const k = contador();
-  assert.equal(k.total, 3); assert.equal(k.porServidor[pseudonimo(S(1))], 3); assert.deepEqual(k.vistos.porServidor[pseudonimo(S(1))], [5, 0], "5 decisões passaram pelo sorteio hoje");
-  assert.ok(!JSON.stringify(k).includes(S(1)), "o contador guarda o pseudônimo, nunca o ID do servidor");
-});
-await t("★ a que já foi ao dono (enviada, julgada) não perde a vaga; com as 3 enviadas, ninguém mais entra naquele dia — e no dia seguinte recomeça", async () => {
-  limpar();
-  const [a, b, c] = [1, 2, 3].map(() => reg(caso()));
-  db.filaAtualizar(a, { estado: "enviado", enviadoEm: D0 }); await rev.julgar(b, "certo", { agora: D0 });
-  const nova = reg(caso(), () => 0);
-  assert.ok(nova); assert.equal(db.filaCaso(c), null, "só a que ainda não foi ao dono podia sair");
-  assert.ok(db.filaCaso(a) && db.filaCaso(b));
-  db.filaAtualizar(nova, { estado: "enviado", enviadoEm: D0 });
-  assert.equal(reg(caso(), () => 0), null); assert.equal(rev.amostrar({ serverId: S(1) }, { agora: D0, sorteio: () => 0 }), false);
-  assert.equal(linhas().length, 3);
-  assert.ok(reg(caso(), () => 0.999, D0 + DIA), "amanhã há vaga de novo");
-});
-await t("★ justo de verdade: em 400 dias com 12 decisões por dia, cada posição de chegada fica com a vaga em ~3/12 das vezes (antes: as 3 primeiras do dia em 100%, as outras 9 em 0%)", async () => {
-  limpar();
-  const DIAS = 400, POR_DIA = 12, ficou = new Array(POR_DIA).fill(0), rnd = semente(20261113);
-  for (let d = 0; d < DIAS; d++) {
-    const agora = D0 + (100 + d) * DIA;
-    const cods = [];
-    for (let i = 0; i < POR_DIA; i++) cods.push(reg(caso({ evidencia: {} }), rnd, agora + i * 60e3));
-    const guardados = new Set(linhas("criadoEm >= ?", agora).map((l) => l.codigo));
-    assert.equal(guardados.size, 3, `dia ${d}`);
-    cods.forEach((c, i) => { if (c && guardados.has(c)) ficou[i]++; });
-    cru.exec("DELETE FROM revisao_casos");
-  }
-  // esperado 100 de 400 em cada posição (desvio ~8,7): a faixa 60–140 é folgada (4,6 desvios)
-  for (let i = 0; i < POR_DIA; i++) assert.ok(ficou[i] >= 60 && ficou[i] <= 140, `posição ${i}: ${ficou[i]}/400 — ${ficou.join(",")}`);
-  assert.equal(ficou.reduce((a, b) => a + b, 0), DIAS * 3);
-});
-await t("★ duas classes: a decisão toma a vaga de uma não punida (deixando uma no servidor) e depois disputa só com decisões; a não punida só disputa com não punida — e tem sempre a vaga dela", async () => {
-  limpar();
-  const n = [1, 2, 3].map(() => reg(naoPunida()));
-  const conta = () => ({ d: linhas("acao <> 'nenhuma'").length, n: linhas("acao = 'nenhuma'").length });
-  assert.deepEqual(conta(), { d: 0, n: 3 });
-  // decisão com o PIOR sorteio: entra assim mesmo, no lugar de uma não punida (as decisões são raras: não podem sumir)
-  assert.ok(reg(caso(), () => 0.999)); assert.deepEqual(conta(), { d: 1, n: 2 });
-  assert.ok(reg(caso(), () => 0.999)); assert.deepEqual(conta(), { d: 2, n: 1 });
-  // a última não punida do servidor fica: a 3ª decisão disputa com as outras decisões (sorteio ruim: fora; bom: entra)
-  assert.equal(reg(caso(), () => 0.999), null); assert.deepEqual(conta(), { d: 2, n: 1 });
-  assert.ok(reg(caso(), () => 0)); assert.deepEqual(conta(), { d: 2, n: 1 });
-  // não punida × não punida: sorteio (e nunca tira uma decisão enquanto há não punida guardada)
-  assert.equal(reg(naoPunida(), () => 0.999), null);
-  const nova = reg(naoPunida(), () => 0);
-  assert.ok(nova); assert.deepEqual(conta(), { d: 2, n: 1 }); assert.ok(!n.includes(linhas("acao = 'nenhuma'")[0].codigo) || linhas("acao = 'nenhuma'")[0].codigo === nova);
-  // servidor cheio só de decisões: a não punida que chega toma uma (mesmo com o pior sorteio)
-  limpar();
-  [1, 2, 3].forEach(() => reg(caso()));
-  assert.equal(rev.amostrar({ serverId: S(1) }, { agora: D0, sorteio: () => 0 }), true);
-  assert.ok(reg(naoPunida(), () => 0.999)); assert.deepEqual(conta(), { d: 2, n: 1 });
-  assert.equal(reg(naoPunida(), () => 0.999), null, "a segunda não punida já disputa com a primeira");
-  assert.equal(linhas().length, 3);
-});
-await t("★ o teto de 40 por dia continua: com o dia cheio, quem entra toma a vaga de outro servidor e as contas por servidor acompanham (nenhum passa de 3)", async () => {
-  limpar();
-  for (let s = 0; s < 14; s++) for (let i = 0; i < 3; i++) reg(caso({ serverId: S(100 + s) }), () => 0.999);
-  assert.equal(linhas().length, rev.AMOSTRA_TETO_DIA, "13 servidores × 3 + 1");
-  assert.equal(linhas("serverId = ?", S(113)).length, 1);
-  assert.equal(reg(caso({ serverId: S(113) }), () => 0.999), null, "dia cheio, sorteio ruim: fora");
-  assert.ok(reg(caso({ serverId: S(113) }), () => 0), "dia cheio, sorteio bom: entra no lugar de um caso de OUTRO servidor");
-  assert.equal(linhas().length, rev.AMOSTRA_TETO_DIA);
-  assert.equal(linhas("serverId = ?", S(113)).length, 2);
-  const porServidor = Array.from({ length: 13 }, (_, s) => linhas("serverId = ?", S(100 + s)).length);
-  assert.deepEqual([...porServidor].sort(), [2, ...Array(12).fill(3)], "exatamente um dos outros servidores cedeu uma vaga");
-  const k = contador();
-  assert.equal(k.total, 40); assert.equal(k.porServidor[pseudonimo(S(113))], 2);
-  for (let s = 0; s < 13; s++) assert.equal(k.porServidor[pseudonimo(S(100 + s))], porServidor[s], "a conta do dia acompanha o banco, servidor a servidor");
-  assert.ok(Object.values(k.porServidor).every((v) => v >= 0 && v <= 3));
-  // um servidor novo, sem nada: também só entra tomando a vaga de alguém
-  assert.equal(reg(caso({ serverId: S(150) }), () => 0.999), null); assert.equal(linhas().length, 40);
-});
-await t("★ o candidato que não entra não deixa NADA no banco (nem trecho, nem pessoa, nem vetor): só o número dele no contador do dia", async () => {
-  limpar();
-  [1, 2, 3].forEach(() => reg(caso()));
-  const antes = linhas().map((l) => l.codigo);
-  const pessoa = P(987654);
-  assert.equal(reg(caso({ userId: pessoa, evidencia: { texto: "segredo que ninguem pode guardar", trecho: "segredo que ninguem pode guardar" } }), () => 0.999), null);
-  assert.deepEqual(linhas().map((l) => l.codigo), antes);
-  const tudo = JSON.stringify(cru.prepare("SELECT * FROM revisao_casos").all()) + JSON.stringify(cru.prepare("SELECT * FROM revisao_estado").all());
-  assert.ok(!tudo.includes(pessoa) && !tudo.includes("segredo"));
-});
-
-// ── 3. a escolha do dia ──────────────────────────────────────────────────────
-console.log("── 3. a escolha do dia ──");
-await t("★ rodízio entre servidores: 3 servidores com 3 casos enchem 9 das 10 vagas (antes: 3 casos e 7 vagas vazias); a 1ª volta é um de cada, a 2ª o segundo de cada", async () => {
-  limpar();
-  for (const s of [1, 2, 3]) for (let i = 0; i < 3; i++) reg(caso({ serverId: S(200 + s) }));
-  for (const sorteio of [() => 0, () => 0.999, semente(7)]) {
-    const e = rev.escolherDoDia({ agora: D0, sorteio });
-    assert.equal(e.length, 9);
-    for (const volta of [0, 1, 2]) assert.equal(new Set(e.slice(volta * 3, volta * 3 + 3).map((c) => c.serverId)).size, 3, `volta ${volta + 1}: um de cada servidor`);
-    assert.equal(new Set(e.map((c) => c.codigo)).size, 9, "nenhum caso repetido");
-  }
-  // menos vagas que casos: as vagas se repartem (4 vagas, 3 servidores → 2 + 1 + 1), nunca 3 de um e 1 de outro
-  await comEnv({ REVISAO_POR_DIA: "4" }, () => {
-    const e = rev.escolherDoDia({ agora: D0, sorteio: semente(11) });
-    const porServidor = Object.values(Object.groupBy(e, (c) => c.serverId)).map((l) => l.length).sort();
-    assert.deepEqual(porServidor, [1, 1, 2]);
-  });
-  // os já enviados hoje contam no teto; um servidor só também enche as vagas dele
-  db.filaAtualizar(linhas()[0].codigo, { estado: "enviado", enviadoEm: D0 });
-  assert.equal(rev.escolherDoDia({ agora: D0 }).length, 8);
-  limpar();
-  for (let i = 0; i < 3; i++) reg(caso({ serverId: S(210) }));
-  assert.equal(rev.escolherDoDia({ agora: D0 }).length, 3, "antes: 1");
-  assert.deepEqual(rev.escolherDoDia({ agora: D0, vagas: 0 }), []);
-});
-await t("★ a rodada diária manda os casos do rodízio na DM do dono e apaga o que sobrou (a amostra não escolhida não fica guardada)", async () => {
-  limpar();
-  for (const s of [1, 2]) for (let i = 0; i < 3; i++) reg(caso({ serverId: S(220 + s) }));
-  const enviados = [];
-  const antes = rev._trocarEnvioParaTestes(async (_dm, emb) => { enviados.push(emb); return { id: `DM${enviados.length}`, react: async () => {} }; });
-  try {
-    const r = await comEnv({ REVISAO_POR_DIA: "4" }, () => quieto(() => rev.rodadaDiaria({ agora: D0 + 3600e3 })));
-    assert.equal(r.enviados.length, 4); assert.equal(r.descartados, 2);
-    assert.equal(linhas("estado = 'enviado'").length, 4); assert.equal(linhas().length, 4);
-    assert.deepEqual(Object.values(Object.groupBy(linhas(), (c) => c.serverId)).map((l) => l.length), [2, 2]);
-  } finally { rev._trocarEnvioParaTestes(antes); }
-});
-
-// ── 4. as fontes, de ponta a ponta ───────────────────────────────────────────
-console.log("── 4. as fontes ──");
-let nMsg = 0;
-const indice = (...dominios) => { const c = new ConstrutorIndice(); for (const d of dominios) c.adicionar(d); return c.construir(); };
-const novoEstado = () => ({ blockedDomains: indice(), spamData: new Map(), ecoData: new Map(), massSpamData: new Map() });
-const cfg = (sid, mexer = () => {}) => {
-  const c = structuredClone(store.configDoServidor(sid));
-  c.language = "pt"; c.automod.antiSpam.enabled = false; c.automod.antiMassSpam.enabled = false;
-  c.automod.antiScam = { ...c.automod.antiScam, enabled: true, sensitivity: "media", porAntiguidade: false, alertarAdmin: false, alertChannelId: "CANALSTAFF" };
-  c.automod.punicao.modo = "acumular";
-  mexer(c.automod, c); return c;
-};
-async function rodar(texto, { config, sid, autor = P(5000), estado = novoEstado(), staff = false, anexos = [], semCanalStaff = false } = {}) {
-  let apagou = 0;
-  const enviados = [];
-  const message = { id: `01HMSG${String(++nMsg).padStart(20, "0")}`, authorId: autor, content: texto, channelId: "01HCANA00000000000000000A1", channel: { id: "c", sendMessage: async () => ({}) },
-    delete: async () => { apagou++; }, member: { roles: [], joinedAt: Date.now() - 400 * DIA }, attachments: anexos, mentionIds: [], author: { bot: false } };
-  const ctx = { config, serverId: sid, COR: { info: 1, aviso: 2, erro: 3, sucesso: 4, mod: 5 }, PREFIXO: "&", estado, cfgGlobal: { debug: false },
-    getServer: async () => ({ id: sid, fetchMember: async () => ({ edit: async () => {} }) }),
-    membroTemPermissao: () => staff, sendEmbed: async (_c, e) => { enviados.push(e); return { id: "E" + enviados.length }; }, salvarConfig: () => {},
-    client: { channels: { get: () => null, fetch: async () => (semCanalStaff ? null : { id: "CANALSTAFF", serverId: sid, sendMessage: async () => ({}) }) } } };
-  const barrou = await quieto(() => engine.runAutomod(message, ctx));
-  return { barrou, apagou, enviados, message, ctx };
-}
-const GOLPE = "investimento garantido, retorno de 300% em 24h, manda pix";
-const COMUM = "bom dia pessoal, alguém joga hoje à noite?";
-const QUASE = (i) => `ganhe dinheiro fácil trabalhando de casa ${["hoje", "agora", "sempre"][i]}`;
-await t("★ a causa confirmada: antes, a punição do sentinela numa MENSAGEM nunca virava caso da amostra — agora vira (mensagem · categoria · punido), com trecho seguro e sem o texto inteiro", async () => {
-  limpar();
-  const sid = S(300), autor = P(5001);
-  rev._trocarSorteio(() => 0.999);   // o pior sorteio: a decisão entra do mesmo jeito
-  const r = await rodar(`${GOLPE} <@${P(77)}>`, { config: cfg(sid), sid, autor });
-  assert.equal(r.barrou, true);
-  const [c] = linhas("serverId = ?", sid);
-  assert.ok(c, "a decisão do sentinela chegou à fila do dono");
-  assert.equal(linhas("serverId = ?", sid).length, 1);
-  assert.deepEqual([c.tipo, c.categoria, c.origem, c.acao, c.estado, c.certeza, c.userId, c.msgId], ["mensagem", "golpe", "detector", "punido", "registro", "alta", autor, r.message.id]);
-  assert.equal(c.nota, 1); assert.equal(c.detector, "automod:golpe"); assert.equal(c.servidor, pseudonimo(sid));
-  assert.match(c.trecho, /investimento garantido/); assert.ok(!c.trecho.includes(P(77)), "a menção sai do trecho (R9)"); assert.ok(c.trecho.length <= rev.TRECHO_MAX);
-  assert.match(c.impressao, /^m1:/); assert.ok(c.vetor, "caso de texto leva a impressão de treino (sai em 7 dias)");
-  assert.match(rev.linhaDeDiagnostico({ config: { language: "pt" } }, Date.now()), /mensagem 1/);
-});
-await t("★ (coordenador, 13 nov) o texto GRAVE é punido como antes, mas NÃO vai à amostra do dono (o trecho iria à DM dele)", async () => {
-  limpar();
-  const sid = S(309);
-  rev._trocarSorteio(() => 0);   // o melhor sorteio: mesmo assim não entra
-  const r = await rodar("cp nsfw folder for trade", { config: cfg(sid), sid, autor: P(5009) });
-  assert.equal(r.barrou, true, "o grave continua barrado");
-  assert.equal(linhas("serverId = ? AND origem = 'detector'", sid).length, 0, "nenhum caso de detector na fila do dono");
-});
-await t("★ o anti-ódio (lista de termos: julgamento) vai à amostra; a regra fixa — convite, caixa alta — NÃO vai, mesmo punindo", async () => {
-  limpar();
-  const sid = S(301);
-  const config = cfg(sid, (am) => { am.antiOdio = { ...am.antiOdio, enabled: true, termos: ["palavraproibida"] }; am.antiInvite.enabled = true; am.antiCaps.enabled = true; });
-  const odio = await rodar("você é um palavraproibida mesmo", { config, sid, autor: P(5002) });
-  assert.equal(odio.barrou, true);
-  const [c] = linhas("serverId = ?", sid);
-  assert.deepEqual([c.tipo, c.categoria, c.origem, c.acao], ["mensagem", "automod:odio", "detector", "punido"]); assert.equal(c.nota, null, "o anti-ódio não tem nota");
-  const convite = await rodar("entrem aqui stt.gg/abcDEF12", { config, sid, autor: P(5003) });
-  const caps = await rodar("ISTO AQUI É UMA FRASE INTEIRA EM CAIXA ALTA PARA O FILTRO PEGAR", { config, sid, autor: P(5004) });
-  const caps2 = await rodar("OUTRA FRASE INTEIRA TODA ESCRITA EM CAIXA ALTA DE PROPÓSITO AQUI", { config, sid, autor: P(5004) });
-  assert.equal(convite.barrou, true); assert.ok(caps.barrou || caps2.barrou);
-  assert.equal(linhas("serverId = ?", sid).length, 1, "só o anti-ódio virou caso");
-  const src = ler("modulos/moderacao/automod-engine.js");
-  // (coordenador, 13 nov) antes: duas vezes `amostra: true`. agora: o sentinela pede com `amostra: !r.grave` (o texto
-  // grave não vai à DM do dono) e o anti-ódio continua `amostra: true` — seguem sendo só essas duas decisões
-  assert.equal((src.match(/amostra: (true|!r\.grave)/g) ?? []).length, 2, "só duas decisões pedem a amostra: o sentinela e o anti-ódio");
-  assert.equal((src.match(/amostra: !r\.grave/g) ?? []).length, 1);
-  assert.doesNotMatch(src, /punirRuido\([^\n]*amostra/);
-});
-await t("★ o alerta do sentinela à staff (padrão abaixo do limiar, ninguém punido) entra como \"alertado\", uma vez; sem canal da staff o alerta não sai e não é \"alertado\"", async () => {
-  limpar();
-  rev._trocarSorteio(() => 0.5);   // as mensagens não punidas não são sorteadas (0,5 ≥ 0,02): só a decisão entra
-  const sid = S(302), autor = P(5005);
-  const config = cfg(sid, (am) => { am.antiScam.sensitivity = "baixa"; am.antiScam.alertarAdmin = true; am.antiDuplicata = { ...am.antiDuplicata, enabled: false }; });
-  for (let i = 0; i < 3; i++) { const n = sc.analisarConteudo(QUASE(i), { rate: 1, repetidas: 1 }).nota; assert.ok(n >= 5.5 && n < 7.5, `${QUASE(i)}: ${n}`); }
-  const estado = novoEstado();
-  const rs = [];
-  for (let i = 0; i < 3; i++) rs.push(await rodar(QUASE(i), { config, sid, autor, estado }));
-  assert.deepEqual(rs.map((r) => r.barrou), [false, false, false], "ninguém foi punido");
-  assert.ok(rs[2].enviados.some((e) => /Possível ameaça|sentinela/i.test(`${e.title ?? ""} ${e.description ?? ""}`)), "a staff foi alertada na 3ª");
-  const cs = linhas("serverId = ?", sid);
-  assert.equal(cs.length, 1);
-  assert.deepEqual([cs[0].tipo, cs[0].categoria, cs[0].origem, cs[0].acao, cs[0].certeza, cs[0].msgId], ["mensagem", "golpe", "detector", "alertado", "media", rs[2].message.id]);
-  // sem canal da staff: o alerta não é entregue — nada de "alertado"
-  confianca.esquecerSinais(sid, autor);
-  const sid2 = S(303), autor2 = P(5006), estado2 = novoEstado();
-  const config2 = cfg(sid2, (am) => { am.antiScam.sensitivity = "baixa"; am.antiScam.alertarAdmin = true; am.antiDuplicata = { ...am.antiDuplicata, enabled: false }; });
-  for (let i = 0; i < 3; i++) await rodar(QUASE(i), { config: config2, sid: sid2, autor: autor2, estado: estado2, semCanalStaff: true });
-  assert.equal(linhas("serverId = ?", sid2).length, 0);
-});
-await t("★ mensagem não punida: UM sorteio barato por mensagem, antes de qualquer trabalho — 98% param aí; a sorteada entra como amostra · nenhuma; staff, bot e fila desligada nem sorteiam", async () => {
-  limpar();
-  const sid = S(304), config = cfg(sid);
-  let sorteios = 0;
-  rev._trocarSorteio(() => { sorteios++; return 0.5; });
-  for (let i = 0; i < 20; i++) assert.equal((await rodar(`${COMUM} ${i}`, { config, sid, autor: P(5100 + i) })).barrou, false);
-  assert.equal(sorteios, 20, "um sorteio por mensagem"); assert.equal(linhas("serverId = ?", sid).length, 0); assert.equal(contador(), null, "nem o contador do dia foi tocado");
-  rev._trocarSorteio(() => 0.01);
-  const r = await rodar(COMUM, { config, sid, autor: P(5200) });
-  const [c] = linhas("serverId = ?", sid);
-  assert.deepEqual([c.tipo, c.categoria, c.origem, c.acao, c.estado, c.certeza, c.nota, c.msgId], ["mensagem", "sentinela", "amostra", "nenhuma", "amostra", "baixa", 0, r.message.id]);
-  assert.equal(rev.alegou(c), false, "na amostra do que não foi punido, ✅ quer dizer \"não punir estava certo\"");
-  // quem não é moderado não é amostrado; fila desligada: nenhum sorteio, nada gravado
-  sorteios = 0; rev._trocarSorteio(() => { sorteios++; return 0; });
-  await rodar(COMUM, { config, sid: S(305), autor: P(5201), staff: true });
-  assert.equal(sorteios, 0, "mensagem da staff não passa pelo automod nem pela amostra");
-  rev._zerar(); sorteios = 0; rev._trocarSorteio(() => { sorteios++; return 0; });
-  await rodar(COMUM, { config: cfg(S(306)), sid: S(306), autor: P(5202) });
-  await rodar(GOLPE, { config: cfg(S(306)), sid: S(306), autor: P(5203) });
-  assert.equal(sorteios, 0); assert.equal(linhas("serverId = ?", S(306)).length, 0, "fila desligada: nada é gravado");
-  // com o sentinela desligado ninguém "olhou" a mensagem: não há o que amostrar
-  limpar(); sorteios = 0; rev._trocarSorteio(() => { sorteios++; return 0; });
-  await rodar(COMUM, { config: cfg(S(307), (am) => { am.antiScam.enabled = false; }), sid: S(307), autor: P(5204) });
-  assert.equal(sorteios, 0); assert.equal(linhas().length, 0);
-  // no código: o sorteio é a primeira coisa do `amostrar`, antes de ler o banco
-  assert.match(ler("modulos/moderacao/revisao.js"), /if \(!cfg \|\| !serverId \|\| sorteio\(\) >= fracaoDaAmostra\(\)\) return false;[^\n]*\n\s+return vagaNoDia\(/);
-});
-await t("★ a mensagem punida não entra duas vezes (a decisão e a amostra do que não foi punido são caminhos separados)", async () => {
-  limpar();
-  const sid = S(308);
-  await rodar(GOLPE, { config: cfg(sid), sid, autor: P(5300) });
-  assert.equal(linhas("serverId = ?", sid).length, 1);
-});
-const IMG = (n) => `https://cdn.stoatusercontent.com/attachments/ANEXO${n}`;
-await t("★ imagem: a que o sentinela de imagem alerta entra como imagem · alertado, com o link de origem e um resumo do arquivo — nunca a descrição do modelo; a que passa só entra se sorteada; sem canal da staff não é \"alertado\"", async () => {
-  limpar(); imagem._zerar();
-  const fetchReal = globalThis.fetch;
-  let descricao = "Uma bandeira com uma suástica.";
-  globalThis.fetch = async () => ({ json: async () => ({ descricao, riscoModelo: false }) });
-  const alertas = [];
-  const ctxDe = (sid, comCanal = true) => ({ serverId: sid, config: { automod: { antiScam: comCanal ? { alertChannelId: "CH" } : {} }, acesso: {} }, COR: {},
-    client: { channels: { get: (id) => ({ id, serverId: sid }) } }, sendEmbed: async (_canal, e) => { alertas.push(e.title); } });
-  const agendar = (sid, n, comCanal = true) => { const ctx = ctxDe(sid, comCanal); const tarefa = { ctx, userId: P(6000 + n), canalId: "01HCANA00000000000000000A1", messageId: `01HMSG${String(9000 + n).padStart(20, "0")}`, url: IMG(n), digital: `${1000 + n}:800x600` };
-    return imagem.agendar({ ...tarefa, aoPontuar: (r) => engine.amostraDaImagem(ctx, tarefa, r) }); };
-  try {
-    await quieto(async () => {
-      rev._trocarSorteio(() => 0.5);
-      assert.equal(agendar(S(310), 1), true); await espera(60);
-      assert.equal(alertas.length, 1, "a staff recebeu o alerta");
-      const [c] = linhas("serverId = ?", S(310));
-      assert.deepEqual([c.tipo, c.categoria, c.origem, c.acao, c.certeza, c.userId, c.link, c.trecho, c.vetor], ["imagem", "imagem:odio", "detector", "alertado", "media", P(6001), IMG(1), null, null]);
-      assert.match(c.impressao, /^h1:[0-9a-f]{32}$/, "o resumo do arquivo, não o tamanho cru"); assert.equal(c.nota, 0.4);
-      assert.ok(!JSON.stringify(c).includes("suástica") && !JSON.stringify(c).includes("bandeira"), "a descrição do modelo não é guardada");
-      // imagem comum: não sorteada → nada; sorteada → amostra · nenhuma
-      descricao = "Um gato dormindo no sofá.";
-      assert.equal(agendar(S(311), 2), true); await espera(60);
-      assert.equal(linhas("serverId = ?", S(311)).length, 0);
-      rev._trocarSorteio(() => 0.01);
-      assert.equal(agendar(S(311), 3), true); await espera(60);
-      const [n] = linhas("serverId = ?", S(311));
-      assert.deepEqual([n.tipo, n.categoria, n.origem, n.acao, n.link], ["imagem", "imagem", "amostra", "nenhuma", IMG(3)]);
-      assert.equal(alertas.length, 1, "nenhum alerta para a imagem comum");
-      // sem canal da staff o alerta não sai: com o sorteio das não punidas em 0,5, nada entra
-      descricao = "Uma bandeira com uma suástica."; rev._trocarSorteio(() => 0.5);
-      assert.equal(agendar(S(312), 4, false), true); await espera(60);
-      assert.equal(linhas("serverId = ?", S(312)).length, 0);
-      // link que não é do Stoat não é guardado (o dono só abre na origem)
-      rev._trocarSorteio(() => 0);
-      const ctx = ctxDe(S(313));
-      await engine.amostraDaImagem(ctx, { userId: P(6009), canalId: "c", messageId: null, url: "https://exemplo.invalido/a.png", digital: "1:1x1" }, { alertar: true, nota: 9, categorias: ["gore"] });
-      assert.equal(linhas("serverId = ?", S(313))[0].link, null);
-    });
-  } finally { globalThis.fetch = fetchReal; imagem._zerar(); }
-});
-await t("★ imagem: erro na amostra nunca tira o alerta da staff; e o runAutomod agenda a imagem já com o gancho da amostra", async () => {
-  limpar(); imagem._zerar();
-  const fetchReal = globalThis.fetch;
-  globalThis.fetch = async () => ({ json: async () => ({ descricao: "Uma bandeira com uma suástica.", riscoModelo: false }) });
-  const alertas = [];
-  try {
-    const ctx = { serverId: S(320), config: { automod: { antiScam: { alertChannelId: "CH" } }, acesso: {} }, COR: {}, client: { channels: { get: (id) => ({ id, serverId: S(320) }) } }, sendEmbed: async (_c, e) => { alertas.push(e.title); } };
-    const { log } = await comLog(async () => { imagem.agendar({ ctx, userId: P(6100), canalId: "c", messageId: "m", url: IMG(50), digital: "50:1x1", aoPontuar: () => { throw new Error("fila fora do ar"); } }); await espera(60); });
-    assert.equal(alertas.length, 1, "o alerta saiu mesmo com a amostra quebrada"); assert.match(log.join("\n"), /\[IMAGEM\] amostra: fila fora do ar/);
-    // pelo runAutomod: uma mensagem com imagem (filtro de imagem para todos) → o caso chega à fila
-    rev._trocarSorteio(() => 0.5);
-    const sid = S(321);
-    const config = cfg(sid, (am) => { am.antiImagem = { ...am.antiImagem, enabled: true, todos: true }; });
-    await rodar("", { config, sid, autor: P(6101), anexos: [{ id: "ANEXO60", size: 4321, metadata: { type: "Image", width: 640, height: 480 } }] });
-    await quieto(() => espera(80));
-    const [c] = linhas("serverId = ?", sid);
-    assert.ok(c, "a decisão do sentinela de imagem chegou à fila do dono");
-    assert.deepEqual([c.tipo, c.categoria, c.acao, c.link, c.userId], ["imagem", "imagem:odio", "alertado", IMG(60), P(6101)]);
-  } finally { globalThis.fetch = fetchReal; imagem._zerar(); }
-});
-await t("★ temas e perfil continuam chegando (já chamavam a fila): agora a decisão deles entra sem depender dos 2%; a zoeira e o \"fora do tema\" (nenhuma) seguem nos 2%", async () => {
-  limpar();
-  const src = ler("modulos/moderacao/assuntos.js");
-  assert.match(src, /await naFila\("registrarCaso", null, \{\n\s+tipo: "assunto"/); assert.match(src, /acao: ACAO_DO_CASO\[acao\] \?\? \(alertou \? "alertado" : "nenhuma"\)/);
-  const perfil = ler("modulos/moderacao/perfil.js");
-  assert.match(perfil, /await registrarUmaVez\(d, \{ serverId: server\.id, userId, acao: acaoCaso \}\)/); assert.match(perfil, /await cz\.amostrar\(\{ serverId: server\.id \}\)/);
-  // o que os dois detectores mandam, com o sorteio 0,5 (antes: nada entrava)
-  assert.ok(reg(caso({ tipo: "assunto", categoria: "assunto:politica", acao: "punido", detector: "assuntos:ataque", serverId: S(330) }), () => 0.5));
-  assert.ok(reg(caso({ tipo: "assunto", categoria: "assunto:politica", acao: "alertado", certeza: "media", detector: "assuntos:discussao", serverId: S(330) }), () => 0.5));
-  assert.equal(reg(caso({ tipo: "assunto", categoria: "assunto:politica:fora", acao: "nenhuma", detector: "assuntos:zoeira", serverId: S(330) }), () => 0.5), null);
-  assert.ok(reg(caso({ tipo: "perfil-texto", categoria: "sexual", acao: "punido", detector: "perfil:bio", serverId: S(331) }), () => 0.5));
-  assert.ok(reg(caso({ tipo: "perfil-imagem", categoria: "gore", acao: "alertado", certeza: "media", detector: "perfil:avatar", evidencia: { hash: "c37379279f3d6633" }, serverId: S(331) }), () => 0.5));
-  assert.deepEqual(rev.diagnosticoDoDia(D0).entraram, { perfil: 2, mensagem: 0, tema: 2, imagem: 0 });
-});
-
-// ── 5. R13, privacidade, retenção e o diagnóstico ────────────────────────────
-console.log("── 5. R13, privacidade e o diagnóstico ──");
-await t("★ R13: o veredito do dono num caso de mensagem só mede e treina — não desfaz a punição, não pune, não fala com ninguém, não mexe em caso de servidor", async () => {
-  limpar();
-  const sid = S(400), autor = P(7000);
-  const r = await rodar(GOLPE, { config: cfg(sid), sid, autor });
-  const [c] = linhas("serverId = ?", sid);
-  const punicaoAntes = JSON.stringify(db.lerPunicao(sid, autor)), staffAntes = cru.prepare("SELECT COUNT(*) n FROM staff_casos").get().n;
-  assert.ok(db.lerPunicao(sid, autor), "o automod puniu (um aviso na escada)");
-  const enviadosAntes = r.enviados.length;
-  for (const v of ["errou", "certo"]) {
-    const j = await rev.julgar(c.codigo, v, { agora: Date.now() });
-    assert.equal(j.veredito, v); assert.equal(j.violacao, v === "certo" ? 1 : 0);
-    assert.equal(JSON.stringify(db.lerPunicao(sid, autor)), punicaoAntes, `❌/✅ do dono não toca na punição (${v})`);
-  }
-  assert.equal(r.enviados.length, enviadosAntes, "nada é dito no servidor"); assert.equal(cru.prepare("SELECT COUNT(*) n FROM staff_casos").get().n, staffAntes);
-  assert.equal(segunda.punicaoLembrada(sid, autor)?.categoria, "golpe", "a lembrança para a segunda análise (se a staff desfizer) continua lá");
-  // a fila não importa nada que puna (a amostra do automod não abriu caminho de volta)
-  assert.doesNotMatch(ler("modulos/moderacao/revisao.js").replace(/^\s*\/\/.*$/gm, ""), /automod-engine|aplicarPunicao|banir\(|punir\.js|tirarTimeout|imagem\.js|assuntos\.js|perfil\.js/);
-  // e o que o automod faz com a fila é só registrar: nenhum valor dela volta para a decisão
-  const eng = ler("modulos/moderacao/automod-engine.js");
-  assert.deepEqual([...eng.replace(/^\s*\/\/.*$/gm, "").matchAll(/revisao\.(\w+)\(/g)].map((m) => m[1]).filter((v, i, a) => a.indexOf(v) === i).sort(), ["amostrar", "registrarCaso"]);
-});
-await t("★ privacidade: o caso de mensagem e o de imagem têm a mesma retenção (trecho/link 7 dias, não julgado 14) e o `&privacidade apagar` os alcança; o servidor só aparece como pseudônimo", async () => {
-  limpar();
-  const ret = await import("./modulos/core/retencao.js");
-  const sid = S(410), ana = P(7100);
-  const T0 = Date.now();
-  const cm = rev.registrarCaso(caso({ serverId: sid, userId: ana, canalId: "01HCANA00000000000000000A1", msgId: "01HMSG00000000000000007777", evidencia: { texto: "frase da ana para a amostra", trecho: "frase da ana para a amostra" } }), { agora: T0, sorteio: () => 0 }).codigo;
-  const ci = rev.registrarCaso(caso({ tipo: "imagem", categoria: "imagem:gore", acao: "alertado", serverId: sid, userId: ana, evidencia: { link: IMG(70), impressao: "imagem:70:1x1" } }), { agora: T0, sorteio: () => 0 }).codigo;
-  for (const lang of ["pt", "en", "es"]) {
-    const e = rev.embedDoCaso(db.filaCaso(cm), { config: { language: lang } });
-    const txt = `${e.title}\n${e.description}`;
-    assert.ok(txt.includes(pseudonimo(sid)) && !txt.includes(sid) && !txt.includes(ana), `${lang}: servidor por pseudônimo, sem ID de servidor nem de pessoa`);
-  }
-  assert.equal(ret.dadosDaPessoa(ana).find((g) => g.id === "revisao").n, 2);
-  // o `&privacidade apagar` alcança os dois
-  assert.equal(ret.dadosDaPessoa(ana, { apagar: true }).find((g) => g.id === "revisao").n, 2);
-  await ret._depoisDeApagar.pronto;
-  for (const c of [db.filaCaso(cm), db.filaCaso(ci)]) assert.deepEqual([c.userId, c.canalId, c.msgId, c.trecho, c.link, c.servidor, c.vetor], [null, null, null, null, null, null, null]);
-  assert.equal(db.filaCaso(cm).impressao, null, "a impressão do texto sai junto"); assert.match(db.filaCaso(ci).impressao, /^h1:/, "o resumo da imagem não leva a ninguém: fica");
-  // retenção: 7 dias tiram trecho e link; 14 dias apagam o não julgado
-  limpar();
-  const c2 = rev.registrarCaso(caso({ serverId: sid, userId: ana }), { agora: T0, sorteio: () => 0 }).codigo;
-  const i2 = rev.registrarCaso(caso({ tipo: "imagem", categoria: "imagem", origem: "amostra", acao: "nenhuma", serverId: sid, userId: ana, evidencia: { link: IMG(71) } }), { agora: T0, sorteio: () => 0 }).codigo;
-  await quieto(() => rev.reter(T0 + 6 * DIA));
-  assert.ok(db.filaCaso(c2).trecho && db.filaCaso(i2).link, "antes dos 7 dias, ficam");
-  await quieto(() => rev.reter(T0 + 8 * DIA));
-  assert.deepEqual([db.filaCaso(c2).trecho, db.filaCaso(c2).vetor, db.filaCaso(c2).impressao, db.filaCaso(i2).link], [null, null, null, null]);
-  await quieto(() => rev.reter(T0 + 15 * DIA));
-  assert.equal(db.filaCaso(c2), null); assert.equal(db.filaCaso(i2), null);
-});
-await t("★ diagnóstico: quantos casos entraram hoje por fonte (perfil, mensagem, tema, imagem) e quantos foram enviados — nos 3 idiomas, só números; fila desligada diz \"desligada\"", async () => {
-  limpar();
-  const agora = Date.now();
-  const r = (x) => rev.registrarCaso(caso(x), { agora, sorteio: () => 0 }).codigo;
-  const a = r({ serverId: S(420) }); r({ serverId: S(420) }); r({ tipo: "assunto", categoria: "assunto:politica", serverId: S(421) });
-  r({ tipo: "imagem", categoria: "imagem:gore", acao: "alertado", evidencia: {}, serverId: S(421) }); r({ tipo: "perfil-imagem", categoria: "sexual", evidencia: { hash: "c37379279f3d6633" }, serverId: S(422) });
-  assert.equal(rev.registrarCaso(caso({ acao: "nenhuma", serverId: S(423) }), { agora, sorteio: () => 0.5 }).codigo, null, "não sorteado: não conta");
-  db.filaAtualizar(a, { estado: "enviado", enviadoEm: agora });
-  const d = rev.diagnosticoDoDia(agora);
-  assert.deepEqual(d.entraram, { perfil: 1, mensagem: 2, tema: 1, imagem: 1 }); assert.equal(d.total, 5); assert.equal(d.enviados, 1); assert.equal(d.teto, 10); assert.equal(d.candidatos, 5); assert.equal(d.ligada, true);
-  assert.equal(rev.linhaDeDiagnostico({ config: { language: "pt" } }, agora), "🔎 Amostra hoje: entraram **5** (perfil 1 · mensagem 2 · tema 1 · imagem 1) · enviados **1**/10");
-  assert.equal(rev.linhaDeDiagnostico({ config: { language: "en" } }, agora), "🔎 Sample today: **5** in (profile 1 · message 2 · topic 1 · image 1) · sent **1**/10");
-  assert.equal(rev.linhaDeDiagnostico({ config: { language: "es" } }, agora).replace(/[\u2063\u2064]/g, ""), "🔎 Muestra hoy: entraron **5** (perfil 1 · mensaje 2 · tema 1 · imagen 1) · enviados **1**/10");
-  // quem perde a vaga sai da conta da fonte dele (a linha diz o que está guardado, não o que passou)
-  r({ serverId: S(420) }); const im = r({ tipo: "imagem", categoria: "imagem:gore", acao: "alertado", evidencia: {}, serverId: S(420) });
-  assert.ok(im); assert.deepEqual(rev.diagnosticoDoDia(agora).entraram, { perfil: 1, mensagem: 2, tema: 1, imagem: 2 }, "a imagem entrou no lugar de uma mensagem");
-  // o resumo diário e o `&servidores` trazem a mesma linha
-  assert.ok(rev.resumoDoDia({ agora, ctx: { config: { language: "pt" } } }).description.includes(rev.linhaDeDiagnostico({ config: { language: "pt" } }, agora)));
-  const { cmdServidores } = await import("./modulos/moderacao/servidores.js");
-  const painel = async (lang, dono = true) => { let e; await quieto(() => cmdServidores({ authorId: "DONO", channel: {} }, [], { sendEmbed: async (_c, x) => { e = x; }, COR: {}, PREFIXO: "&", config: { language: lang },
-    ehSuperAdmin: () => dono, client: { servers: new Map([["S1", { id: "S1", name: "Um", memberCount: 3 }]]) } })); return `${e?.title ?? ""}\n${e?.description ?? ""}`.replace(/[\u2063\u2064]/g, ""); };
-  assert.match(await painel("pt"), /\n🔎 Amostra hoje: entraram \*\*6\*\* \(perfil 1 · mensagem 2 · tema 1 · imagem 2\) · enviados \*\*1\*\*\/10\n/);
-  assert.match(await painel("en"), /\n🔎 Sample today: \*\*6\*\* in \(profile 1 · message 2 · topic 1 · image 2\) · sent \*\*1\*\*\/10\n/);
-  assert.match(await painel("es"), /\n🔎 Muestra hoy: entraron \*\*6\*\* /);
-  assert.doesNotMatch(await painel("pt", false), /Amostra hoje/, "só o dono do bot vê");
-  const linha = await painel("pt");
-  for (const s of [S(420), S(421), S(422), pseudonimo(S(420))]) assert.ok(!linha.split("\n").find((l) => l.startsWith("🔎")).includes(s), "a linha não tem servidor nenhum");
-  // fila desligada
-  rev._zerar();
-  assert.match(rev.linhaDeDiagnostico({ config: { language: "pt" } }, agora), /^🔎 Amostra do dono: \*\*desligada\*\*$/);
-  assert.match(rev.linhaDeDiagnostico({ config: { language: "en" } }, agora), /\*\*off\*\*/);
-  // a ajuda do `&servidores` conta, nos 3 idiomas (R12)
-  const ajuda = ler("modulos/comandos/servidores.js");
-  for (const re of [/a amostra diária de hoje \(quantos casos entraram por fonte — perfil, mensagem, tema, imagem — e quantos foram enviados\)/, /today's daily sample \(how many cases came in per source — profile, message, topic, image — and how many were sent\)/,
-    /la muestra diaria de hoy \(cuántos casos entraron por fuente — perfil, mensaje, tema, imagen — y cuántos se enviaron\)/]) assert.match(ajuda, re);
-});
-await t("★ PRIVACIDADE.md (pt/en/es) diz o que o código faz: decisões de todos os detectores que julgam, 2% do não punido, 3 por servidor e 40 por dia, vaga sorteada, rodízio, e a imagem sem a descrição", () => {
-  const p = ler("PRIVACIDADE.md").replace(/\n  /g, " ");
-  for (const re of [
-    /as \*\*decisões dos detectores que julgam\*\* — o sentinela e o filtro de ódio nas mensagens, os temas, as imagens e o perfil —, quando o bot puniu ou alertou a staff \(por padrão todas, até o teto\), e uma \*\*amostra aleatória de 2%\*\* do que eles olharam e não puniram/,
-    /the \*\*decisions of the detectors that judge\*\* — the sentinel and the hate filter on messages, topics, images and profiles —, when the bot punished or alerted the staff \(by default all of them, up to the cap\), and a \*\*2% random sample\*\* of what they looked at and didn't punish/,
-    /las \*\*decisiones de los detectores que juzgan\*\* — el centinela y el filtro de odio en los mensajes, los temas, las imágenes y el perfil —, cuando el bot castigó o alertó al staff \(por defecto todas, hasta el tope\), y una \*\*muestra aleatoria del 2%\*\* de lo que miraron y no castigaron/,
-    /No máximo \*\*3 casos por servidor por dia e 40 por dia\*\* no total; com o teto cheio, a vaga é sorteada entre os candidatos do dia \(não fica com quem chegou primeiro\) e o caso que perde a vaga é apagado na hora\. As regras fixas \(convite, link da lista, caixa alta, spam, repetição, caracteres\) não entram\. O resto \*\*não é guardado\*\*/,
-    /At most \*\*3 cases per server per day and 40 per day\*\* in total; when the cap is full, the slot is drawn among the day's candidates \(it doesn't go to whoever came first\) and the case that loses its slot is deleted right away\. Fixed rules \(invites, listed links, caps, spam, repetition, characters\) don't go in\. The rest \*\*isn't kept\*\*/,
-    /Como máximo \*\*3 casos por servidor al día y 40 al día\*\* en total; con el tope lleno, el lugar se sortea entre los candidatos del día \(no se lo queda quien llegó primero\) y el caso que pierde su lugar se borra en el momento\. Las reglas fijas \(invitaciones, enlaces de la lista, mayúsculas, spam, repetición, caracteres\) no entran\. El resto \*\*no se guarda\*\*/,
-    /um resumo do tamanho e das dimensões do arquivo \(imagem numa mensagem\) — nunca a imagem nem a descrição que o modelo fez dela/, /a digest of the file's size and dimensions \(image in a message\) — never the image or the model's description of it/, /un resumen del tamaño y las dimensiones del archivo \(imagen en un mensaje\) — nunca la imagen ni la descripción que hizo el modelo/,
-    /descreve a imagem; nada é guardado — exceto quando a imagem entra na amostra do dono/, /describes the image; nothing is kept — except when the image enters the owner's sample/, /describe la imagen; no se guarda nada — salvo cuando la imagen entra en la muestra del dueño/,
-    /Até 10 casos por dia, sorteados, em rodízio entre os servidores/, /Up to 10 cases a day, drawn at random, taking turns between servers/, /Hasta 10 casos al día, sorteados, por turnos entre los servidores/,
-  ]) assert.match(p, re);
-  // os números da política são os do código
-  assert.equal(rev.AMOSTRA_TETO_SERVIDOR, 3); assert.equal(rev.AMOSTRA_TETO_DIA, 40); assert.equal(rev.fracaoDaAmostra(), 0.02); assert.equal(rev.fracaoDasDecisoes(), 1); assert.equal(rev.porDia(), 10);
-  assert.equal(db.FILA_DIAS_TRECHO, 7); assert.equal(db.FILA_DIAS_PENDENTE, 14);
-  assert.doesNotMatch(p, /amostra aleatória pequena de todos os servidores|small random sample from every server|muestra aleatoria pequeña de todos los servidores/, "o texto antigo saiu dos 3 idiomas");
-  // a ajuda do &caso também (R12)
-  const aj = ler("modulos/comandos/caso.js");
-  for (const re of [/sorteados de todos os servidores \(em rodízio\)/, /drawn from every server \(taking turns\)/, /sorteados de todos los servidores \(por turnos\)/]) assert.match(aj, re);
-  assert.doesNotMatch(aj, /um por servidor|one per server|uno por servidor/);
-});
 
 // ── 6. tickets no &privacidade ───────────────────────────────────────────────
 console.log("── 6. tickets no &privacidade ──");
@@ -28008,7 +25955,6 @@ await t("★ atualizar-minipc --sem-ci: força (não chama a API), com aviso bem
 });
 
 console.log(`\nP7 AMOSTRA: ${ok} ok, ${falhou} falha(s)`);
-rev._zerar();
 fs.rmSync(DIR, { recursive: true, force: true });
 process.exit(falhou ? 1 : 0);
 };
@@ -28241,7 +26187,6 @@ await t("★ a frase do caso real: `contato_disfarcado` + `cta`, nota 5,5 — e 
   assert.deepEqual([...r.sinais].sort(), ["afirmacao", "contato_disfarcado", "cta"]);
   assert.equal(r.nota, 5.5); assert.equal(r.features.pergunta ?? 0, 0);
   assert.equal(sc.PESOS.contato_disfarcado, 3); assert.equal(sc.PESOS.cta, 2);
-  assert.equal(sc.categoriaDoConteudo(r.features), "golpe", "a categoria do caso (para a amostra e a segunda análise)");
   assert.equal(r.grave, false);
 });
 const DISFARCES = [
@@ -28364,8 +26309,9 @@ await t("★ o contrato: `bateria-frases.jsonl` na pasta do banco, uma linha por
   assert.deepEqual(Object.keys(linhas()[0]), ["id", "rotulo", "texto", "em"]);
   assert.equal(fs.statSync(ARQ).mode & 0o044, 0o044, "legível pela bateria (outro usuário, volume só leitura)");
 });
-await t("★ o texto fica como o dono mandou (quebras de linha, espaços do meio, acento, emoji, crase, aspas): só as pontas são aparadas", () => {
-  for (const [entra, sai] of [["  linha um\n   linha dois  ", "linha um\n   linha dois"], ["aspas \"duplas\" e `crase` e \\barra", "aspas \"duplas\" e `crase` e \\barra"], ["ação, niño, ödül 🎉 <@01ARZ3NDEKTSV4RRFFQ69G5FAV>", "ação, niño, ödül 🎉 <@01ARZ3NDEKTSV4RRFFQ69G5FAV>"]]) {
+await t("★ o texto fica como o dono mandou (quebras de linha, espaços do meio, acento, emoji, crase, aspas): só as pontas são aparadas — e os identificadores viram marcador (P8)", () => {
+  for (const [entra, sai] of [["  linha um\n   linha dois  ", "linha um\n   linha dois"], ["aspas \"duplas\" e `crase` e \\barra", "aspas \"duplas\" e `crase` e \\barra"], // (24 nov 2026, P8) antes: a menção ficava como veio (`<@ID>`). agora: menção, ID e @nome viram marcador antes de gravar
+    ["ação, niño, ödül 🎉 <@01ARZ3NDEKTSV4RRFFQ69G5FAV>", "ação, niño, ödül 🎉 <@pessoa>"]]) {
     const r = frases.adicionar("ok", entra); assert.ok(r.id, entra);
     assert.equal(linhas().find((l) => l.id === r.id).texto, sai);
   }
@@ -28610,11 +26556,11 @@ await t("★ R12: a ajuda do `&frase` nos 3 idiomas diz os rótulos, o que a res
   assert.equal(a.grupo, "dono");
   for (const [l, res] of Object.entries({
     pt: [/\*\*Só o dono do bot, só na DM com a Judy\.\*\*/, /`golpe`, `ameaca`, `odio`, `chocante` \(as classes do classificador\) e `ok` \(frase normal que foi punida por engano\)/, /a nota do sentinela, os sinais, e se puniria uma conta nova e na sensibilidade média/,
-      /\*\*Não age sobre ninguém:\*\* só grava o exemplo/, /o texto como você mandou \(até 2000 caracteres\), o rótulo e a data — sem autor, sem servidor — até você remover/, /Frase repetida não entra de novo/, /só muda o comportamento da Judy depois do próximo treino da bateria/],
+      /\*\*Não age sobre ninguém:\*\* só grava o exemplo/, /o texto que você mandou \(até 2000 caracteres\), o rótulo e a data — sem autor, sem servidor — até você remover/, /\*\*Antes de gravar, menções, IDs e @nomes viram um marcador\*\* \(a resposta diz quantos\)/, /Frase repetida não entra de novo/, /só muda o comportamento da Judy depois do próximo treino da bateria/],
     en: [/\*\*Bot owner only, only in your DM with Judy\.\*\*/, /`scam`, `threat`, `hate`, `shocking` \(the classifier's classes\) and `ok` \(a normal phrase that was punished by mistake\)/, /the sentinel's score, the signals, and whether it would punish a new account and at medium sensitivity/,
-      /\*\*It acts on no one:\*\* it only stores the example/, /the text as you sent it \(up to 2000 characters\), the label and the date — no author, no server — until you remove it/, /A repeated phrase isn't stored twice/, /only changes Judy's behaviour after the test set's next training run/],
+      /\*\*It acts on no one:\*\* it only stores the example/, /the text you sent \(up to 2000 characters\), the label and the date — no author, no server — until you remove it/, /\*\*Before saving, mentions, IDs and @names become a marker\*\* \(the reply says how many\)/, /A repeated phrase isn't stored twice/, /only changes Judy's behaviour after the test set's next training run/],
     es: [/\*\*Solo el dueño del bot, solo por DM con Judy\.\*\*/, /`estafa`, `amenaza`, `odio`, `impactante` \(las clases del clasificador\) y `ok` \(frase normal que fue castigada por error\)/, /la nota del centinela, las señales, y si castigaría a una cuenta nueva y en la sensibilidad media/,
-      /\*\*No actúa sobre nadie:\*\* solo guarda el ejemplo/, /el texto como lo enviaste \(hasta 2000 caracteres\), la etiqueta y la fecha — sin autor, sin servidor — hasta que la quites/, /Una frase repetida no entra otra vez/, /solo cambia el comportamiento de Judy después del próximo entrenamiento de la batería/] })) {
+      /\*\*No actúa sobre nadie:\*\* solo guarda el ejemplo/, /el texto que enviaste \(hasta 2000 caracteres\), la etiqueta y la fecha — sin autor, sin servidor — hasta que la quites/, /\*\*Antes de guardar, las menciones, los IDs y los @nombres se cambian por un marcador\*\* \(la respuesta dice cuántos\)/, /Una frase repetida no entra otra vez/, /solo cambia el comportamiento de Judy después del próximo entrenamiento de la batería/] })) {
     for (const re of res) assert.match(a.desc[l], re, `${l}: ${re}`);
     assert.ok(a.uso[l] && a.resumo[l] && a.ex[l] && a.perm[l], l);
   }
@@ -28622,9 +26568,9 @@ await t("★ R12: a ajuda do `&frase` nos 3 idiomas diz os rótulos, o que a res
 await t("★ a PRIVACIDADE diz, nos 3 idiomas, exatamente o que fica: o texto, o rótulo e a data, sem autor, servidor nem canal, até o dono remover — e que o `&privacidade apagar` não alcança", () => {
   const POL = ler("PRIVACIDADE.md");
   for (const re of [
-    /\| Frases de exemplo que o dono do bot escreve na DM com a Judy \(`&frase`\): o texto como ele mandou \(até 2000 caracteres\), o rótulo que ele dá \(golpe, ameaça, ódio, chocante ou ok\) e a data — \*\*sem autor, sem servidor e sem canal\*\*\. Ficam num arquivo ao lado do banco[^|]*Guardar a frase não age sobre ninguém\.[^|]*o `&privacidade apagar` não alcança essas frases[^|]*\| só quando o dono do bot manda `&frase` com um rótulo e um texto na DM com a Judy \(no máximo 5000\) \| até o dono remover \(`&frase remover`\) \|/,
-    /\| Example phrases the bot owner writes in their DM with Judy \(`&phrase`\): the text as they sent it \(up to 2000 characters\), the label they give \(scam, threat, hate, shocking or ok\) and the date — \*\*no author, no server and no channel\*\*\. They stay in a file next to the database[^|]*Storing a phrase acts on no one\.[^|]*`&privacy delete` doesn't reach these phrases[^|]*\| only when the bot owner sends `&phrase` with a label and a text in their DM with Judy \(at most 5000\) \| until the owner removes them \(`&phrase remove`\) \|/,
-    /\| Frases de ejemplo que el dueño del bot escribe por DM a Judy \(`&frase`\): el texto como lo envió \(hasta 2000 caracteres\), la etiqueta que le da \(estafa, amenaza, odio, impactante u ok\) y la fecha — \*\*sin autor, sin servidor y sin canal\*\*\. Quedan en un archivo junto a la base de datos[^|]*Guardar la frase no actúa sobre nadie\.[^|]*`&privacidad borrar` no alcanza estas frases[^|]*\| solo cuando el dueño del bot envía `&frase` con una etiqueta y un texto por DM a Judy \(como máximo 5000\) \| hasta que el dueño las quite \(`&frase quitar`\) \|/,
+    /\| Frases de exemplo que o dono do bot escreve na DM com a Judy \(`&frase`\): o texto que ele mandou \(até 2000 caracteres\), o rótulo que ele dá \(golpe, ameaça, ódio, chocante ou ok\) e a data — \*\*sem autor, sem servidor e sem canal\*\*\. \*\*Antes de gravar, toda menção \(pessoa, cargo, canal\), todo ID do Stoat e todo @nome viram um marcador fixo\*\*[^|]*Ficam num arquivo ao lado do banco[^|]*Guardar a frase não age sobre ninguém\.[^|]*[Oo] `&privacidade apagar` não alcança essas frases[^|]*\| só quando o dono do bot manda `&frase` com um rótulo e um texto na DM com a Judy \(no máximo 5000\) \| até o dono remover \(`&frase remover`\) \|/,
+    /\| Example phrases the bot owner writes in their DM with Judy \(`&phrase`\): the text they sent \(up to 2000 characters\), the label they give \(scam, threat, hate, shocking or ok\) and the date — \*\*no author, no server and no channel\*\*\. \*\*Before saving, every mention \(person, role, channel\), every Stoat ID and every @name becomes a fixed marker\*\*[^|]*They stay in a file next to the database[^|]*Storing a phrase acts on no one\.[^|]*`&privacy delete` doesn't reach these phrases[^|]*\| only when the bot owner sends `&phrase` with a label and a text in their DM with Judy \(at most 5000\) \| until the owner removes them \(`&phrase remove`\) \|/,
+    /\| Frases de ejemplo que el dueño del bot escribe por DM a Judy \(`&frase`\): el texto que envió \(hasta 2000 caracteres\), la etiqueta que le da \(estafa, amenaza, odio, impactante u ok\) y la fecha — \*\*sin autor, sin servidor y sin canal\*\*\. \*\*Antes de guardar, toda mención \(persona, rol, canal\), todo ID de Stoat y todo @nombre se cambian por un marcador fijo\*\*[^|]*Quedan en un archivo junto a la base de datos[^|]*Guardar la frase no actúa sobre nadie\.[^|]*`&privacidad borrar` no alcanza estas frases[^|]*\| solo cuando el dueño del bot envía `&frase` con una etiqueta y un texto por DM a Judy \(como máximo 5000\) \| hasta que el dueño las quite \(`&frase quitar`\) \|/,
   ]) assert.match(POL, re);
   // os números da política são os do código
   assert.equal(frases.TETO, 5000); assert.equal(frases.MAX_TEXTO, 2000);
@@ -29066,7 +27012,7 @@ await t("★ R12: o `&help banglobal` e o texto do modo dizem \"donos diferentes
 
 // ════════ 7. comandos do dono ════════
 console.log("── 7. comandos só do dono: para os outros, não existem ──");
-const DO_DONO = ["&servidores", "&servers", "&caso", "&caso exportar", "&bateria", "&bateria avisos off", "&banglobal lista", "&banglobal imediato", "&banglobal add " + ulid("x"), "&automod debug on", "&automod blocklist clear", "&automod bloqueio add https://x.invalid/l.txt"];
+const DO_DONO = ["&servidores", "&servers", "&frase", "&frase lista", "&bateria", "&bateria avisos off", "&banglobal lista", "&banglobal imediato", "&banglobal add " + ulid("x"), "&automod debug on", "&automod blocklist clear", "&automod bloqueio add https://x.invalid/l.txt"];
 await t("★ quem não é o dono (admin do servidor, membro, estranho na DM): a resposta de palavra desconhecida — sem \"só o dono\", sem 🔒/🚫, sem sugerir comando do dono; nada roda", async () => {
   const global0 = JSON.stringify(store.getGlobal());
   for (const [s, quem] of [[A, "adm"], [A, "ana"], [null, ulid("estranho")]]) for (const cmd of DO_DONO) {
@@ -29089,7 +27035,7 @@ await t("★ o \"você quis dizer\" nunca sugere comando do dono a quem não é 
   assert.match((await diz(A, "ghiso", "&bateri")).canal, /Você quis dizer `&bateria`\?/);
 });
 await t("★ o dono do bot num servidor continua recebendo só a linha da DM; `&help servers` responde com a palavra digitada (antes: o nome interno)", async () => {
-  for (const cmd of ["&servidores", "&caso", "&banglobal lista", "&automod debug on"]) assert.match((await diz(A, "ghiso", cmd)).canal, /^🔒 Use na DM com a Judy\.$/, cmd);
+  for (const cmd of ["&servidores", "&frase", "&banglobal lista", "&automod debug on"]) assert.match((await diz(A, "ghiso", cmd)).canal, /^🔒 Use na DM com a Judy\.$/, cmd);
   const h1 = (await diz(A, "adm", "&help servers")).canal;
   assert.match(h1, /Não há ajuda para `servers`/); assert.doesNotMatch(h1, /servidores/);
   const h2 = (await diz(A, "adm", "&help automod debug")).canal;
@@ -29482,9 +27428,8 @@ const av = await import("./modulos/moderacao/avatar.js");
 const imagem = await import("./modulos/moderacao/imagem.js");
 const modelo = await import("./modulos/moderacao/modelo.js");
 const as = await import("./modulos/moderacao/assuntos.js");
-const rev = await import("./modulos/moderacao/revisao.js");
+const rev = await import("./modulos/moderacao/semelhanca.js");   // (P8) as impressões e a comparação (o revisao.js saiu)
 const st = await import("./modulos/moderacao/casos-staff.js");
-const treino = await import("./modulos/moderacao/treino.js");
 const confianca = await import("./modulos/moderacao/confianca.js");
 const { ConstrutorIndice } = await import("./modulos/moderacao/indice-dominios.js");
 const cru = db.getDb();
@@ -29524,7 +27469,7 @@ await t("★ B1: \"cp\" de jogo e de terminal, \"all ages\", \"little kids\", \"
     assert.equal(r.grave, false, s);
     assert.ok(!r.features.grave && !r.features.conj_grave_oferta && !r.features.conj_grave_contexto, `${s}: ${r.sinais}`);
     assert.ok(r.nota < 6.5, `${s}: ${r.nota}`);
-    assert.notEqual(sc.categoriaDoConteudo(r.features), "grave", s);
+    assert.equal(r.grave, false, s);   // (P8) antes: pela `categoriaDoConteudo` (que rotulava o caso da segunda análise e saiu com ela)
   }
   // pelo runAutomod: o membro antigo não é barrado; e ninguém (nem a conta de 1 minuto) recebe o bloco "Conteúdo grave"
   const config = cfg(sentinela);
@@ -29541,7 +27486,7 @@ await t("★ B1, o outro lado: o termo ambíguo COM sinal sexual segue GRAVE (no
     "brother and sister nsfw vids for trade", "c.p xxx files, selling"]) {
     const r = sc.analisarConteudo(s);
     assert.equal(r.grave, true, s); assert.equal(r.features.conj_grave_oferta, 1, `${s}: ${r.sinais}`); assert.equal(r.nota, 10, s);
-    assert.equal(sc.categoriaDoConteudo(r.features), "grave", s);
+    assert.equal(r.grave, true, s);
   }
   // o inequívoco não precisa de palavra sexual nenhuma (não saiu nada da lista)
   for (const s of ["selling loli pack", "underage vids for trade", "preteen collection for sale", "jailbait folder, buy now", "pre-teen girls videos for sale", "childp files trade"]) {
@@ -29703,6 +27648,9 @@ await t("★ C8: a negação DENTRO do texto que a imagem traz (entre aspas) nã
 });
 await t("★ C9: a imagem \"já vista\" é por SERVIDOR e só depois de analisada — o servidor B recebe o alerta; modelo fora do ar ou fila cheia não marcam nada", async () => {
   imagem._zerar();
+  // (25 nov 2026, P8, visão leve) este teste conta as chamadas ao MODELO DE VISÃO: roda com IMAGEM_VISAO=llm (o caminho
+  // de antes, inteiro). O mesmo "já vista" pela visão leve está na suíte p8-visao-leve.
+  process.env.IMAGEM_VISAO = "llm";
   const chamadas = [], alertas = [];
   const fetchReal = globalThis.fetch;
   let falhar = false, preso = null;
@@ -29736,7 +27684,7 @@ await t("★ C9: a imagem \"já vista\" é por SERVIDOR e só depois de analisad
       // sem digital ("?:…"): nunca é dada como vista
       assert.equal(imagem.agendar(tarefa("SRVA", "?:?x?", 400)), true); assert.equal(imagem.agendar(tarefa("SRVA", "?:?x?", 401)), true); await espera(60);
     });
-  } finally { globalThis.fetch = fetchReal; imagem._zerar(); }
+  } finally { globalThis.fetch = fetchReal; imagem._zerar(); delete process.env.IMAGEM_VISAO; }
 });
 
 console.log("── 6. C11 e C12: o juiz dos temas ──");
@@ -29744,7 +27692,7 @@ console.log("── 6. C11 e C12: o juiz dos temas ──");
 const fila = { casos: [], alertas: [], registrarCaso(c) { this.casos.push(c); return { codigo: "K7FQ2" }; }, amostrar: () => false,
   vereditoParecido: () => null, limiar: (_cat, padrao) => padrao, alertar(a) { this.alertas.push(a); return { id: this.alertas.length, msgId: `A${this.alertas.length}` }; },
   zerar() { this.casos = []; this.alertas = []; } };
-as.usarFila(fila); as.usarStaff(fila);
+as.usarStaff(fila);   // (P8) só a staff: a fila do dono saiu
 let resposta = '{"categoria":"zoeira","motivo":"x"}';
 const pedidos = [];
 let aoJulgar = null;
@@ -29906,81 +27854,25 @@ await t("★ C12: veredito VELHO não pune — o que demora mais de 2 min para c
   } finally { Date.now = agoraReal; aoJulgar = null; }
 });
 
-console.log("── 7. C13: o arquivo de treino ──");
+// (24 nov 2026, P8) a parte 7 (C13: o arquivo de treino) saiu com o treino a partir de casos reais
 const U = (s) => `01ARZ3NDEKTSV4RRFFQ69G5${s}`;   // ULID válido (sem I, L, O, U no sufixo)
-const novoCaso = (texto, { serverId = U("SRV"), userId = U("ANA"), agora = Date.now(), extra = {} } = {}) => rev.registrarCaso({ tipo: "mensagem", categoria: "sentinela", origem: "detector",
-  certeza: "alta", nota: 0.8, acao: "punido", serverId, userId, evidencia: { texto, trecho: texto }, ...extra }, { sorteio: () => 0, agora }).codigo;
-const limparFila = () => { db.filaPorEstado("amostra"); db.staffContarJulgados("x"); for (const tb of ["revisao_casos", "revisao_limiares", "revisao_estado", "staff_casos", "staff_limiares"]) cru.exec(`DELETE FROM ${tb}`); st._zerar(); treino._zerar(); };
-rev._ligarParaTestes();
-await t("★ C13: trocar o veredito (✅ → ❌ → ✅) regrava o arquivo de treino — a assinatura leva o rótulo e a data do veredito (antes: \"igual\", e o arquivo ficava com o rótulo velho)", async () => {
-  limparFila();
-  const arq = path.join(DIR, treino.ARQUIVO);
-  const linhas = () => ler(arq).trim().split("\n").filter(Boolean).map((l) => { const o = JSON.parse(l); return `${o.id}=${o.rotulo}`; });
-  const codigo = await quieto(() => novoCaso("ganhe dinheiro facil chama no zap"));
-  assert.ok(codigo, "o caso foi guardado");
-  await quieto(async () => { rev.julgar(codigo, "certo"); await treino.emAndamento(); });
-  assert.equal(await quieto(() => treino.reescrever()), "igual", "nada mudou desde a escrita do veredito");
-  assert.deepEqual(linhas(), [`${codigo}=violacao`]);
-  await quieto(async () => { rev.julgar(codigo, "errou"); await treino.emAndamento(); });
-  assert.equal(db.filaCaso(codigo).violacao, 0);
-  assert.deepEqual(linhas(), [`${codigo}=ok`], "o arquivo acompanha o banco");
-  await quieto(async () => { rev.julgar(codigo, "certo"); await treino.emAndamento(); });
-  assert.deepEqual(linhas(), [`${codigo}=violacao`]);
-  // direto no banco (o mesmo caminho, sem o gancho do veredito): a próxima reescrita vê a mudança
-  db.filaAtualizar(codigo, { violacao: 0 });
-  assert.equal(await quieto(() => treino.reescrever()), true); assert.deepEqual(linhas(), [`${codigo}=ok`]);
-  assert.equal(await quieto(() => treino.reescrever()), "igual");
-  // as chaves trazem o rótulo e a data (o que entra na assinatura)
-  const chave = db.treinoChaves(10)[0];
-  assert.deepEqual(Object.keys(chave).sort(), ["f", "j", "k", "r"]); assert.equal(chave.r, "0"); assert.ok(chave.j > 0);
-});
-
+const limparFila = () => { db.staffContarJulgados("x"); for (const tb of ["staff_casos", "staff_limiares"]) cru.exec(`DELETE FROM ${tb}`); st._zerar(); };
 console.log("── 8. B3: a impressão `m1:` ──");
 const M1 = /^m1:[0-9a-f]{512}$/;
-await t("★ B3: a impressão do texto (`m1:`) sai com 7 dias, o `&privacidade apagar` a tira antes, e o `&caso exportar` não a leva depois — a da imagem (`dhash:`) fica", async () => {
-  limparFila();
-  const AGORA = Date.now(), DIA = 86400e3;
-  const [texto, outro, foto] = await quieto(() => [
-    novoCaso("joao pedro da silva", { userId: U("ANA"), agora: AGORA }),
-    novoCaso("me chama no zap amanha cedo", { userId: U("BEA"), agora: AGORA }),
-    rev.registrarCaso({ tipo: "perfil-imagem", categoria: "perfil:sexual", origem: "detector", certeza: "alta", nota: 0.95, acao: "punido", serverId: U("SRV"), userId: U("ANA"),
-      evidencia: { hash: "0123456789abcdef", impressao: "dhash:0123456789abcdef" } }, { sorteio: () => 0, agora: AGORA }).codigo]);
-  assert.ok(texto && outro && foto);
-  assert.match(db.filaCaso(texto).impressao, M1); assert.match(db.filaCaso(outro).impressao, M1); assert.equal(db.filaCaso(foto).impressao, "dhash:0123456789abcdef");
-  // a prova do achado: da impressão sai o texto curto (por isso ela não pode ficar para sempre)
-  assert.equal(rev.semelhancaTexto(db.filaCaso(texto).impressao, rev.impressaoDeTexto("joao pedro da silva")), 1);
-  // `&privacidade apagar` (db.filaEsquecerUsuario): a impressão do texto da pessoa sai; a da imagem não leva a texto e fica
-  assert.equal(db.filaEsquecerUsuario(U("ANA")), 2);
-  assert.equal(db.filaCaso(texto).impressao, null); assert.equal(db.filaCaso(foto).impressao, "dhash:0123456789abcdef");
-  assert.match(db.filaCaso(outro).impressao, M1, "a de outra pessoa não é tocada");
-  // a retenção: com 6 dias ainda está; com 7 dias e 1 minuto, saiu (nos dois caminhos: o ciclo de 6 h e a rodada)
-  await quieto(() => rev.julgar(outro, "certo")); await quieto(() => rev.julgar(foto, "certo")); await treino.emAndamento();
-  db.filaReterVetores(AGORA + 6 * DIA); assert.match(db.filaCaso(outro).impressao, M1);
-  assert.match(rev.exportar().casos.find((c) => c.tipo === "mensagem" && c.impressao)?.impressao ?? "", M1, "dentro dos 7 dias o export ainda a leva");
-  db.filaReterVetores(AGORA + 7 * DIA + 60_000);
-  assert.equal(db.filaCaso(outro).impressao, null); assert.equal(db.filaCaso(foto).impressao, "dhash:0123456789abcdef");
-  const exp = rev.exportar();
-  assert.equal(exp.casos.length, 2); assert.equal(exp.casos.filter((c) => /^m1:/.test(c.impressao ?? "")).length, 0, "depois dos 7 dias nenhuma `m1:` sai no export");
-  assert.equal(exp.casos.find((c) => c.tipo === "perfil-imagem").impressao, "dhash:0123456789abcdef");
-  assert.equal(exp.casos.find((c) => c.tipo === "mensagem").veredito, "certo", "o veredito, a nota e a categoria ficam (o acerto e o limiar seguem medidos)");
-  // a rodada/retencao.limparVencidos usa o mesmo corte: db.filaReter chama db.filaReterVetores
-  assert.match(ler("modulos/core/db.js"), /export function filaReter\(agora = Date\.now\(\)\) \{\n  prepararFila\(\);\n  const dia = 86400e3;\n  const vetores = filaReterVetores\(agora\);/);
-  assert.match(ler("modulos/core/retencao.js"), /db\.filaReterVetores\(agora\)/);
-});
 await t("★ B3 (staff): a `m1:` do caso da staff sai em 7 dias e no apagar (pelo pseudônimo); a herança por TEXTO parecido vale enquanto ela existe; a de imagem (hash) continua", async () => {
   limparFila();
   const AGORA = Date.now(), DIA = 86400e3, SID = U("SRV"), CAT = "assunto:politica";
-  const base = { serverId: SID, tipo: "assunto", categoria: CAT, nota: 0.5, parte: "discussao", canalId: U("CAN"), msgId: U("MSG"), alertaCanalId: U("ACA"), certeza: "media", criadoEm: AGORA };
+  const base = { serverId: SID, tipo: "assunto", categoria: CAT, nota: 0.5, parte: "discussao", canalId: U("CAN"), msgId: U("MSG"), alertaCanalId: U("ACA"), criadoEm: AGORA };
   const T1 = "o governo e o presidente não explicam o imposto novo", T2 = "a eleição deste ano foi a pior de todas as que eu vi";
-  const a = db.staffInserir({ ...base, userId: U("ANA"), alertaMsgId: U("AM1"), impressao: rev.impressaoDeTexto(T1), vetor: "[[1,1]]", versaoSinais: ts.VERSAO_SINAIS, vetorPessoa: pseudonimo(U("ANA")) });
-  const b = db.staffInserir({ ...base, userId: U("BEA"), alertaMsgId: U("AM2"), impressao: rev.impressaoDeTexto(T2), vetor: "[[1,1]]", versaoSinais: ts.VERSAO_SINAIS, vetorPessoa: pseudonimo(U("BEA")) });
+  const a = db.staffInserir({ ...base, userId: U("ANA"), alertaMsgId: U("AM1"), impressao: rev.impressaoDeTexto(T1), impressaoPessoa: pseudonimo(U("ANA")) });
+  const b = db.staffInserir({ ...base, userId: U("BEA"), alertaMsgId: U("AM2"), impressao: rev.impressaoDeTexto(T2), impressaoPessoa: pseudonimo(U("BEA")) });
   const img = db.staffInserir({ ...base, tipo: "perfil-imagem", categoria: "perfil:sexual", userId: U("BEA"), alertaMsgId: U("AM3"), hash: "0123456789abcdef", impressao: "dhash:0123456789abcdef" });
   for (const id of [a, b, img]) assert.equal(db.staffJulgar(id, "certo", AGORA), 1);
   assert.equal(st.vereditoParecido({ serverId: SID, categoria: CAT, texto: T1 }), "certo");
   assert.equal(st.vereditoParecido({ serverId: SID, categoria: CAT, texto: T2 }), "certo");
   // `&privacidade apagar` da ANA (a ordem do retencao.js: o banco, depois a memória)
   db.staffDaPessoa(U("ANA"), { apagar: true, pseudo: pseudonimo(U("ANA")) }); st.esquecerPessoa(U("ANA"));
-  assert.equal(db.staffCaso(a).impressao, null); assert.equal(db.staffCaso(a).vetor, null);
+  assert.equal(db.staffCaso(a).impressao, null); assert.equal(db.staffCaso(a).impressaoPessoa, null);
   assert.match(db.staffCaso(b).impressao, M1, "a de outra pessoa fica");
   assert.equal(st.vereditoParecido({ serverId: SID, categoria: CAT, texto: T1 }), null, "o cache da herança não guarda a impressão apagada");
   assert.equal(st.vereditoParecido({ serverId: SID, categoria: CAT, texto: T2 }), "certo");
@@ -29998,12 +27890,15 @@ await t("★ B3/M3 (R12): a PRIVACIDADE diz a verdade nos 3 idiomas — a impres
   assert.doesNotMatch(POL, /não permite reconstruir o texto|can't rebuild the text|no permite reconstruir el texto/);
   const junto = POL.replace(/\n {2}/g, " ");
   for (const re of [
-    /um hash da imagem \(não permite reconstruí-la\) ou uma impressão do texto \(em texto curto, como um nome ou uma frase curta, ela \*\*permite remontar o texto\*\*: é tratada como a impressão de treino\)/,
-    /an image hash \(it can't rebuild the image\) or a text fingerprint \(for a short text, such as a name or a short sentence, it \*\*can be used to rebuild the text\*\*: it is handled like the training fingerprint\)/,
-    /un hash de la imagen \(no permite reconstruirla\) o una huella del texto \(en un texto corto, como un nombre o una frase corta, \*\*permite recomponer el texto\*\*: se trata como la huella de entrenamiento\)/,
-    /trecho, link, impressão do texto e impressão de treino: \*\*7 dias\*\*/, /excerpt, link, text fingerprint and training fingerprint: \*\*7 days\*\*/, /fragmento, enlace, huella del texto y huella de entrenamiento: \*\*7 días\*\*/,
-    /o trecho, a impressão do texto, o link, a impressão de treino e o código do servidor/, /the excerpt, the text fingerprint, the link, the training fingerprint and the server's code/, /el fragmento, la huella del texto, el enlace, la huella de entrenamiento y el código del servidor/,
-    /A impressão do texto desses casos sai junto\./, /Those cases' text fingerprint goes with them\./, /La huella del texto de esos casos sale con ellos\./,
+    /um hash da imagem \(não permite reconstruí-la\) ou uma impressão do texto \(em texto curto, como um nome ou uma frase curta, ela \*\*permite remontar o texto\*\*: é tratada como o próprio texto\)/,
+    /an image hash \(it can't rebuild the image\) or a text fingerprint \(for a short text, such as a name or a short sentence, it \*\*can be used to rebuild the text\*\*: it is handled like the text itself\)/,
+    /un hash de la imagen \(no permite reconstruirla\) o una huella del texto \(en un texto corto, como un nombre o una frase corta, \*\*permite recomponer el texto\*\*: se trata como el propio texto\)/,
+    // (24 nov 2026, P8) antes: "trecho, link, impressão do texto e impressão de treino: 7 dias" (a amostra do dono) e o que o
+    // apagar tirava do caso da amostra. agora: só o caso da staff tem impressão de texto — 7 dias, e o apagar a alcança
+    /\(a impressão do texto fica até 7 dias depois do alerta, ligada à pessoa só por um pseudônimo, para o `&privacidade apagar` a achar;/,
+    /\(the text fingerprint stays up to 7 days after the alert, linked to the person only by a pseudonym, so `&privacy delete` can find it;/,
+    /\(la huella del texto queda hasta 7 días después de la alerta, ligada a la persona solo por un seudónimo, para que `&privacidad borrar` la encuentre;/,
+    /A impressão do texto dos seus casos já julgados pela staff sai junto/, /The text fingerprint of your cases the staff already judged goes with them/, /La huella del texto de tus casos ya juzgados por el staff sale con ellos/,
     // M3 (a): o padrão de dano, só na memória, que o apagar não alcança
     /\*\*Trechos das mensagens com sinal de dano a pessoas\*\* .{0,200}até 140 caracteres de cada uma, por pessoa e servidor, pelas últimas 12 horas \(no máximo 50 por pessoa\), só na memória do processo/,
     /o `&privacidade apagar` não alcança a memória: eles saem sozinhos em até 12 horas/,
@@ -30012,9 +27907,11 @@ await t("★ B3/M3 (R12): a PRIVACIDADE diz a verdade nos 3 idiomas — a impres
     /\*\*Fragmentos de los mensajes con señal de daño a personas\*\* .{0,200}hasta 140 caracteres de cada uno, por persona y servidor, durante las últimas 12 horas \(como máximo 50 por persona\), solo en la memoria del proceso/,
     /`&privacidad borrar` no alcanza la memoria: salen solos en 12 horas como máximo/,
     // M3 (b): o log
-    /O filtro do automod não grava a mensagem, mas grava o que ele achou nela: os sinais e os termos que casaram, a frase de motivo que o juiz dos temas escreveu e, no filtro de imagens, a descrição que o modelo fez da imagem \(até 500 caracteres; pode citar o texto escrito nela\)/,
-    /The automod filter doesn't record the message, but it records what it found in it: the signals and terms that matched, the one-sentence reason the topic judge wrote and, for the image filter, the model's description of the image \(up to 500 characters; it may quote text written in it\)/,
-    /El filtro del automod no guarda el mensaje, pero sí lo que encontró en él: las señales y los términos que coincidieron, la frase de motivo que escribió el juez de los temas y, en el filtro de imágenes, la descripción que el modelo hizo de la imagen \(hasta 500 caracteres; puede citar el texto escrito en ella\)/,
+    // (24 nov 2026, P8) antes: o log levava os sinais com os termos que casaram, a frase do juiz e a descrição da imagem (500
+    // caracteres). agora: só rótulos e números — o resto vai só à staff do servidor, no alerta
+    /\*\*Não vão ao log\*\*: o texto da mensagem, os termos que casaram, a frase de motivo do juiz dos temas nem a descrição que o modelo faz de uma imagem \(isso vai só à staff do servidor, no alerta\)/,
+    /\*\*These never go to the log\*\*: the message's text, the terms that matched, the topic judge's one-sentence reason or the model's description of an image \(those only go to the server's staff, in the alert\)/,
+    /\*\*No van al log\*\*: el texto del mensaje, los términos que coincidieron, la frase de motivo del juez de los temas ni la descripción que el modelo hace de una imagen \(eso solo va al staff del servidor, en la alerta\)/,
   ]) assert.match(junto, re);
   // e é o que o código faz
   assert.match(ler("modulos/moderacao/confianca.js"), /trecho: String\(texto\)\.replace\(\/\\s\+\/g, " "\)\.slice\(0, 140\)/);
@@ -30022,9 +27919,11 @@ await t("★ B3/M3 (R12): a PRIVACIDADE diz a verdade nos 3 idiomas — a impres
   // agora: pela tabela do env.js (`numeroDoEnv`) — o padrão continua 12 horas, conferido na tabela de lá
   assert.match(ler("modulos/moderacao/confianca.js"), /const DANO_JANELA_MS = numeroDoEnv\("SENTINELA_DANO_JANELA_MS"\);/);
   assert.match(ler("modulos/core/env.js"), /SENTINELA_DANO_JANELA_MS: \[12 \* 3600_000, /);
-  assert.match(ler("modulos/moderacao/imagem.js"), /\.slice\(0, 500\)\}`\);/);
+  // (P8) e o código não manda mais ao log a descrição da imagem, os termos nem a frase do juiz
+  assert.doesNotMatch(ler("modulos/moderacao/imagem.js"), /console\.\w+\([^\n]*descricao/);
+  assert.doesNotMatch(ler("modulos/moderacao/assuntos.js"), /console\.log\([^\n]*(sinais\.join|v\.motivo)/);
   assert.equal(confianca.DANO_EVENTOS_MAX, 50);
-  assert.equal(db.TREINO_DIAS_VETOR, 7);
+  assert.equal(db.STAFF_DIAS_IMPRESSAO, 7);
 });
 await t("★ (M5) o padrão de dano tem teto por pessoa: 50 trechos nas 12 horas (antes crescia sem limite)", () => {
   const T0 = Date.now() - 11 * 3600_000, S = "SRVDANO", P = "PESSOADANO";
@@ -30037,47 +27936,6 @@ await t("★ (M5) o padrão de dano tem teto por pessoa: 50 trechos nas 12 horas
 });
 
 console.log("── 9. M2: o teto de amostras do dia ──");
-await t("★ M2: o teto \"3 por servidor por dia\" não volta depois que a rodada das 21 h apaga as não escolhidas (antes: 6 no mesmo dia); no dia seguinte recomeça", async () => {
-  limparFila();
-  const DIA = 86400e3, D = Math.floor(Date.now() / DIA) * DIA + 3 * DIA, S = U("SRW");
-  const reg = (i, agora) => !!novoCaso(`frase de teste numero ${i}`, { serverId: S, userId: U(`A${String(i).padStart(2, "0")}`), agora });
-  await quieto(async () => {
-    // (13 nov 2026, P7b — decisão do dono) antes: [true, true, true, false] — a 4ª do dia era recusada. agora: a vaga
-    // é sorteada dentro do dia (aqui o sorteio fixo em 0 sempre ganha): a 4ª entra NO LUGAR de uma das três, e o
-    // banco continua com 3. O que este teste protege (o teto não volta depois da rodada) segue igual, logo abaixo.
-    assert.deepEqual([1, 2, 3, 4].map((i) => reg(i, D + 20 * 3600e3)), [true, true, true, true], "20:00 — a 4ª disputa a vaga");
-    assert.equal(db.filaAmostrasDesde(D, S), 3, "20:00 — no banco, 3 (o teto)");
-    const rodada = await rev.rodadaDiaria({ agora: D + 21 * 3600e3 });
-    assert.ok(rodada.descartados >= 1, "a rodada descartou as não escolhidas");
-    assert.ok(db.filaAmostrasDesde(D, S) < 3, "no banco sobraram menos de 3 (era o que zerava o teto)");
-    assert.deepEqual([5, 6, 7].map((i) => reg(i, D + 22 * 3600e3)), [false, false, false], "22:00 do mesmo dia — o teto continua cheio");
-    assert.equal(rev.amostrar({ serverId: S }, { agora: D + 22 * 3600e3, sorteio: () => 0 }), false);
-    // outro servidor não é afetado; e o total do dia soma os dois
-    assert.equal(!!novoCaso("outra frase de teste", { serverId: U("SRX"), userId: U("B01"), agora: D + 22 * 3600e3 }), true);
-    const estado = JSON.parse(db.filaEstado("amostrasDoDia"));
-    assert.equal(estado.dia, D); assert.equal(estado.total, 4); assert.equal(estado.porServidor[pseudonimo(S)], 3);
-    assert.ok(!db.filaEstado("amostrasDoDia").includes(S), "o servidor fica pelo pseudônimo, nunca pelo ID");
-    // o dia seguinte começa do zero (uma linha só, regravada)
-    // (13 nov 2026, P7b) antes: [true, true, true, false]. agora: a 4ª do dia disputa a vaga (sorteio 0: ganha) e o banco fica com 3
-    assert.deepEqual([8, 9, 10, 11].map((i) => reg(i, D + DIA + 10 * 3600e3)), [true, true, true, true]);
-    assert.equal(db.filaAmostrasDesde(D + DIA, S), 3);
-    assert.equal(JSON.parse(db.filaEstado("amostrasDoDia")).porServidor[pseudonimo(S)], 3);
-    assert.equal(JSON.parse(db.filaEstado("amostrasDoDia")).dia, D + DIA);
-    assert.equal(cru.prepare("SELECT COUNT(*) AS n FROM revisao_estado WHERE chave = 'amostrasDoDia'").get().n, 1);
-    // contador estragado no banco: vale a conta das linhas (nunca quebra o detector)
-    db.filaDefinirEstado("amostrasDoDia", "{isto não é json");
-    // (13 nov 2026, P7b) antes: `amostrar` false direto. agora: com 3 DECISÕES guardadas e nenhuma não punida, a não
-    // punida tem a vaga dela (toma uma decisão) — `amostrar` é true; o teto do banco é que tem de continuar em 3,
-    // mesmo com o contador estragado; e, com as três já enviadas ao dono, false como antes
-    assert.equal(rev.amostrar({ serverId: S }, { agora: D + DIA + 11 * 3600e3, sorteio: () => 0 }), true, "há vaga a disputar");
-    assert.ok(novoCaso("frase nao punida de teste", { serverId: S, userId: U("A12"), agora: D + DIA + 11 * 3600e3, extra: { origem: "amostra", acao: "nenhuma" } }));
-    assert.equal(db.filaAmostrasDesde(D + DIA, S), 3, "o banco ainda tem só 3 de hoje");
-    db.filaDefinirEstado("amostrasDoDia", "{isto não é json");
-    cru.prepare("UPDATE revisao_casos SET estado = 'enviado', enviadoEm = ? WHERE serverId = ?").run(D + DIA + 11 * 3600e3, S);
-    assert.equal(rev.amostrar({ serverId: S }, { agora: D + DIA + 11 * 3600e3, sorteio: () => 0 }), false, "o banco ainda tem as 3 de hoje");
-    assert.equal(rev.amostrar({ serverId: U("SRY") }, { agora: D + DIA + 11 * 3600e3, sorteio: () => 0 }), true);
-  });
-});
 
 console.log("── 10. C10: desempenho e a normalização ──");
 await t("★ C10: 2.000 caracteres adversários no caminho sem modelo — rápido e LINEAR em cada etapa (o melhor de 7, teto folgado, 4× o texto ≤ 6× o tempo)", async () => {
@@ -30258,7 +28116,10 @@ await t("★ pelo caminho de verdade (fila → modelo → alerta): a staff receb
     assert.equal(alertas[0].title, "🖼️ Imagem suspeita"); assert.equal(alertas[0].colour, 2);
     assert.match(alertas[0].description, /\*\*Sinais:\*\* sexual/); assert.match(alertas[0].description, /NÃO é repostada/);
     assert.equal(alertas[0].imagem, undefined); assert.equal(alertas[0].anexos, undefined);
-    assert.ok(log.some((l) => /\[IMAGEM\] U1 nota 6\.0 \[sexual\] → ALERTA/.test(l)), log.join("\n"));
+    // (25 nov 2026, P8) antes: "[IMAGEM] U1 nota 6.0 [sexual] → ALERTA" (o ID de quem enviou no log). agora: a linha
+    // do alerta continua, com a nota e o sinal, SEM a pessoa (a PRIVACIDADE: o log não guarda quem)
+    assert.ok(log.some((l) => /\[IMAGEM\] nota 6\.0 \[sexual\] → ALERTA/.test(l)), log.join("\n"));
+    assert.ok(!log.some((l) => /\bU1\b/.test(l)), "o ID de quem enviou não vai ao log");
     assert.doesNotMatch(`${alertas[0].title}\n${alertas[0].description}\n${log.join("\n")}`, ROTULO);
   } finally { globalThis.fetch = fetchReal; imagem._zerar(); }
 });
@@ -30400,6 +28261,1178 @@ await t("★ o simulador usa o limiar do motor (DRY) com a antiguidade (antes: `
 });
 
 console.log(`\nP7 IMAGENS: ${ok} ok, ${falhou} falha(s)`);
+fs.rmSync(DIR, { recursive: true, force: true });
+process.exit(falhou ? 1 : 0);
+};
+
+// ═════════════════════════════════════════════════════════════════════
+// p8-conformidade  (P8, 24 nov 2026) — a notificação do Stoat ("Non-Consensual Gathering of Personally
+// Identifiable Information") e a decisão do dono: saem a amostra diária do dono, a segunda análise e o
+// treino com casos reais; o que estava guardado é apagado; o verificador de perfil vem desligado; o dono
+// vê só números. Cada checagem tem os dois lados: o que NÃO pode mais acontecer e o que continua (a staff).
+// ═════════════════════════════════════════════════════════════════════
+SUITES["p8-conformidade"] = async () => {
+const assert = (await import("node:assert")).default;
+const fs = (await import("node:fs")).default;
+const os = (await import("node:os")).default;
+const { DatabaseSync } = await import("node:sqlite");
+const DIR = fs.mkdtempSync(path.join(os.tmpdir(), "p8-conformidade-"));
+const U = (n) => `01HP8${String(n).padStart(21, "0")}`;   // ULID válido (sem I, L, O, U)
+const DONO = U(1);
+Object.assign(process.env, { DB_PATH: path.join(DIR, "p8.db"), CONFIG_PATH: path.join(DIR, "p8.json"), SUPER_ADMINS: DONO, LOG_SEGREDO: "segredo-de-teste",
+  IA: "1", IA_SERVICO_URL: "http://127.0.0.1:9", IA_SERVICO_CHAVE: "x", LLM_URL: "http://127.0.0.1:9", LLM_MODEL: "juiz-de-teste" });
+for (const v of ["CLASSIFICADOR_TEXTO", "CLASSIFICADOR_TEXTO_ARQUIVO", "AUTOMOD_DEBUG", "IA_MODO", "RELATORIO_SERVIDOR", "IMAGEM_FILA_MAX", "CDN_URL"]) delete process.env[v];
+
+let ok = 0, falhou = 0;
+const t = async (nome, fn) => { try { await fn(); console.log(`  ✅ ${nome}`); ok++; } catch (e) { console.log(`  ❌ ${nome}\n     ${String(e?.stack ?? e).split("\n").slice(0, 6).join("\n     ")}`); falhou++; } };
+const comLog = async (fn) => { const log = [], o = [console.log, console.info, console.warn, console.error]; console.log = console.info = console.warn = console.error = (...a) => log.push(a.map(String).join(" "));
+  try { return { r: await fn(), log }; } finally { [console.log, console.info, console.warn, console.error] = o; } };
+const quieto = async (fn) => (await comLog(fn)).r;
+const ler = (f) => fs.readFileSync(f, "utf8");
+const espera = (ms = 30) => new Promise((r) => setTimeout(r, ms));
+const semComentarios = (src) => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/[^\n]*/g, "$1");
+const DIA = 86400e3;
+
+const db = await import("./modulos/core/db.js");
+const store = await import("./modulos/core/config-store.js");
+const { pseudonimo } = await import("./modulos/core/pseudonimo.js");
+const contadores = await import("./modulos/core/contadores.js");
+const tabelas = (cru) => cru.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map((x) => x.name);
+const tudo = (cru) => Object.fromEntries(tabelas(cru).map((n) => [n, cru.prepare(`SELECT * FROM ${n}`).all()]));
+const noArquivo = (arq, texto) => [arq, `${arq}-wal`].some((f) => fs.existsSync(f) && fs.readFileSync(f).includes(Buffer.from(texto)));
+
+// ── 1. a migração que apaga ───────────────────────────────────────────────────
+console.log("── 1. a migração: o que a amostra e o treino tinham guardado some; o resto fica ──");
+// Um banco "do P7" cheio: as tabelas da fila do dono e a `staff_casos` com as colunas de treino, como o P7 as criava
+// (o esquema vem do db.js do P7), mais punições, bans, XP e configuração de servidor — e os arquivos ao lado do banco.
+const SM = U(100), UM = U(200), CM = U(300), MM = U(400), DMC = U(500), DMM = U(501);
+const SEGREDO = "SEGREDOAMOSTRAQUENAOPODEFICAR", SEGREDO_LINK = "https://cdn.stoatusercontent.com/attachments/SEGREDOANEXO";
+const ESQUEMA_P7 = `
+  CREATE TABLE revisao_casos (codigo TEXT PRIMARY KEY, criadoEm INTEGER NOT NULL, tipo TEXT NOT NULL, categoria TEXT NOT NULL, origem TEXT NOT NULL, certeza TEXT, nota REAL, acao TEXT,
+    detector TEXT, serverId TEXT, servidor TEXT, userId TEXT, canalId TEXT, msgId TEXT, link TEXT, trecho TEXT, hash TEXT, impressao TEXT, estado TEXT NOT NULL, enviadoEm INTEGER,
+    dmCanalId TEXT, dmMsgId TEXT, veredito TEXT, violacao INTEGER, julgadoEm INTEGER, limpoEm INTEGER, dmLimpar INTEGER, vetor TEXT, versaoSinais TEXT, evento TEXT);
+  CREATE INDEX idx_revisao_estado ON revisao_casos (estado, criadoEm);
+  CREATE INDEX idx_revisao_dm ON revisao_casos (dmMsgId);
+  CREATE TABLE revisao_limiares (categoria TEXT PRIMARY KEY, limiar REAL NOT NULL, padrao REAL, casos INTEGER NOT NULL DEFAULT 0, precisao REAL, calculadoEm INTEGER NOT NULL);
+  CREATE TABLE revisao_estado (chave TEXT PRIMARY KEY, valor TEXT);
+  DROP TABLE IF EXISTS staff_casos;
+  CREATE TABLE staff_casos (id INTEGER PRIMARY KEY AUTOINCREMENT, serverId TEXT NOT NULL, tipo TEXT NOT NULL, categoria TEXT NOT NULL, nota REAL, parte TEXT, userId TEXT, canalId TEXT, msgId TEXT,
+    alertaCanalId TEXT, alertaMsgId TEXT, hash TEXT, impressao TEXT, criadoEm INTEGER NOT NULL, veredito TEXT, julgadoEm INTEGER, ensina INTEGER, certeza TEXT, vetor TEXT, versaoSinais TEXT, vetorPessoa TEXT);
+  CREATE INDEX idx_staff_alerta ON staff_casos (alertaMsgId);
+  CREATE INDEX idx_staff_pessoa ON staff_casos (userId);`;
+const M1 = path.join(DIR, "m1", "stoat.db");
+fs.mkdirSync(path.dirname(M1), { recursive: true });
+const M1_TREINO = path.join(path.dirname(M1), "bateria-treino.jsonl"), M1_TMP = path.join(path.dirname(M1), ".bateria-treino.jsonl.4242.abcdefgh.tmp");
+const M1_FRASES = path.join(path.dirname(M1), "bateria-frases.jsonl"), M1_IMAGENS = path.join(path.dirname(M1), "bateria-imagens.jsonl");
+const semelhanca = await import("./modulos/moderacao/semelhanca.js");
+const IMP_STAFF = semelhanca.impressaoDeTexto("um texto sinalizado que foi à staff deste servidor");
+let antesDaMigracao = null;
+await quieto(() => {
+  db.abrirBanco(M1);   // as tabelas de sempre (punições, bans, XP, config…)
+  db.somarAviso(SM, UM, "spam"); db.silenciarAte(SM, UM, Date.now() + 3600e3, "motivo da punição");
+  db.registrarBanGlobal(UM, SM, "motivo do ban", "manual", { nome: "fulano" });
+  db.setXp(SM, UM, 123, 4, new Date().toISOString());
+  db.perfilSilencioGravar(SM, UM, ["bio"], "texto sexual");
+  db.staffSalvarLimiar(SM, "assunto:politica", { limiar: 0.7, casos: 25, precisao: 0.97 });
+  db.gravarConfig(SM, { language: "pt", automod: { antiSpam: { enabled: true, maxMessages: 7 }, antiAvatar: { enabled: true, acao: "expulsar", tempo: "24h" } }, log: { canalId: CM } });
+  db.gravarConfig(U(101), { language: "en", automod: { antiSpam: { enabled: true } } });                                   // nunca mexeu no perfil: o padrão de antes (ligado)
+  db.gravarConfig(U(102), { language: "pt", automod: { antiSpam: { enabled: true }, antiAvatar: { enabled: false, acao: "banir" } } });   // já tinha desligado
+  db.gravarConfig("__global__", { debug: false, debugRevisto31out: true });
+  db.gravarConfig("__default__", { language: "en", automod: { antiAvatar: { enabled: true, acao: "silenciar" } } });
+  db.getDb().close();
+});
+{
+  const cru = new DatabaseSync(M1);
+  cru.exec(ESQUEMA_P7);
+  const ins = cru.prepare(`INSERT INTO revisao_casos (codigo, criadoEm, tipo, categoria, origem, certeza, nota, acao, detector, serverId, servidor, userId, canalId, msgId, link, trecho, impressao, estado, enviadoEm, dmCanalId, dmMsgId, veredito, violacao, julgadoEm, vetor, versaoSinais, evento)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const agora = Date.now();
+  // a amostra de uma mensagem NÃO punida, ainda esperando; um caso já enviado à DM do dono (com trecho e link); um julgado; uma segunda análise
+  ins.run("K7FQ2", agora, "mensagem", "sentinela", "amostra", "baixa", 0.1, "nenhuma", "automod:sentinela", SM, pseudonimo(SM), UM, CM, MM, null, `${SEGREDO} mensagem comum`, IMP_STAFF, "amostra", null, null, null, null, null, null, "[[1,0.5],[7,-0.5]]", "1.4a6bc271", null);
+  ins.run("B3CD4", agora, "imagem", "imagem", "amostra", "baixa", 0.1, "nenhuma", "imagem", SM, pseudonimo(SM), UM, CM, MM, SEGREDO_LINK, null, "h1:" + "a".repeat(32), "enviado", agora, DMC, DMM, null, null, null, null, null, null);
+  ins.run("F5GH6", agora - 3 * DIA, "perfil-texto", "perfil-texto:sexual", "detector", "alta", 0.9, "punido", "perfil:bio", SM, pseudonimo(SM), UM, null, null, null, `${SEGREDO} bio`, IMP_STAFF, "julgado", agora, null, null, "certo", 1, agora, "[[2,1]]", "1.4a6bc271", null);
+  ins.run("J7KM8", agora, "mensagem", "golpe", "problema", "alta", 0.9, "punido", "automod:golpe", SM, pseudonimo(SM), UM, CM, MM, null, `${SEGREDO} desfeita`, IMP_STAFF, "problema", null, null, null, null, null, null, "[[3,1]]", "1.4a6bc271", "desfeita");
+  cru.prepare("INSERT INTO revisao_limiares (categoria, limiar, padrao, casos, precisao, calculadoEm) VALUES ('sentinela', 0.8, 0.9, 30, 0.96, ?)").run(agora);
+  cru.prepare("INSERT INTO revisao_estado (chave, valor) VALUES ('amostrasDoDia', ?)").run(JSON.stringify({ dia: 0, total: 2, porServidor: { [pseudonimo(SM)]: 2 } }));
+  const st = cru.prepare("INSERT INTO staff_casos (serverId, tipo, categoria, nota, parte, userId, canalId, msgId, alertaCanalId, alertaMsgId, hash, impressao, criadoEm, veredito, julgadoEm, ensina, certeza, vetor, versaoSinais, vetorPessoa) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+  st.run(SM, "assunto", "assunto:politica", 0.6, null, null, null, null, null, null, null, IMP_STAFF, agora, "certo", agora, 1, "media", "[[9,0.7],[11,0.7]]", "1.4a6bc271", pseudonimo(UM));   // julgado pela staff
+  st.run(SM, "perfil-imagem", "sexual", 0.7, "avatar", UM, null, null, CM, U(600), "0123456789abcdef", "dhash:0123456789abcdef", agora, null, null, null, "media", null, null, null);            // esperando a staff
+  antesDaMigracao = { punicoes: cru.prepare("SELECT * FROM punicoes").all(), bans: cru.prepare("SELECT * FROM bans_globais").all(), xp: cru.prepare("SELECT * FROM xp_usuarios").all(),
+    perfilSilencio: cru.prepare("SELECT * FROM perfil_silencio").all(), staffLimiares: cru.prepare("SELECT * FROM staff_limiares").all(),
+    staff: cru.prepare("SELECT id, serverId, tipo, categoria, nota, parte, userId, canalId, msgId, alertaCanalId, alertaMsgId, hash, impressao, criadoEm, veredito, julgadoEm, ensina FROM staff_casos ORDER BY id").all() };
+  cru.close();
+  fs.writeFileSync(M1_TREINO, `{"id":"F5GH6","uso":"treino","origem":"amostra","categoria":"perfil-texto:sexual","rotulo":"violacao","certeza":"alta","nota":0.9,"versaoSinais":"1.4a6bc271","vetor":[[2,1]],"julgadoEm":"2026-11-20T21:00:00.000Z"}\n`);
+  fs.writeFileSync(M1_TMP, "meia escrita");
+  fs.writeFileSync(M1_FRASES, `{"id":"F1","rotulo":"golpe","texto":"frase do dono","em":"2026-11-14T19:00:00.000Z"}\n`);
+  fs.writeFileSync(M1_IMAGENS, "");
+}
+assert.ok(noArquivo(M1, SEGREDO), "o banco de teste do P7 tem o trecho (senão o teste não prova nada)");
+let logM1 = [];
+await t("★ na subida, somem as 3 tabelas da fila do dono (trecho, link, IDs, pseudônimo, vetor, veredito, limiar global, contador do dia) — e o log diz quantas linhas saíram de cada lugar", async () => {
+  logM1 = (await comLog(() => store.inicializar(null, M1))).log;
+  const cru = db.getDb();
+  for (const tb of ["revisao_casos", "revisao_limiares", "revisao_estado"]) assert.ok(!tabelas(cru).includes(tb), `${tb} ainda existe`);
+  const linha = logM1.find((l) => /^\[DB\] P8: /.test(l));
+  assert.ok(linha, logM1.join(" | "));
+  assert.match(linha, /revisao_casos: 4 linha\(s\)/); assert.match(linha, /revisao_limiares: 1 linha\(s\)/); assert.match(linha, /revisao_estado: 1 linha\(s\)/);
+  assert.match(linha, /staff_casos: vetor, versaoSinais, vetorPessoa, certeza \(1 linha\(s\) com impressão de treino\)/);
+  assert.match(linha, /bateria-treino\.jsonl: 2 arquivo\(s\)/);
+  assert.match(linha, /1 cartão\(ões\) de caso na DM do dono marcado\(s\) para apagar/);
+  assert.ok(!linha.includes(SEGREDO) && !linha.includes(UM) && !linha.includes(pseudonimo(UM)), "o log da migração só tem números");
+});
+await t("★ depois da subida não sobra NENHUM trecho, link, vetor, impressão nem ID desses casos — nem nas tabelas, nem nas páginas livres do arquivo do banco (VACUUM), nem no WAL", () => {
+  const cru = db.getDb();
+  const dump = JSON.stringify(tudo(cru));
+  for (const proibido of [SEGREDO, "SEGREDOANEXO", "K7FQ2", "B3CD4", "F5GH6", "J7KM8", "[[1,0.5],[7,-0.5]]", "[[9,0.7],[11,0.7]]", MM, pseudonimo(SM)]) assert.ok(!dump.includes(proibido), `${proibido} ainda está no banco`);
+  cru.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  for (const proibido of [SEGREDO, "SEGREDOANEXO", "K7FQ2", "1.4a6bc271", MM]) assert.equal(noArquivo(M1, proibido), false, `${proibido} ainda está no ARQUIVO do banco`);
+});
+await t("★ em `staff_casos` saem só as colunas de treino (vetor, versaoSinais, vetorPessoa, certeza); o caso da staff fica como estava, e o pseudônimo passa à coluna da impressão (o apagar ainda a alcança)", () => {
+  const cru = db.getDb();
+  const cols = cru.prepare("PRAGMA table_info(staff_casos)").all().map((c) => c.name);
+  for (const c of ["vetor", "versaoSinais", "vetorPessoa", "certeza"]) assert.ok(!cols.includes(c), c);
+  assert.ok(cols.includes("impressaoPessoa"));
+  assert.deepEqual(cru.prepare("SELECT id, serverId, tipo, categoria, nota, parte, userId, canalId, msgId, alertaCanalId, alertaMsgId, hash, impressao, criadoEm, veredito, julgadoEm, ensina FROM staff_casos ORDER BY id").all(), antesDaMigracao.staff);
+  assert.deepEqual(cru.prepare("SELECT impressaoPessoa FROM staff_casos ORDER BY id").all().map((x) => x.impressaoPessoa), [pseudonimo(UM), null]);
+  // os índices e as consultas da staff continuam valendo
+  assert.equal(db.staffPorAlerta(U(600))?.userId, UM);
+  assert.equal(db.staffReferencias(SM, "assunto:politica").length, 1);
+  // o `&privacidade apagar` alcança a impressão de texto do julgado, pelo pseudônimo
+  db.staffDaPessoa(UM, { apagar: true, pseudo: pseudonimo(UM) });
+  assert.deepEqual(cru.prepare("SELECT impressao, impressaoPessoa, veredito FROM staff_casos WHERE id = 1").get(), { impressao: null, impressaoPessoa: null, veredito: "certo" });
+});
+await t("★ a autorização vale SÓ para a amostra e o treino: punições, avisos, bans, XP, silêncio do perfil, limiar da staff e a configuração do servidor ficam intactos (só o `antiAvatar.enabled` muda)", () => {
+  const cru = db.getDb();
+  assert.deepEqual(cru.prepare("SELECT * FROM punicoes").all(), antesDaMigracao.punicoes); assert.equal(antesDaMigracao.punicoes.length, 1);
+  assert.deepEqual(cru.prepare("SELECT * FROM bans_globais").all(), antesDaMigracao.bans); assert.equal(antesDaMigracao.bans.length, 1);
+  assert.deepEqual(cru.prepare("SELECT * FROM xp_usuarios").all(), antesDaMigracao.xp); assert.equal(antesDaMigracao.xp.length, 1);
+  assert.deepEqual(cru.prepare("SELECT * FROM perfil_silencio").all(), antesDaMigracao.perfilSilencio); assert.equal(antesDaMigracao.perfilSilencio.length, 1);
+  assert.deepEqual(cru.prepare("SELECT * FROM staff_limiares").all(), antesDaMigracao.staffLimiares); assert.equal(antesDaMigracao.staffLimiares.length, 1);
+  const cfg = db.lerConfig(SM);
+  assert.deepEqual(cfg, { language: "pt", automod: { antiSpam: { enabled: true, maxMessages: 7 }, antiAvatar: { enabled: false, acao: "expulsar", tempo: "24h" } }, log: { canalId: CM } });
+  assert.equal(db.lerConfig("__global__").debug, false);
+});
+await t("★ os arquivos: `bateria-treino.jsonl` e o temporário dele somem da pasta do banco; as frases e as imagens de teste do próprio dono NÃO são tocadas", () => {
+  assert.equal(fs.existsSync(M1_TREINO), false); assert.equal(fs.existsSync(M1_TMP), false);
+  assert.equal(ler(M1_FRASES), `{"id":"F1","rotulo":"golpe","texto":"frase do dono","em":"2026-11-14T19:00:00.000Z"}\n`);
+  assert.equal(fs.existsSync(M1_IMAGENS), true);
+  assert.ok(fs.existsSync(path.join(path.dirname(M1), "bateria-treino.jsonl")) === false);
+});
+await t("★ idempotente: a segunda subida não apaga nada, não mexe em config e não escreve a linha da migração; e o bot não grava mais o arquivo de treino (limpeza de 6 h)", async () => {
+  const cfgAntes = db.getDb().prepare("SELECT serverId, json FROM config ORDER BY serverId").all();
+  const { log } = await comLog(() => store.inicializar(null, M1));
+  assert.ok(!log.some((l) => /P8:/.test(l)), log.join(" | "));
+  assert.deepEqual(db.getDb().prepare("SELECT serverId, json FROM config ORDER BY serverId").all(), cfgAntes);
+  const reten = await import("./modulos/core/retencao.js");
+  await quieto(() => reten.limparVencidos()); await espera(40);
+  assert.equal(fs.existsSync(M1_TREINO), false, "o arquivo de treino não volta");
+  assert.ok(!fs.readdirSync(path.dirname(M1)).some((f) => /treino/.test(f)));
+});
+await t("★ os cartões de caso que ainda mostravam trecho e link na DM do dono são apagados no Stoat depois do login (mensagens da própria Judy); 404 conta como apagado; erro de rede fica para a próxima subida", async () => {
+  const limpeza = await import("./modulos/moderacao/limpeza-p8.js");
+  assert.deepEqual(db.cartoesDoDono().map((x) => [x.canalId, x.msgId]), [[DMC, DMM]]);
+  const apagadas = [];
+  const cliente = (falha = null) => ({ api: { delete: async (rota) => { if (falha) throw falha; apagadas.push(rota); } } });
+  let r = await quieto(() => limpeza.apagarCartoesDoDono(cliente(new Error("ECONNRESET"))));
+  assert.deepEqual(r, { apagados: 0, pendentes: 1 }); assert.equal(db.cartoesDoDono().length, 1, "falhou: fica para a próxima subida");
+  r = await quieto(() => limpeza.apagarCartoesDoDono(cliente()));
+  assert.deepEqual(r, { apagados: 1, pendentes: 0 }); assert.deepEqual(apagadas, [`/channels/${DMC}/messages/${DMM}`]);
+  assert.deepEqual(db.cartoesDoDono(), []); assert.ok(!tabelas(db.getDb()).includes("p8_cartoes_do_dono"), "lista vazia: a tabela some");
+  // a mensagem que já não existe conta como apagada; a linha torta (nunca vira rota) sai sem chamar a API
+  db.getDb().exec("CREATE TABLE p8_cartoes_do_dono (canalId TEXT NOT NULL, msgId TEXT PRIMARY KEY)");
+  db.getDb().prepare("INSERT INTO p8_cartoes_do_dono VALUES (?, ?), (?, ?)").run(DMC, U(502), "../x", "y/../z");
+  apagadas.length = 0;
+  r = await quieto(() => limpeza.apagarCartoesDoDono({ api: { delete: async (rota) => { apagadas.push(rota); throw { type: "NotFound" }; } } }));
+  assert.equal(r.pendentes, 0); assert.deepEqual(apagadas, [`/channels/${DMC}/messages/${U(502)}`]); assert.deepEqual(db.cartoesDoDono(), []);
+  assert.deepEqual(await quieto(() => limpeza.apagarCartoesDoDono(cliente())), { apagados: 0, pendentes: 0 }, "nada a fazer: nem chama a API");
+  assert.match(ler("main.js"), /limpeza-p8\.js"\)\.then\(\(m\) => m\.apagarCartoesDoDono\(client\)\)/);
+});
+
+// ── 2. o verificador de perfil desligado por padrão ───────────────────────────
+console.log("── 2. o verificador de perfil: desligado por padrão, e o perfil não é lido onde a staff não ligou ──");
+const perfil = await import("./modulos/moderacao/perfil.js");
+const av = await import("./modulos/moderacao/avatar.js");
+const engine = await import("./modulos/moderacao/automod-engine.js");
+await t("★ o padrão do código é DESLIGADO (config-store, moduloLigado, perfil.ligado, avatar.ligado): sem a chave ou com qualquer valor que não seja `true`, o perfil não é lido", () => {
+  assert.equal(store.padraoServidor.automod.antiAvatar.enabled, false);
+  assert.equal(store.configDeFabrica().automod.antiAvatar.enabled, false);
+  for (const cfg of [{}, { automod: {} }, { automod: { antiAvatar: {} } }, { automod: { antiAvatar: { enabled: false } } }, { automod: { antiAvatar: { enabled: "sim" } } }, { automod: { antiAvatar: { enabled: 1 } } }]) {
+    assert.equal(perfil.ligado(cfg), false, JSON.stringify(cfg)); assert.equal(av.ligado(cfg), false, JSON.stringify(cfg)); assert.equal(engine.moduloLigado(cfg.automod, "antiAvatar"), false, JSON.stringify(cfg));
+  }
+  assert.equal(perfil.ligado({ automod: { antiAvatar: { enabled: true } } }), true);
+  assert.equal(engine.moduloLigado({ antiAvatar: { enabled: true } }, "antiAvatar"), true);
+  // os outros que nascem ligados não mudaram
+  for (const k of ["antiOdio", "antiImagem", "antiEmoji", "antiMidia", "antiDuplicata"]) assert.equal(engine.moduloLigado({}, k), true, k);
+});
+await t("★ a migração do `antiAvatar`: não dá para distinguir quem ligou de propósito (a config é gravada inteira, com o padrão) → desligado em TODOS, uma vez; a ação escolhida e o resto ficam; o log diz quantos estavam ligados", () => {
+  const linha = logM1.find((l) => /^\[CONFIG\] P8: /.test(l));
+  assert.ok(linha, logM1.join(" | ")); assert.match(linha, /estava ligado em 2/);   // o SM (explícito) e o U(101) (herdava o padrão ligado)
+  assert.deepEqual(db.lerConfig(SM).automod.antiAvatar, { enabled: false, acao: "expulsar", tempo: "24h" }, "a ação que a staff escolheu fica");
+  assert.equal(db.lerConfig(U(101)).automod.antiAvatar.enabled, false); assert.equal(db.lerConfig(U(102)).automod.antiAvatar.acao, "banir");
+  assert.equal(db.lerConfig("__default__").automod.antiAvatar.enabled, false, "o molde também");
+  for (const sid of [SM, U(101), U(102)]) assert.equal(perfil.ligado(store.configDoServidor(sid)), false, sid);
+  assert.equal(store.configDoServidor(SM).automod.antiSpam.maxMessages, 7); assert.equal(store.configDoServidor(SM).log.canalId, CM);
+  assert.equal(db.getDb().prepare("SELECT COUNT(*) n FROM migracoes WHERE nome = ?").get(store.MIGRACAO_PERFIL).n, 1);
+});
+await t("★ a staff religa com um comando e continua ligado nas subidas seguintes (a migração roda uma vez só); servidor novo nasce desligado", async () => {
+  const cfg = store.configDoServidor(SM);
+  cfg.automod.antiAvatar.enabled = true; store.salvarConfigServidor(SM);
+  await quieto(() => store.inicializar(null, M1)); store._limparCache();
+  assert.equal(store.configDoServidor(SM).automod.antiAvatar.enabled, true);
+  assert.equal(store.desligarPerfilUmaVez(), null, "já rodou");
+  assert.equal((await quieto(() => store.configDoServidor(U(150)))).automod.antiAvatar.enabled, false);
+  const src = ler("modulos/moderacao/automod-comandos.js");
+  assert.match(src, /if \(!\(on && chave === "antiAvatar"\)\) config\.automod\[chave\]/, "`&automod on` não liga o perfil");
+  assert.match(src, /if \(a1 === "on" && ck === "antiAvatar"\) continue;/, "`&automod sentinela on` também não");
+  assert.doesNotMatch(ler("modulos/moderacao/assistente.js").replace(/\/\/[^\n]*/g, ""), /"avatar"|antiavatar|antiAvatar/, "o assistente não liga o perfil");
+  assert.doesNotMatch(ler("modulos/moderacao/montar-servidor.js").replace(/\/\/[^\n]*/g, ""), /antiavatar|antiAvatar|sentinela/, "o `&montar` não liga o perfil");
+});
+
+// ── o banco dos testes de ponta a ponta ──
+await quieto(() => store.inicializar(null, process.env.DB_PATH));
+store._limparCache();
+const cru = db.getDb();
+const st = await import("./modulos/moderacao/casos-staff.js");
+const imagem = await import("./modulos/moderacao/imagem.js");
+const rel = await import("./modulos/ferramentas/relatorio.js");
+const { ConstrutorIndice } = await import("./modulos/moderacao/indice-dominios.js");
+// O dublê da DM do dono: se QUALQUER coisa abrir a DM dele ou mandar algo para lá, fica registrado.
+const dm = { id: U(900), enviados: [], sendMessage: async (p) => { dm.enviados.push(p); return { id: U(901), react: async () => {} }; } };
+let abriuDm = 0;
+const usuarioDono = { id: DONO, username: "dono", bot: false, openDM: async () => { abriuDm++; return dm; } };
+const usuarios = { get: (id) => (id === DONO ? usuarioDono : null), fetch: async (id) => (id === DONO ? usuarioDono : null) };
+const CANAL_STAFF = U(700), CANAL_PUB = U(701);
+const enviados = [];   // tudo o que o bot mandou: [{ canal, serverId, title, description }]
+let nMsg = 0;
+const indice = () => new ConstrutorIndice().construir();
+const novoEstado = () => ({ blockedDomains: indice(), spamData: new Map(), ecoData: new Map(), massSpamData: new Map() });
+const cfgDe = (sid, mexer = () => {}) => {
+  const c = structuredClone(store.configDoServidor(sid));
+  c.language = "pt"; c.automod.antiSpam.enabled = false; c.automod.antiMassSpam.enabled = false;
+  c.automod.antiScam = { ...c.automod.antiScam, enabled: true, sensitivity: "media", porAntiguidade: false, alertarAdmin: false, alertChannelId: CANAL_STAFF };
+  c.automod.punicao.modo = "acumular";
+  mexer(c.automod, c); return c;
+};
+const ctxDe = (sid, config, { staff = false } = {}) => ({ config, serverId: sid, COR: { info: 1, aviso: 2, erro: 3, sucesso: 4, mod: 5 }, PREFIXO: "&", estado: novoEstado(), cfgGlobal: { debug: false },
+  getServer: async () => servidorDe(sid), membroTemPermissao: () => staff, ehSuperAdmin: (u) => u === DONO, salvarConfig: () => {},
+  sendEmbed: async (canal, e) => { enviados.push({ canal: canal?.id ?? null, serverId: sid, title: e?.title ?? "", description: e?.description ?? "" }); return { id: U(800 + enviados.length), react: async () => {} }; },
+  client: { users: usuarios, channels: { get: (id) => (id === CANAL_STAFF ? { id, serverId: sid } : null), fetch: async (id) => (id === CANAL_STAFF ? { id, serverId: sid } : null) } } });
+const editados = [];
+const servidorDe = (sid) => ({ id: sid, ownerId: U(2), fetchMember: async (u) => ({ id: { server: sid, user: String(u?.id ?? u) }, timeout: null, edit: async (d) => { editados.push({ sid, u: String(u?.id ?? u), d }); } }), kickUser: async () => {}, banUser: async () => {} });
+async function falar(texto, { sid, autor, config, anexos = [] }) {
+  let apagou = 0;
+  const message = { id: U(10000 + ++nMsg), authorId: autor, content: texto, channelId: CANAL_PUB, channel: { id: CANAL_PUB, sendMessage: async () => ({}) }, delete: async () => { apagou++; },
+    member: { roles: [], joinedAt: Date.now() - 400 * DIA }, attachments: anexos, mentionIds: [], author: { bot: false } };
+  const barrou = await engine.runAutomod(message, ctxDe(sid, config));
+  return { barrou, apagou, message };
+}
+const zerarTudo = () => { for (const tb of tabelas(cru)) if (!["config", "migracoes"].includes(tb)) cru.exec(`DELETE FROM ${tb}`); enviados.length = 0; editados.length = 0; dm.enviados.length = 0; abriuDm = 0;
+  contadores._zerar(); st._zerar(); perfil._zerar(); av._zerar(); imagem._zerar(); };
+const SA = U(110), SB = U(111), ANA = U(210), BIA = U(211), CAIO = U(212), DUDA = U(213), EVA = U(214);
+// cada conteúdo leva uma palavra-marca: se ela aparecer em qualquer lugar fora do que é da staff, o teste acha
+const T_NORMAL = "marcanormalqqz", T_PUNIDA = "marcapunidaqqz", T_ODIO = "marcaodioqqz", T_DESCR = "marcadescricaoqqz", T_DESCR_OK = "marcagatoqqz", T_BIO = "marcabioqqz", T_BIO_OK = "marcabiolimpaqqz";
+const GOLPE = `investimento garantido, retorno de 300% em 24h, manda pix ${T_PUNIDA}`;
+const IMG = (n) => `https://cdn.stoatusercontent.com/attachments/ANEXOP8${n}`;
+
+// ── 3. ponta a ponta ──────────────────────────────────────────────────────────
+console.log("── 3. ponta a ponta (runAutomod e o perfil de verdade, com dublês): nenhuma DM ao dono, nada guardado fora do que é da staff ──");
+let logE2E = [];
+const TABELAS_PERMITIDAS = new Set(["config", "migracoes", "punicoes", "bans_globais", "banglobal_ignorados", "reaction_roles", "tickets", "ticket_mensagens", "relatorio_eventos", "paginas_sessoes", "ganchos",
+  "rss_feeds", "rss_vistos", "xp_usuarios", "xp_fora", "servidores_saida", "xp_cargos", "staff_casos", "staff_limiares", "perfil_silencio", "contadores_moderacao", "palavras_tentadas", "uso_comandos"]);
+await t("★ mensagem normal, mensagem punida (sentinela), termo de ódio, imagem que apita, imagem comum, perfil que apita e perfil comum — tudo com a moderação funcionando para a STAFF", async () => {
+  zerarTudo();
+  rel.configurarAdesao(() => "completo");   // o pior caso: o servidor é do próprio dono (o relatório dele recebia <@pessoa> e o canal)
+  const fetchReal = globalThis.fetch;
+  let descricao = `Uma bandeira com uma suástica. ${T_DESCR}`;
+  globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ descricao, riscoModelo: false }), text: async () => "" });
+  try {
+    logE2E = (await comLog(async () => {
+      const config = cfgDe(SA, (am) => { am.antiOdio = { ...am.antiOdio, enabled: true, termos: ["palavraproibida"] }; am.antiImagem = { ...am.antiImagem, enabled: true, todos: true };
+        am.antiAvatar = { enabled: true, acao: "silenciar", tempo: "24h" }; });
+      // 1. mensagem normal: passa
+      const normal = await falar(`bom dia pessoal, alguém joga hoje à noite? ${T_NORMAL}`, { sid: SA, autor: ANA, config });
+      assert.equal(normal.barrou, false); assert.equal(normal.apagou, 0);
+      // 2. mensagem punida pelo sentinela
+      const punida = await falar(GOLPE, { sid: SA, autor: BIA, config });
+      assert.equal(punida.barrou, true); assert.ok(punida.apagou >= 1, "a mensagem foi apagada");
+      assert.equal(db.lerPunicao(SA, BIA)?.avisos, 1, "a punição da staff/automod continua sendo gravada");
+      // 3. termo de ódio da lista do servidor
+      const odio = await falar(`você é um palavraproibida mesmo ${T_ODIO}`, { sid: SA, autor: CAIO, config });
+      assert.equal(odio.barrou, true); assert.equal(db.lerPunicao(SA, CAIO)?.avisos, 1);
+      // 4. imagem que apita: o alerta vai ao canal da staff DESTE servidor, com a descrição
+      await falar("", { sid: SA, autor: DUDA, config, anexos: [{ id: "ANEXOP81", size: 4321, metadata: { type: "Image", width: 640, height: 480 } }] });
+      await espera(80);
+      const alertaImg = enviados.find((e) => /suástica/.test(e.description));
+      assert.ok(alertaImg, `a staff recebeu o alerta da imagem: ${JSON.stringify(enviados.map((e) => e.title))}`);
+      assert.equal(alertaImg.canal, CANAL_STAFF); assert.ok(alertaImg.description.includes(T_DESCR), "a descrição do modelo vai à staff (e só a ela)");
+      // 5. imagem comum: nada
+      descricao = `Um gato dormindo no sofá. ${T_DESCR_OK}`;
+      const nAntes = enviados.length;
+      await falar("", { sid: SA, autor: DUDA, config, anexos: [{ id: "ANEXOP82", size: 999, metadata: { type: "Image", width: 320, height: 240 } }] });
+      await espera(80);
+      assert.equal(enviados.length, nAntes, "imagem comum: nenhum alerta");
+      // 6. perfil que apita (o módulo LIGADO pela staff): silencia até trocar e avisa a staff
+      const ctx = ctxDe(SA, config), server = servidorDe(SA);
+      const r = await perfil.verificarPerfil({ ctx, server, userId: EVA, valores: { bio: `vendo pack +18 de novinha chama no pv ${T_BIO}` } });
+      assert.equal(r.apitou, true); assert.ok(editados.some((x) => x.u === EVA && x.d.timeout), "silenciada");
+      assert.deepEqual(db.perfilSilencioLer(SA, EVA)?.campos, ["bio"]);
+      assert.ok(enviados.some((e) => e.canal === CANAL_STAFF && /Perfil impróprio/.test(e.title)), "a staff foi avisada");
+      // 7. perfil comum: nada
+      const nPerfil = enviados.length;
+      const r2 = await perfil.verificarPerfil({ ctx, server, userId: ANA, valores: { bio: `oi, gosto de jogos e anime ${T_BIO_OK}`, nome: "Ana" } });
+      assert.ok(!r2.apitou && !r2.suspeita); assert.equal(enviados.length, nPerfil);
+    })).log;
+  } finally { globalThis.fetch = fetchReal; rel.configurarAdesao(() => null); }
+});
+await t("★ NENHUMA DM ao dono do bot: ninguém abriu a DM dele, nada foi enviado para lá, e todo envio foi a um canal DAQUELE servidor", () => {
+  assert.equal(abriuDm, 0, "a DM do dono não foi nem aberta"); assert.deepEqual(dm.enviados, []);
+  assert.ok(enviados.length >= 4, "houve envios (os da moderação, no servidor)");
+  for (const e of enviados) { assert.notEqual(e.canal, dm.id); assert.equal(e.serverId, SA); assert.ok([CANAL_STAFF, CANAL_PUB].includes(e.canal), `envio fora do servidor: ${e.canal} ${e.title}`); }
+});
+await t("★ nenhuma tabela nova e nenhuma linha com conteúdo: o texto das mensagens, a descrição das imagens e o texto do perfil não estão em lugar nenhum do banco (nem no arquivo)", () => {
+  for (const tb of tabelas(cru)) assert.ok(TABELAS_PERMITIDAS.has(tb), `tabela inesperada: ${tb}`);
+  for (const tb of ["revisao_casos", "revisao_limiares", "revisao_estado"]) assert.ok(!tabelas(cru).includes(tb), tb);
+  const dump = JSON.stringify(tudo(cru));
+  for (const marca of [T_NORMAL, T_PUNIDA, T_ODIO, T_DESCR, T_DESCR_OK, T_BIO, T_BIO_OK, "palavraproibida", "suástica", "investimento garantido", "novinha"]) assert.ok(!dump.includes(marca), `"${marca}" ficou guardado`);
+  cru.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  for (const marca of [T_NORMAL, T_PUNIDA, T_ODIO, T_DESCR, T_DESCR_OK, T_BIO, T_BIO_OK]) assert.equal(noArquivo(process.env.DB_PATH, marca), false, `"${marca}" no arquivo do banco`);
+  assert.ok(!fs.readdirSync(DIR).some((f) => /treino/.test(f)), "nenhum arquivo de treino na pasta do banco");
+});
+await t("★ os IDs de pessoa, mensagem e canal só aparecem no que é da STAFF (punições e silêncio do perfil daquele servidor) — nunca no relatório do dono nem nos contadores; quem não foi punido não aparece em tabela nenhuma", () => {
+  const banco = tudo(cru);
+  const onde = (id) => Object.entries(banco).filter(([, linhas]) => JSON.stringify(linhas).includes(id)).map(([tb]) => tb).sort();
+  assert.deepEqual(onde(ANA), [], "a autora da mensagem normal e do perfil comum não deixou registro");
+  assert.deepEqual(onde(DUDA), [], "quem mandou as imagens (alerta e comum) não deixou registro no banco: o alerta está no canal da staff");
+  assert.deepEqual(onde(BIA), ["punicoes"]); assert.deepEqual(onde(CAIO), ["punicoes"]);
+  assert.deepEqual(onde(EVA), ["perfil_silencio", "punicoes"]);
+  for (let i = 1; i <= nMsg; i++) assert.deepEqual(onde(U(10000 + i)), [], `o ID da mensagem ${i} não é guardado`);
+  assert.deepEqual(onde(CANAL_PUB), []); assert.deepEqual(onde(CANAL_STAFF), ["config"].filter(() => false), "o canal só existiria na config do servidor");
+  // o relatório do dono (o servidor é dele: modo completo) recebeu só o TIPO de cada evento
+  const eventos = banco.relatorio_eventos;
+  assert.ok(eventos.length >= 3, "os eventos do log de moderação foram contados");
+  for (const e of eventos) { assert.doesNotMatch(e.titulo, /<[@#%]|[0-9A-HJKMNP-TV-Z]{26}|—/, e.titulo); assert.equal(e.serverId, SA); }
+  assert.ok(eventos.some((e) => e.tipo === "imagem" && e.titulo === "Imagem suspeita (odio)"), JSON.stringify(eventos.map((e) => e.titulo)));
+});
+await t("★ o log da máquina do dono não leva conteúdo: nem o texto das mensagens, nem a descrição das imagens (a que apitou inclusive), nem o texto do perfil", () => {
+  const log = logE2E.join("\n");
+  assert.ok(logE2E.some((l) => /\[IMAGEM\]/.test(l)) && logE2E.some((l) => /\[PERFIL\]/.test(l)), "o log existe (rótulos e números)");
+  for (const marca of [T_NORMAL, T_PUNIDA, T_ODIO, T_DESCR, T_DESCR_OK, T_BIO, T_BIO_OK, "suástica", "gato", "novinha", "palavraproibida", "investimento"]) assert.ok(!log.includes(marca), `"${marca}" foi ao log`);
+  const main = ler("main.js");
+  assert.doesNotMatch(main, /console\.log\(`\[MSG\][^\n]*(resumo|slice|JSON\.stringify)/, "nem com a depuração ligada o texto da mensagem vai ao log");
+  assert.doesNotMatch(ler("modulos/moderacao/assuntos.js"), /console\.log\([^\n]*(sinais\.join|v\.motivo)/, "os termos que casaram e a frase do juiz não vão ao log");
+});
+await t("★ o que o dono recebe no lugar: SÓ a contagem — punidas e alertadas por detector, neste servidor, hoje", () => {
+  const hoje = contadores.doDia();
+  assert.deepEqual(Object.fromEntries(hoje.porDetector), {
+    sentinela: { punidas: 1, alertadas: 0, desfeitas: 0, certo: 0, errou: 0 }, odio: { punidas: 1, alertadas: 0, desfeitas: 0, certo: 0, errou: 0 },
+    imagem: { punidas: 0, alertadas: 1, desfeitas: 0, certo: 0, errou: 0 }, perfil: { punidas: 1, alertadas: 0, desfeitas: 0, certo: 0, errou: 0 } });
+  assert.deepEqual([...hoje.porServidor.keys()], [SA]);
+  assert.deepEqual(hoje.total, { punidas: 3, alertadas: 1, desfeitas: 0, certo: 0, errou: 0 });
+});
+await t("★ o perfil NÃO é lido em servidor que não ligou: entrar, trocar nome/foto e o evento cru da bio não buscam o perfil, não guardam a bio na memória, não analisam e não enviam nada", async () => {
+  zerarTudo();
+  let buscas = 0, analises = 0;
+  const antesAnalise = av._trocarAnalise(async () => { analises++; return { descricao: "x", riscoModelo: false }; });
+  const fetchReal = globalThis.fetch; let pedidosDeRede = 0;
+  globalThis.fetch = async () => { pedidosDeRede++; return { ok: true, status: 200, json: async () => ({ descricao: "x" }), text: async () => "" }; };
+  try {
+    const config = cfgDe(SB);   // o padrão: antiAvatar desligado (o sentinela e o resto, ligados)
+    assert.equal(perfil.ligado(config), false);
+    const ctx = ctxDe(SB, config), server = servidorDe(SB);
+    const user = { id: ANA, displayName: "vendo pack +18", status: { text: "x" }, avatar: { id: "FOTO1", tag: "avatars" }, fetchProfile: async () => { buscas++; return { content: `vendo pack +18 de novinha chama no pv ${T_BIO}`, background: { id: "BAN1", tag: "backgrounds" } }; } };
+    const member = { id: { server: SB, user: ANA }, server, user, nickname: null, avatar: null };
+    const client = { users: { get: (id) => (id === ANA ? user : usuarios.get(id)) }, servers: new Map([[SB, server]]), serverMembers: { getByKey: (k) => (k.server === SB && k.user === ANA ? member : null) } };
+    const deps = { client, criarContexto: () => ctx };
+    await quieto(async () => {
+      assert.equal(await perfil.aoEntrar(member, ctx), null);
+      assert.equal(await perfil.verificarPerfil({ ctx, server, userId: ANA, member, user, valores: perfil.valoresDe({ user, member }) }), null);
+      assert.deepEqual(await perfil.aoTrocarUsuario({ ...user, displayName: "bando de macaco" }, user, deps), []);
+      assert.equal(await perfil.aoTrocarNoServidor({ ...member, nickname: "vendo pack +18" }, member, ctx), null);
+      assert.deepEqual(await perfil.aoEventoCru({ type: "UserUpdate", id: ANA, data: { profile: { content: `vendo pack +18 de novinha chama no pv ${T_BIO}`, background: { _id: "BAN2" } } } }, deps), []);
+    });
+    assert.equal(buscas, 0, "o perfil (bio/banner) não foi buscado"); assert.equal(analises, 0); assert.equal(pedidosDeRede, 0, "nada foi ao modelo");
+    assert.equal(perfil.perfilGuardado(ANA), null, "a bio do evento cru não ficou nem na memória");
+    assert.deepEqual([enviados.length, editados.length, abriuDm], [0, 0, 0]);
+    assert.ok(!JSON.stringify(tudo(cru)).includes(T_BIO));
+    // o outro lado: ligado pela staff NESTE servidor, o mesmo evento cru é visto e a staff é avisada
+    const ligado = cfgDe(SB, (am) => { am.antiAvatar = { enabled: true, acao: "silenciar" }; });
+    const r = await quieto(() => perfil.aoEventoCru({ type: "UserUpdate", id: ANA, data: { profile: { content: `vendo pack +18 de novinha chama no pv ${T_BIO}` } } }, { client, criarContexto: () => ctxDe(SB, ligado) }));
+    assert.equal(r.length, 1); assert.equal(r[0].apitou, true);
+    assert.ok(perfil.perfilGuardado(ANA), "ligado: a bio fica 6 h na memória (para não analisar de novo)");
+    assert.equal(abriuDm, 0, "mesmo ligado, nada vai ao dono");
+  } finally { av._trocarAnalise(antesAnalise); globalThis.fetch = fetchReal; }
+});
+await t("★ o caso duvidoso continua indo à STAFF (alerta com ✅/❌, herança e limiar do servidor) — e do ✅/❌ o dono recebe só o número: nenhum caso, nenhum trecho, nenhuma memória de trecho", async () => {
+  zerarTudo();
+  const config = cfgDe(SA);
+  const ctx = ctxDe(SA, config), server = servidorDe(SA);
+  const TEXTO = `quem vota nesse partido é burro, a eleição foi roubada ${T_PUNIDA}`;
+  const r = await quieto(() => st.alertar({ ctx, server, embed: { title: "🚩 Tema proibido (para conferir)", description: "sem o texto" }, oQueFaz: ["apagar e punir", "delete and punish", "borrar y castigar"],
+    caso: { tipo: "assunto", categoria: "assunto:politica", userId: ANA, canalId: CANAL_PUB, msgId: U(10999), nota: 0.6, parte: "ataque", certeza: "media", evidencia: { texto: TEXTO } } }));
+  assert.ok(r?.id);
+  const linha = db.staffCaso(r.id);
+  assert.deepEqual(Object.keys(linha).sort(), ["alertaCanalId", "alertaMsgId", "canalId", "categoria", "criadoEm", "ensina", "hash", "id", "impressao", "impressaoPessoa", "julgadoEm", "msgId", "nota", "parte", "serverId", "tipo", "userId", "veredito"].sort(), "sem vetor, sem versaoSinais, sem certeza");
+  assert.match(linha.impressao, /^m1:/); assert.equal(linha.impressaoPessoa, pseudonimo(ANA)); assert.ok(!JSON.stringify(linha).includes(T_PUNIDA));
+  assert.equal(st._trechos, undefined, "o trecho do alerta não fica mais na memória (era para a segunda análise do dono)");
+  await quieto(() => st.julgar(linha, "errou", { ctx, server, quem: U(3), mod: { decisaoDaStaff: async () => null } }));
+  assert.equal(db.staffCaso(r.id).veredito, "errou"); assert.equal(db.staffCaso(r.id).userId, null, "julgado: a pessoa sai na hora");
+  assert.equal(st.vereditoParecido({ serverId: SA, categoria: "assunto:politica", texto: TEXTO }), "errou", "a herança vale neste servidor");
+  assert.equal(st.vereditoParecido({ serverId: SB, categoria: "assunto:politica", texto: TEXTO }), null, "e só nele");
+  assert.deepEqual(contadores.doDia().porDetector.get("tema"), { punidas: 0, alertadas: 1, desfeitas: 0, certo: 0, errou: 1 });
+  assert.deepEqual([abriuDm, dm.enviados.length], [0, 0], "o ❌ da staff não manda nada ao dono");
+  for (const tb of tabelas(cru)) assert.ok(TABELAS_PERMITIDAS.has(tb), tb);
+  // `&privacidade apagar`: a impressão de texto do julgado sai pelo pseudônimo, e o cache da herança não a guarda
+  const reten = await import("./modulos/core/retencao.js");
+  await quieto(async () => { reten.dadosDaPessoa(ANA, { apagar: true }); await reten._depoisDeApagar.pronto; });
+  assert.equal(db.staffCaso(r.id).impressao, null); assert.equal(db.staffCaso(r.id).impressaoPessoa, null);
+  assert.equal(st.vereditoParecido({ serverId: SA, categoria: "assunto:politica", texto: TEXTO }), null);
+  // e sem o apagar, a impressão de texto sai sozinha em 7 dias (a de imagem fica)
+  const r2 = await quieto(() => st.alertar({ ctx, server, embed: { title: "x", description: "y" }, caso: { tipo: "assunto", categoria: "assunto:politica", userId: BIA, nota: 0.6, evidencia: { texto: TEXTO } } }));
+  db.staffJulgar(r2.id, "certo");
+  db.staffReter(Date.now() + 6 * DIA); assert.match(db.staffCaso(r2.id).impressao, /^m1:/);
+  db.staffReter(Date.now() + 7 * DIA + 60_000);
+  assert.deepEqual([db.staffCaso(r2.id).impressao, db.staffCaso(r2.id).impressaoPessoa, db.staffCaso(r2.id).veredito], [null, null, "certo"]);
+});
+
+// ── 4. os contadores ──────────────────────────────────────────────────────────
+console.log("── 4. só números para o dono ──");
+await t("★ a tabela dos contadores tem só dia, servidor, detector, desfecho e número; detector/desfecho fora da lista fixa, servidor inválido ou texto livre não entram", () => {
+  zerarTudo();
+  assert.deepEqual(cru.prepare("PRAGMA table_info(contadores_moderacao)").all().map((c) => c.name), ["dia", "serverId", "detector", "evento", "n"]);
+  assert.deepEqual([...contadores.DETECTORES], ["sentinela", "odio", "regra", "ruido", "tema", "perfil", "imagem"]);
+  assert.deepEqual([...contadores.EVENTOS], ["punidas", "alertadas", "desfeitas", "certo", "errou"]);
+  assert.equal(contadores.contar(SA, "sentinela", "punidas"), true); assert.equal(contadores.contar(SA, "sentinela", "punidas"), true);
+  for (const [s, d, e] of [[SA, `texto livre ${T_PUNIDA}`, "punidas"], [SA, "sentinela", `<@${ANA}>`], [SA, ANA, "punidas"], ["", "sentinela", "punidas"], [null, "sentinela", "punidas"], [`${SA} ${ANA}`, "sentinela", "punidas"], ["a/../b", "odio", "certo"],
+    [SA, "__proto__", "punidas"], [SA, "sentinela", "constructor"]]) assert.equal(contadores.contar(s, d, e), false, JSON.stringify([s, d, e]));
+  const linhas = cru.prepare("SELECT * FROM contadores_moderacao").all();
+  assert.deepEqual(linhas, [{ dia: contadores.diaDe(), serverId: SA, detector: "sentinela", evento: "punidas", n: 2 }]);
+  assert.match(linhas[0].dia, /^\d{4}-\d{2}-\d{2}$/);
+});
+await t("★ a \"desfeita\": só se a última punição daquela pessoa ali foi AUTOMÁTICA; lembrada só na memória (o detector, sem conteúdo), com teto e validade; a punição manual e o apagar esquecem", () => {
+  zerarTudo();
+  assert.equal(contadores.desfeita(SA, ANA), null, "nada lembrado: não conta");
+  contadores.lembrarAutomatica(SA, ANA, "sentinela");
+  assert.equal(contadores.desfeita(SB, ANA), null, "outro servidor: não conta");
+  assert.equal(contadores.desfeita(SA, ANA), "sentinela"); assert.equal(contadores.desfeita(SA, ANA), null, "um desfazer, uma contagem");
+  contadores.lembrarAutomatica(SA, BIA, "perfil"); contadores.esquecerAutomatica(SA, BIA);
+  assert.equal(contadores.desfeita(SA, BIA), null, "a staff puniu à mão depois: o que ela desfaz é dela");
+  contadores.lembrarAutomatica(SA, CAIO, "odio"); contadores.lembrarAutomatica(SB, CAIO, "tema");
+  assert.equal(contadores.esquecerPessoa(CAIO), 2); assert.equal(contadores.desfeita(SA, CAIO), null);
+  contadores.lembrarAutomatica(SA, DUDA, "sentinela", Date.now() - contadores.VALIDADE_MS - 1000);
+  assert.equal(contadores.desfeita(SA, DUDA), null, "passou de 7 dias");
+  assert.equal(contadores.lembrarAutomatica(SA, DUDA, `texto ${T_PUNIDA}`), false, "só detector da lista");
+  assert.deepEqual(contadores.doDia().porServidor.get(SA), { punidas: 0, alertadas: 0, desfeitas: 1, certo: 0, errou: 0 });
+  assert.equal(contadores.MAX_LEMBRADAS, 200);
+  // os três lugares em que a staff desfaz chamam a contagem (e só ela): &unban, &untimeout, liberar
+  assert.equal((ler("modulos/moderacao/punir.js").match(/contadores\.desfeita\(serverId, alvoId\);/g) ?? []).length, 2);
+  assert.match(ler("modulos/moderacao/automod-comandos.js"), /contadores\.desfeita\(ctx\.serverId, uid\);/);
+  assert.match(ler("modulos/moderacao/punir.js"), /contadores\.esquecerAutomatica\(ctx\.serverId \?\? server\.id, alvoId\);/);
+});
+await t("★ de ponta a ponta: a punição automática desfeita pela staff (&untimeout) conta \"desfeita\" para o detector — e nada mais vai ao dono", async () => {
+  zerarTudo();
+  const config = cfgDe(SA);
+  const punida = await quieto(() => falar(GOLPE, { sid: SA, autor: BIA, config }));
+  assert.equal(punida.barrou, true);
+  const punir = await import("./modulos/moderacao/punir.js");
+  const r = await quieto(() => punir.desfazerTimeout(ctxDe(SA, config, { staff: true }), servidorDe(SA), BIA, U(3)));
+  assert.equal(r.ok, true);
+  assert.deepEqual(contadores.doDia().porDetector.get("sentinela"), { punidas: 1, alertadas: 0, desfeitas: 1, certo: 0, errou: 0 });
+  assert.deepEqual([abriuDm, dm.enviados.length], [0, 0]);
+  assert.ok(!JSON.stringify(tudo(cru)).includes(T_PUNIDA));
+});
+await t("★ o que o dono lê (painel `&servidores` e a linha do relatório por hora): só números e nomes fixos — nenhum ID de pessoa, nenhuma menção; servidor que não aderiu entra só somado", () => {
+  zerarTudo();
+  contadores.contar(SA, "sentinela", "punidas"); contadores.contar(SA, "tema", "alertadas"); contadores.contar(SB, "perfil", "punidas"); contadores.contar(SB, "tema", "certo");
+  contadores.contar(SA, "odio", "punidas", Date.now() - DIA);
+  for (const l of ["pt", "en", "es"]) {
+    const painel = contadores.linhasDoPainel(l, { nomeDe: (sid) => (sid === SA ? "**Meu servidor**" : null) }).join("\n");
+    assert.doesNotMatch(painel, /[0-9A-HJKMNP-TV-Z]{26}|<[@#%]/, painel);
+    assert.match(painel, /\*\*Meu servidor\*\*: [^\n]*\*\*1\*\*/); assert.ok(!painel.includes(SB), "o servidor que não aderiu não aparece pelo ID");
+    assert.match(painel, l === "pt" ? /1 servidor\(es\) que não aderiram: punidas \*\*1\*\* · alertadas \*\*0\*\* · desfeitas \*\*0\*\* · ✅ \*\*1\*\* · ❌ \*\*0\*\*/ : l === "en" ? /1 server\(s\) that didn't opt in: punished \*\*1\*\*/ : /1 servidor\(es\) que no se adhirieron: castigadas \*\*1\*\*/);
+    const linha = contadores.linhaDoDia(l);
+    assert.doesNotMatch(linha, /[0-9A-HJKMNP-TV-Z]{26}|<[@#%]/); assert.match(linha, /\*\*2\*\* · [^·]+ \*\*1\*\* · [^·]+ \*\*0\*\* · ✅ \*\*1\*\* · ❌ \*\*0\*\*$/);
+  }
+  assert.match(contadores.linhasDoPainel("pt").join("\n"), /hoje: punidas \*\*2\*\*[^\n]*\nontem: punidas \*\*1\*\*/);
+  contadores._zerar(); cru.exec("DELETE FROM contadores_moderacao");
+  assert.equal(contadores.linhaDoDia("pt"), null, "dia sem nada: o relatório não ganha linha");
+  assert.match(ler("modulos/moderacao/servidores.js"), /contadores\.linhasDoPainel\(idiomaDe\(ctx\), \{ nomeDe:/);
+  assert.match(ler("modulos/ferramentas/relatorio.js"), /contadores\.linhaDoDia\(idiomaDoDono\(\), ate - 1\)/);
+});
+await t("★ retenção curta: os contadores somem em 30 dias (limpeza de 6 h) e saem com os dados do servidor", async () => {
+  zerarTudo();
+  const reten = await import("./modulos/core/retencao.js");
+  assert.equal(contadores.DIAS, 30); assert.equal(db.CONTADORES_DIAS, 30);
+  contadores.contar(SA, "sentinela", "punidas", Date.now() - 31 * DIA); contadores.contar(SA, "sentinela", "punidas", Date.now() - 29 * DIA); contadores.contar(SB, "odio", "punidas");
+  const r = await quieto(() => reten.limparVencidos());
+  assert.equal(r.contadores, 1);
+  assert.deepEqual(cru.prepare("SELECT serverId, n FROM contadores_moderacao ORDER BY dia").all().map((x) => x.serverId), [SA, SB]);
+  await quieto(() => reten.apagarDadosDoServidor(SA));
+  assert.deepEqual(cru.prepare("SELECT serverId FROM contadores_moderacao").all().map((x) => x.serverId), [SB]);
+});
+await t("★ o relatório por hora e o `&servidores palavras`: título sem pessoa, canal nem mensagem até no servidor do dono; palavra tentada num servidor só nunca é mostrada", () => {
+  zerarTudo();
+  rel.configurarAdesao((sid) => (sid === SA ? "completo" : sid === SB ? "anonimo" : null));
+  try {
+    const sujo = `Imagem suspeita (gore) — <@${ANA}> em <#${CANAL_PUB}> (msg ${U(10001)})`;
+    for (const sid of [SA, SB]) assert.equal(rel.filtrarEvento({ serverId: sid, tipo: "imagem", titulo: sujo }).titulo, "Imagem suspeita (gore)", sid);
+    assert.equal(rel.filtrarEvento({ serverId: SA, tipo: "membros", titulo: `Membro entrou ${ANA}` }).titulo, "Membro entrou");
+    assert.equal(rel.filtrarEvento({ serverId: SB, tipo: "membros", titulo: "Membro entrou" }), null, "anônimo: só os ataques");
+    assert.equal(rel.filtrarEvento({ serverId: U(199), tipo: "imagem", titulo: sujo }), null, "não aderiu: nada");
+    rel.evento(SA, "imagem", sujo);
+    assert.deepEqual(cru.prepare("SELECT titulo FROM relatorio_eventos").all().map((x) => x.titulo), ["Imagem suspeita (gore)"], "nem chega a ser gravado com o ID");
+  } finally { rel.configurarAdesao(() => null); }
+  db.contarPalavraTentada(SA, "joaosilva"); db.contarPalavraTentada(SA, "confg"); db.contarPalavraTentada(SB, "confg");
+  assert.deepEqual(db.palavrasTentadas({ minServidores: 2 }).map((x) => x.palavra), ["confg"]);
+  assert.match(ler("modulos/moderacao/servidores.js"), /db\.palavrasTentadas\(\{ limite: 25, minServidores: 2 \}\)/);
+});
+
+// ── 5. o &frase ───────────────────────────────────────────────────────────────
+console.log("── 5. as frases do dono: sem identificador de ninguém ──");
+await t("★ `&frase`: menções (pessoa, cargo, canal), IDs do Stoat e @nomes viram marcador ANTES de gravar; a resposta diz quantos; e-mail e texto comum não mudam; o extrator lê os marcadores como lia os originais", async () => {
+  const frases = await import("./modulos/moderacao/frases.js");
+  const ts = await import("./modulos/moderacao/texto-sinais.js");
+  const ARQ = frases.caminho();
+  fs.rmSync(ARQ, { force: true });
+  const sujo = `manda pix pro <@${ANA}> ou pro @joao.silva no <#${CANAL_PUB}>, cargo <%${U(77)}>, id ${BIA}, fala com fulano@exemplo.com`;
+  const limpo = frases.semIdentificadores(sujo);
+  assert.equal(limpo.texto, "manda pix pro <@pessoa> ou pro @nome no <#canal>, cargo <%cargo>, id 00000000000000000000000000, fala com fulano@exemplo.com");
+  assert.equal(limpo.trocados, 5);
+  assert.deepEqual(frases.semIdentificadores(limpo.texto), { texto: limpo.texto, trocados: 0 }, "idempotente");
+  assert.deepEqual(frases.semIdentificadores("Bored? Let's have fun a little on txlx_grxm. lanycarter."), { texto: "Bored? Let's have fun a little on txlx_grxm. lanycarter.", trocados: 0 });
+  // o treino não muda: menção, cargo, canal e ID viram os MESMOS sinais de antes (o extrator já os trocava por marcador);
+  // o @nome é o único texto que some de verdade — o nome da pessoa não entra mais em sinal nenhum
+  const soMencoes = `manda pix pro <@${ANA}> no <#${CANAL_PUB}>, cargo <%${U(77)}>, id ${BIA}`;
+  assert.equal(ts.normalizar(frases.semIdentificadores(soMencoes).texto), ts.normalizar(soMencoes));
+  assert.match(ts.normalizar(sujo), /joao silva/); assert.doesNotMatch(ts.normalizar(limpo.texto), /joao|silva/);
+  const r = frases.adicionar("golpe", sujo);
+  assert.equal(r.trocados, 5);
+  const gravado = ler(ARQ);
+  for (const id of [ANA, BIA, CANAL_PUB, U(77), "joao.silva"]) assert.ok(!gravado.includes(id), `${id} foi gravado`);
+  assert.equal(JSON.parse(gravado.trim()).texto, limpo.texto);
+  // a resposta do comando diz o que foi trocado, nos 3 idiomas
+  const { cmdFrase } = await import("./modulos/moderacao/frases-comando.js");
+  for (const [l, re] of [["pt", /🕶️ 2 menção\(ões\), ID\(s\) ou @nome\(s\) trocado\(s\) por marcador antes de gravar\./], ["en", /🕶️ 2 mention\(s\), ID\(s\) or @name\(s\) replaced by a marker before saving\./], ["es", /🕶️ 2 mención\(es\), ID\(s\) o @nombre\(s\) cambiado\(s\) por un marcador antes de guardar\./]]) {
+    const saidas = [];
+    const texto = `ok vamos jogar com o <@${CAIO}> e o @pedro${l} hoje`;
+    await quieto(() => cmdFrase({ authorId: DONO, channel: {}, content: `&frase ok ${texto}` }, ["ok", ...texto.split(" ")], { config: { language: l }, COR: { erro: 1, info: 2, sucesso: 3, aviso: 4 }, PREFIXO: "&", ehSuperAdmin: (u) => u === DONO,
+      sendEmbed: async (_c, e) => { saidas.push(e.description ?? ""); } }));
+    assert.match(saidas.join("\n"), re, `${l}: ${saidas.join(" | ")}`);
+  }
+  assert.ok(!ler(ARQ).includes(CAIO));
+});
+await t("★ as frases guardadas ANTES do P8 perdem os identificadores na subida (uma vez); sem nada a trocar, o arquivo não é tocado", async () => {
+  const frases = await import("./modulos/moderacao/frases.js");
+  const ARQ = frases.caminho();
+  fs.writeFileSync(ARQ, [{ id: "F1", rotulo: "golpe", texto: `chama o <@${ANA}> no pv`, em: "2026-11-14T19:00:00.000Z" }, { id: "F2", rotulo: "ok", texto: "bom dia a todos", em: "2026-11-14T19:01:00.000Z" },
+    { id: "F3", rotulo: "golpe", texto: `chama o <@${BIA}> no pv`, em: "2026-11-14T19:02:00.000Z" }].map((f) => JSON.stringify(f)).join("\n") + "\n");
+  assert.equal(frases.higienizar(), 2);
+  assert.deepEqual(frases.ler().frases.map((f) => [f.id, f.texto]), [["F1", "chama o <@pessoa> no pv"], ["F2", "bom dia a todos"]], "as duas que só diferiam na pessoa viram uma");
+  const mtime = fs.statSync(ARQ).mtimeMs;
+  assert.equal(frases.higienizar(), 0); assert.equal(fs.statSync(ARQ).mtimeMs, mtime);
+  assert.match(ler("main.js"), /import\("\.\/modulos\/moderacao\/frases\.js"\)\)\.higienizar\(\)/);
+});
+
+// ── 6. estático ───────────────────────────────────────────────────────────────
+console.log("── 6. estático: o que saiu não existe mais no código ──");
+const arquivosDeCodigo = () => {
+  const lista = ["main.js", "iniciar.js"];
+  const varrer = (pasta) => { for (const it of fs.readdirSync(pasta, { withFileTypes: true })) { if (it.name === "node_modules") continue; const p = path.join(pasta, it.name);
+    if (it.isDirectory()) varrer(p); else if (/\.(m?js|sh)$/.test(it.name)) lista.push(p); } };
+  for (const p of ["modulos", "scripts", "ia-servico", "voz-servico"]) if (fs.existsSync(p)) varrer(p);
+  return lista;
+};
+await t("★ os arquivos da amostra, da segunda análise e do treino com casos reais não existem; nenhum módulo os importa", () => {
+  for (const f of ["modulos/moderacao/revisao.js", "modulos/moderacao/revisao-comando.js", "modulos/moderacao/segunda-analise.js", "modulos/moderacao/treino.js", "modulos/comandos/caso.js"]) assert.equal(fs.existsSync(f), false, f);
+  for (const f of arquivosDeCodigo()) assert.doesNotMatch(semComentarios(ler(f)), /["'`][^"'`\n]*(\/revisao\.js|\/revisao-comando\.js|\/segunda-analise\.js|\/treino\.js|comandos\/caso\.js)["'`]/, f);
+});
+await t("★ os nomes removidos não existem mais no código (fora de comentário): enviarCasos, registrarCaso, amostrar, a rodada diária, REVISAO_*, o vetor de treino, as funções da fila no banco", () => {
+  const PROIBIDOS = /\b(enviarCasos|enviarAgora|registrarCaso|registrarProblema|prepararCaso|amostrar|amostraDoDono|amostraDaImagem|escolherDoDia|escolherProblemas|rodadaDiaria|resumoDoDia|embedDoCaso|linhaDeDiagnostico|recalcularLimiaresGlobais|limiarGlobal|lembrarDoAutomod|casoDoAutomod|aoDesfazer|staffErrou|vetorDe|limparVetor|pedirReescrita|linhaDoArquivoDeTreino|treinoChaves|treinoDono|treinoStaff|filaInserir|filaCaso|filaCasoPorDm|filaPorEstado|filaJulgados|filaReter|filaReterVetores|filaEsquecerUsuario|filaLimiar|filaSalvarLimiar|filaEstado|filaDefinirEstado|filaAmostrasDesde|_trocarFila|usarFila|filaDeRevisao|trechoDoCaso|trechoSeguro|cmdCaso)\b|REVISAO_[A-Z_]+|fracaoDaAmostra|fracaoDasDecisoes|problemasPorDia/;
+  for (const f of arquivosDeCodigo()) {
+    const m = semComentarios(ler(f)).match(PROIBIDOS);
+    assert.equal(m, null, `${f}: ${m?.[0]}`);
+  }
+  // as tabelas e colunas removidas só são citadas dentro da migração que as apaga (db.js)
+  const dbSrc = semComentarios(ler("modulos/core/db.js"));
+  const i = dbSrc.indexOf("export const TABELAS_DA_AMOSTRA"), j = dbSrc.indexOf("export function marcarMigracao");
+  assert.ok(i > 0 && j > i);
+  const foraDaMigracao = dbSrc.slice(0, i) + dbSrc.slice(j);
+  assert.doesNotMatch(foraDaMigracao, /revisao_casos|revisao_limiares|revisao_estado|versaoSinais|vetorPessoa|bateria-treino|\bvetor\b/);
+  // fora do db.js: nada das tabelas nem do vetor; o nome do arquivo de treino só aparece onde ele é APAGADO (a migração e o
+  // padrão dos temporários órfãos); `versaoSinais` continua sendo o campo do ARQUIVO DO MODELO (classificador-texto.js), não de caso
+  for (const f of arquivosDeCodigo().filter((x) => x !== "modulos/core/db.js")) assert.doesNotMatch(semComentarios(ler(f)), /revisao_casos|revisao_limiares|revisao_estado|vetorPessoa/, f);
+  for (const f of arquivosDeCodigo().filter((x) => !["modulos/core/db.js", "modulos/core/temporarios.js"].includes(x))) assert.doesNotMatch(semComentarios(ler(f)), /bateria-treino/, f);
+  assert.doesNotMatch(semComentarios(ler("modulos/core/temporarios.js")), /open|write|rename/i, "o temporarios.js só apaga órfãos: não grava arquivo nenhum");
+  assert.equal(typeof db.filaInserir, "undefined"); assert.equal(typeof db.treinoChaves, "undefined"); assert.equal(typeof db.TREINO_DIAS_VETOR, "undefined");
+});
+await t("★ a impressão de texto só existe para a herança da staff: `impressaoDeTexto` vive no semelhanca.js e ninguém mais a chama; o extrator de sinais só é usado pelo classificador (na memória)", () => {
+  for (const f of arquivosDeCodigo().filter((x) => x !== "modulos/moderacao/semelhanca.js")) assert.doesNotMatch(semComentarios(ler(f)), /impressaoDeTexto/, f);
+  const quemUsaSinais = arquivosDeCodigo().filter((f) => /texto-sinais\.js/.test(semComentarios(ler(f)))).sort();
+  assert.deepEqual(quemUsaSinais, ["modulos/moderacao/classificador-texto.js", "scripts/medir-classificadores.mjs"].filter((f) => quemUsaSinais.includes(f)), `quem importa o extrator: ${quemUsaSinais.join(", ")}`);
+  assert.ok(quemUsaSinais.includes("modulos/moderacao/classificador-texto.js"));
+  assert.doesNotMatch(semComentarios(ler("modulos/moderacao/casos-staff.js")), /texto-sinais|sinais\(/);
+});
+await t("★ `VERSAO_SINAIS` continua 1.4a6bc271 (há um modelo instalado em produção)", async () => {
+  assert.equal((await import("./modulos/moderacao/texto-sinais.js")).VERSAO_SINAIS, "1.4a6bc271");
+});
+await t("★ o registro de comandos não tem mais o `&caso` (nem apelido, nem página de ajuda, nem README); o `.env.example` não tem mais `REVISAO_*`; quem tinha `caso` em listas salvas não quebra", async () => {
+  const { REGISTRO } = await import("./modulos/comandos/index.js");
+  assert.ok(!REGISTRO.some((c) => c.id === "caso" || (c.apelidos ?? []).includes("case") || c.nomes?.en === "case"));
+  const { resolverComando } = await import("./modulos/core/aliases.js").catch(() => ({}));
+  if (typeof resolverComando === "function") for (const n of ["caso", "case"]) assert.ok(!resolverComando(n), n);
+  for (const f of [".env.example", "README.md", "README.pt-BR.md", "README.es.md", "Dockerfile", "docker-compose.yml"].filter((x) => fs.existsSync(x))) assert.doesNotMatch(ler(f), /REVISAO_|&caso\b|&case\b/, f);
+  assert.ok(store.COMANDOS_QUE_SAIRAM.has("caso") && store.COMANDOS_QUE_SAIRAM.has("case"));
+  await quieto(() => { db.gravarConfig(U(160), { language: "pt", automod: {}, comandosDesativados: ["caso", "ping"], acesso: { livres: ["case", "help"] } }); store._limparCache(); });
+  const c = await quieto(() => store.configDoServidor(U(160)));
+  assert.deepEqual(c.comandosDesativados, ["ping"]); assert.deepEqual(c.acesso.livres, ["help"]);
+});
+
+// ── 7. a política ─────────────────────────────────────────────────────────────
+console.log("── 7. a PRIVACIDADE diz o que o código faz ──");
+const POL = ler("PRIVACIDADE.md");
+const SEC = { pt: POL.slice(POL.indexOf("\n## Português"), POL.indexOf("\n## English")), en: POL.slice(POL.indexOf("\n## English"), POL.indexOf("\n## Español")), es: POL.slice(POL.indexOf("\n## Español")) };
+await t("★ a PRIVACIDADE não descreve mais a amostra do dono, a segunda análise nem a impressão de treino como algo que acontece: as três linhas da tabela e os dois itens de \"para onde\" saíram, nos 3 idiomas", () => {
+  assert.match(POL, /^_Última atualização \/ Last updated \/ Última actualización: 24 nov 2026\._$/m);
+  for (const re of [/^\| \*\*Amostra diária do dono do bot\*\*/m, /^\| \*\*Segunda análise do dono do bot\*\*/m, /^\| \*\*Impressão de treino\*\*/m, /^- A \*\*amostra diária\*\* chega/m,
+    /^\| \*\*Bot owner's daily sample\*\*/m, /^\| \*\*Bot owner's second review\*\*/m, /^\| \*\*Training fingerprint\*\*/m, /^- The \*\*daily sample\*\* only reaches/m,
+    /^\| \*\*Muestra diaria del dueño del bot\*\*/m, /^\| \*\*Segundo análisis del dueño del bot\*\*/m, /^\| \*\*Huella de entrenamiento\*\*/m, /^- La \*\*muestra diaria\*\* solo le llega/m,
+    /amostra aleatória de 2%|2% random sample|muestra aleatoria del 2%|REVISAO_|`&caso`|`&case`|treinam\*\* o classificador|\*\*train\*\* the text classifier|\*\*entrenan\*\* el clasificador/,
+    /3 casos por servidor por dia|3 cases per server per day|3 casos por servidor por día|calibra o padrão global|calibrates moderation's global default|calibra el valor global/]) assert.doesNotMatch(POL, re);
+  // fora do parágrafo que conta o que SAIU em 24 nov, nenhuma linha fala da amostra, da segunda análise nem da impressão de treino
+  for (const [l, s] of Object.entries(SEC)) {
+    const semOQueSaiu = s.replace(/\n(Em|On|El) 24 (nov|Nov) 2026,[^\n]*(\n[^\n]+)*/, "");
+    assert.notEqual(semOQueSaiu, s, `${l}: o parágrafo do que saiu existe`);
+    assert.doesNotMatch(semOQueSaiu, /amostra|segunda análise|impressão de treino|\bsample\b|second review|training fingerprint|muestra diaria|muestra del dueño|segundo análisis|huella de entrenamiento/i, l);
+  }
+});
+await t("★ a PRIVACIDADE traz o princípio em destaque, nos 3 idiomas: conteúdo só guardado por ação de moderação e só para a staff daquele servidor; nada de conteúdo ao dono (só números); nenhum conteúdo treina", () => {
+  const junto = POL.replace(/\n> ?/g, " ");
+  for (const re of [/### O princípio \(desde 24 nov 2026\)/, /### The principle \(since 24 Nov 2026\)/, /### El principio \(desde el 24 nov 2026\)/,
+    /\*\*1\. O conteúdo de um usuário \(mensagem, imagem, perfil\) só é guardado quando é objeto de uma ação de moderação — uma punição ou um alerta — e só para a staff DAQUELE servidor, pelo prazo da tabela abaixo\.\*\*/,
+    /\*\*1\. A user's content \(message, image, profile\) is only kept when it is the object of a moderation action — a punishment or an alert — and only for the staff OF THAT server, for the period in the table below\.\*\*/,
+    /\*\*1\. El contenido de un usuario \(mensaje, imagen, perfil\) solo se guarda cuando es objeto de una acción de moderación — un castigo o una alerta — y solo para el staff DE ESE servidor, por el plazo de la tabla de abajo\.\*\*/,
+    /\*\*2\. Nenhum conteúdo de usuário vai ao dono do bot \(o operador\) por nenhum canal automático\.\*\* Ele vê só \*\*números\*\*[^.]*sem texto, sem ID de pessoa, de mensagem ou de canal\./,
+    /\*\*2\. No user content goes to the bot owner \(the operator\) through any automatic channel\.\*\* The owner only sees \*\*numbers\*\*[^.]*no text, no person, message or channel ID\./,
+    /\*\*2\. Ningún contenido de usuario va al dueño del bot \(el operador\) por ningún canal automático\.\*\* Él solo ve \*\*números\*\*[^.]*sin texto, sin ID de persona, de mensaje ni de canal\./,
+    /\*\*3\. Nenhum conteúdo de usuário alimenta treino de modelo\.\*\* O classificador de texto é treinado fora do bot, só com texto gerado, bases públicas e as frases que o próprio dono escreve \(`&frase`\)\./,
+    /\*\*3\. No user content feeds model training\.\*\* The text classifier is trained outside the bot, only with generated text, public datasets and the phrases the owner writes himself \(`&phrase`\)\./,
+    /\*\*3\. Ningún contenido de usuario alimenta el entrenamiento de un modelo\.\*\* El clasificador de texto se entrena fuera del bot, solo con texto generado, bases públicas y las frases que escribe el propio dueño \(`&frase`\)\./]) assert.match(junto, re);
+  // o princípio vem ANTES da tabela, em cada idioma
+  for (const [l, [a, b]] of Object.entries({ pt: ["### O princípio", "### O que a Judy guarda"], en: ["### The principle", "### What Judy keeps"], es: ["### El principio", "### Lo que Judy guarda"] })) assert.ok(SEC[l].indexOf(a) > 0 && SEC[l].indexOf(a) < SEC[l].indexOf(b), l);
+});
+await t("★ a PRIVACIDADE diz, nos 3 idiomas, o que foi apagado, o perfil desligado por padrão, a contagem (30 dias), a lembrança do detector (memória, 7 dias) e as frases sem identificador — e os números são os do código", () => {
+  const uma = POL.replace(/\n {2}/g, " ").replace(/\n(?=[^\n|#>-])/g, " ");
+  for (const re of [
+    /O que elas tinham guardado foi apagado na mesma atualização: os casos \(com trecho, link, IDs e pseudônimo do servidor\), os limiares calculados com os vereditos do dono, as impressões de treino \(também as dos casos da staff\) e o arquivo de treino ao lado do banco; os cartões de caso que ainda mostravam trecho e link na DM do dono são apagados pela Judy na primeira subida\. As cópias de segurança de antes saem no prazo delas \(30 dias\)\./,
+    /What they had stored was deleted in the same update: the cases \(with excerpt, link, IDs and the server's pseudonym\), the thresholds computed from the owner's verdicts, the training fingerprints \(those of the staff's cases too\) and the training file next to the database; the case cards that still showed an excerpt and a link in the owner's DM are deleted by Judy on the first start\. The backups from before go after their usual period \(30 days\)\./,
+    /Lo que tenían guardado se borró en la misma actualización: los casos \(con fragmento, enlace, IDs y el seudónimo del servidor\), los umbrales calculados con los veredictos del dueño, las huellas de entrenamiento \(también las de los casos del staff\) y el archivo de entrenamiento junto a la base de datos; las tarjetas de caso que aún mostraban fragmento y enlace en el DM del dueño las borra Judy en el primer arranque\. Las copias de seguridad anteriores salen en su plazo \(30 días\)\./,
+    /O \*\*verificador de perfil\*\* passou a vir \*\*desligado\*\* e foi desligado em todos os servidores: só lê o perfil de alguém no servidor cuja staff o ligar\./,
+    /The \*\*profile checker\*\* now comes \*\*off\*\* and was turned off on every server: it only reads someone's profile on a server whose staff turns it on\./,
+    /El \*\*verificador de perfil\*\* ahora viene \*\*desactivado\*\* y se desactivó en todos los servidores: solo lee el perfil de alguien en el servidor cuyo staff lo active\./,
+    /\*\*só\*\* nos servidores em que a staff ligou o filtro de perfil \(`&automod sentinela avatar on`; ele vem \*\*desligado\*\*, e o `&automod on` não o liga\)/,
+    /\*\*only\*\* on servers whose staff turned the profile filter on \(`&automod sentinel avatar on`; it comes \*\*off\*\*, and `&automod on` doesn't turn it on\)/,
+    /\*\*solo\*\* en los servidores cuyo staff activó el filtro de perfil \(`&automod centinela avatar on`; viene \*\*desactivado\*\*, y `&automod on` no lo activa\)/,
+    /\| \*\*Contagem da moderação\*\* \(o que o dono do bot vê\): o dia, o servidor, o detector \(sentinela, anti-ódio, regra fixa, ruído, temas, perfil, imagem\), o desfecho \(punida, alertada, desfeita pela staff, ✅ ou ❌ da staff\) e \*\*um número\*\*[^|]*\|[^|]*\| \*\*30 dias\*\*; sai 30 dias depois de a Judy sair do servidor \|/,
+    /\| \*\*Moderation counts\*\* \(what the bot owner sees\): the day, the server, the detector \(sentinel, anti-hate, fixed rule, noise, topics, profile, image\), the outcome \(punished, alerted, undone by the staff, the staff's ✅ or ❌\) and \*\*a number\*\*[^|]*\|[^|]*\| \*\*30 days\*\*; removed 30 days after Judy leaves the server \|/,
+    /\| \*\*Conteo de la moderación\*\* \(lo que ve el dueño del bot\): el día, el servidor, el detector \(centinela, anti-odio, regla fija, ruido, temas, perfil, imagen\), el resultado \(castigada, alertada, deshecha por el staff, ✅ o ❌ del staff\) y \*\*un número\*\*[^|]*\|[^|]*\| \*\*30 días\*\*; sale 30 días después de que Judy salga del servidor \|/,
+    /\| \*\*Qual detector puniu por último\*\* cada pessoa em cada servidor \(o servidor, a conta e o nome do detector — nenhum conteúdo\), \*\*só na memória do processo\*\* \|[^|]*\| até 7 dias, no máximo 200 pessoas, ou até a Judy reiniciar; o `&privacidade apagar` tira você \|/,
+    /\| \*\*Which detector last punished\*\* each person on each server \(the server, the account and the detector's name — no content\), \*\*only in the process memory\*\* \|[^|]*\| up to 7 days, at most 200 people, or until Judy restarts; `&privacy delete` removes you \|/,
+    /\| \*\*Qué detector castigó por última vez\*\* a cada persona en cada servidor \(el servidor, la cuenta y el nombre del detector — ningún contenido\), \*\*solo en la memoria del proceso\*\* \|[^|]*\| hasta 7 días, como máximo 200 personas, o hasta que Judy se reinicie; `&privacidad borrar` te quita \|/,
+    /e só as palavras tentadas em \*\*2 ou mais servidores\*\*/, /and only the words tried on \*\*2 or more servers\*\*/, /y solo las palabras intentadas en \*\*2 o más servidores\*\*/,
+    /Relatório por hora ao operador: o \*\*tipo\*\* de cada evento do log de moderação e quantas vezes aconteceu — nunca a pessoa, o canal, a mensagem nem um trecho/,
+    /Hourly report to the operator: the \*\*kind\*\* of each moderation-log event and how many times it happened — never the person, the channel, the message or an excerpt/,
+    /Informe por hora al operador: el \*\*tipo\*\* de cada evento del log de moderación y cuántas veces ocurrió — nunca la persona, el canal, el mensaje ni un fragmento/,
+  ]) assert.match(uma, re);
+  assert.equal(contadores.DIAS, 30); assert.equal(contadores.VALIDADE_MS, 7 * DIA); assert.equal(contadores.MAX_LEMBRADAS, 200); assert.equal(db.STAFF_DIAS_IMPRESSAO, 7);
+  // o bloco do princípio quebrado em ~88 colunas (como os itens da política)
+  for (const l of POL.split("\n")) if (/^> /.test(l)) assert.ok([...l].length <= 92, l);
+});
+await t("★ R12: NOVIDADES (topo `2026-11-24-p8`, nos 3 idiomas, citando o comando do perfil por referência) e o docs/pacote.json; a ajuda diz que o perfil vem desligado e que o `on` geral não o liga", async () => {
+  const { NOVIDADES } = await import("./modulos/ferramentas/novidades.js");
+  const pac = JSON.parse(ler("docs/pacote.json"));
+  assert.deepEqual([NOVIDADES[0].id, NOVIDADES[0].pacote, NOVIDADES[0].data], ["2026-11-24-p8", "P8", "2026-11-24"]); assert.deepEqual([pac.pacote, pac.data], ["P8", "2026-11-24"]);
+  for (const l of ["pt", "en", "es"]) { assert.match(NOVIDADES[0][l], /\{&automod\.sentinela\.avatar\} on/, l); assert.match(NOVIDADES[0][l], /\{&privacidade\}/, l); assert.doesNotMatch(NOVIDADES[0][l], /`&[a-z]/, `${l}: nenhum comando escrito à mão`); }
+  assert.match(NOVIDADES[0].pt, /desligada\*\* e foi desligada em todos os servidores/); assert.match(NOVIDADES[0].en, /\*\*off\*\* by default and was turned off on every server/); assert.match(NOVIDADES[0].es, /\*\*desactivada\*\* y se desactivó en todos los servidores/);
+  const src = ler("modulos/comandos/automod.js");
+  for (const re of [/\*\*Desligado por padrão:\*\* o perfil só é lido no servidor em que a staff ligar/, /\*\*Off by default:\*\* profiles are only read on a server whose staff turns it on/, /\*\*Desactivado por defecto:\*\* el perfil solo se lee en el servidor donde el staff lo active/]) assert.match(src, re);
+  const srv = ler("modulos/comandos/servidores.js");
+  for (const re of [/\*\*moderação em números\*\*/, /\*\*moderation in numbers\*\*/, /\*\*moderación en números\*\*/]) assert.match(srv, re);
+  assert.doesNotMatch(srv, /amostra diária|daily sample|muestra diaria/);
+});
+
+rel.configurarAdesao(() => null);
+console.log(`\nP8 CONFORMIDADE: ${ok} ok, ${falhou} falha(s)`);
+try { db.getDb().close(); } catch { /* já fechado */ }
+fs.rmSync(DIR, { recursive: true, force: true });
+process.exit(falhou ? 1 : 0);
+};
+
+// ═════════════════════════════════════════════════════════════════════
+// p8-visao-leve  (P8, 25 nov 2026) — a moderação de imagem SEM LLM. Decisão do dono: a descrição do modelo
+// de visão dá lugar a dois classificadores pequenos de CPU (nudez + a torre com as cabeças treinadas por ele),
+// medidos na bateria. O ia-servico dá as notas; o bot decide — e continua SÓ avisando a staff.
+// O runtime (onnxruntime) aqui é de mentira: os modelos de verdade só rodam na máquina do dono.
+// ═════════════════════════════════════════════════════════════════════
+SUITES["p8-visao-leve"] = async () => {
+const assert = (await import("node:assert")).default;
+const fs = (await import("node:fs")).default;
+const os = (await import("node:os")).default;
+const DIR = fs.mkdtempSync(path.join(os.tmpdir(), "p8-visao-leve-"));
+const PASTA = path.join(DIR, "visao-leve"), CABECAS = path.join(DIR, "cabecas-imagem.json");
+Object.assign(process.env, { DB_PATH: path.join(DIR, "leve.db"), CONFIG_PATH: path.join(DIR, "leve.json"), LOG_SEGREDO: "segredo-de-teste",
+  IA: "1", IA_SERVICO_URL: "http://127.0.0.1:9", IA_SERVICO_CHAVE: "x", VISAO_LEVE_DIR: PASTA });
+for (const v of ["VISAO_LEVE", "VISAO_LEVE_CABECAS", "VISAO_LEVE_THREADS", "VISAO_LEVE_TTL_S", "VISAO_LEVE_BAIXAR", "IMAGEM_VISAO", "LLM_MODEL_VISAO", "IMAGEM_FILA_MAX", "CDN_URL", "IMAGEM_HOSTS_PERMITIDOS"]) delete process.env[v];
+
+let ok = 0, falhou = 0;
+const t = async (nome, fn) => { try { await fn(); console.log(`  ✅ ${nome}`); ok++; } catch (e) { console.log(`  ❌ ${nome}\n     ${String(e?.stack ?? e).split("\n").slice(0, 6).join("\n     ")}`); falhou++; } };
+const comLog = async (fn) => { const log = [], o = [console.log, console.info, console.warn, console.error]; console.log = console.info = console.warn = console.error = (...a) => log.push(a.map(String).join(" "));
+  try { return { r: await fn(), log }; } finally { [console.log, console.info, console.warn, console.error] = o; } };
+const quieto = async (fn) => (await comLog(fn)).r;
+const ler = (f) => fs.readFileSync(f, "utf8");
+const ate = async (cond, ms = 8000) => { const t0 = Date.now(); while (!(await cond())) { if (Date.now() - t0 > ms) throw new Error("esperei e não aconteceu"); await new Promise((r) => setTimeout(r, 20)); } };
+
+const leve = await import("./ia-servico/ferramentas/visao-leve.js");
+const medir = await import("./scripts/medir-classificadores.mjs");
+const { sharp } = await import("./ia-servico/ferramentas/ver-imagem.js");
+const S = await sharp();
+const PNG = await S({ create: { width: 300, height: 200, channels: 3, background: { r: 200, g: 10, b: 10 } } }).png().toBuffer();
+
+// ── o runtime de mentira ──────────────────────────────────────────────────────
+const DIM = 4;
+const mundo = { criados: [], liberados: [], entradas: [], logits: [0, 3], vetor: [3, 0, 4, 0], presentes: true, baixou: 0, baixarFalha: false, baixarPreso: null, conferidos: [] };
+const ortFalso = {
+  Tensor: class { constructor(tipo, data, dims) { this.tipo = tipo; this.data = data; this.dims = dims; } },
+  InferenceSession: { create: async (arquivo, o) => {
+    const nudez = /nsfw-vit\.onnx$/.test(arquivo);
+    mundo.criados.push({ arquivo, o });
+    return { inputNames: ["pixel_values"], outputNames: nudez ? ["logits"] : ["last_hidden_state", "image_embeds"],
+      run: async (feeds) => { const x = feeds.pixel_values; mundo.entradas.push({ nudez, tipo: x.tipo, dims: x.dims, n: x.data.length, finito: x.data.every(Number.isFinite) });
+        return nudez ? { logits: { data: Float32Array.from(mundo.logits), dims: [1, 2] } } : { image_embeds: { data: Float32Array.from(mundo.vetor), dims: [1, DIM] }, last_hidden_state: { data: new Float32Array(8), dims: [1, 2, 4] } }; },
+      release: async () => { mundo.liberados.push(arquivo); } };
+  } },
+};
+const armar = async () => {
+  await leve._zerar();
+  Object.assign(mundo, { criados: [], liberados: [], entradas: [], logits: [0, 3], vetor: [3, 0, 4, 0], presentes: true, baixou: 0, baixarFalha: false, baixarPreso: null, conferidos: [] });
+  leve._trocar({ carregarRuntime: () => ortFalso, conferir: async (arq, sha) => { mundo.conferidos.push({ arq, sha }); return mundo.presentes; },
+    baixar: async () => { mundo.baixou++; if (mundo.baixarPreso) await mundo.baixarPreso; if (mundo.baixarFalha) throw new Error("HASH NÃO CONFERE — arquivo descartado: /caminho/secreto"); mundo.presentes = true; } });
+};
+const arquivoBom = (cabecas = {
+  "sexual-nudez": { acao: "sozinho", vies: -3, pesos: [10, 0, 0, 0], limiares: { sozinho: 0.67, confirmacao: 0.67 } },
+  gore: { acao: "sozinho", vies: 0, pesos: [0, 0, -10, 0], limiares: { sozinho: 0.76, confirmacao: 0.74 } },
+  "simbolo-odio": { acao: "confirmar", vies: 0, pesos: [0, 0, 0, 0], limiares: { sozinho: 0.71, confirmacao: 0.5 } },
+  nojento: { acao: "nenhuma", vies: 5, pesos: [0, 0, 0, 0], limiares: { sozinho: 0.55, confirmacao: 0.09 } },
+}, torre = {}) => ({ formato: 1, tipo: "cabecas-imagem", torre: { id: "clip-b32", sha256: leve.TORRE.sha256, dimensao: DIM, normalizado: true, ...torre }, cabecas, treinadoEm: "2026-11-24T23:11:00.000Z" });
+const gravarCabecas = (j) => { fs.writeFileSync(CABECAS, typeof j === "string" ? j : JSON.stringify(j)); const agora = new Date(Date.now() + (gravarCabecas.n = (gravarCabecas.n ?? 0) + 1) * 2000); fs.utimesSync(CABECAS, agora, agora); };
+const sig = (x) => 1 / (1 + Math.exp(-x));
+
+// ── 1. os modelos e o arquivo das cabeças ─────────────────────────────────────
+console.log("── 1. os modelos (versão e hash fixos) e o arquivo das cabeças (validação estrita) ──");
+await t("os dois modelos são os do scripts/medir-classificadores.mjs (uma fonte só): commit de 40 hex, SHA256 de 64 hex, licença permissiva — e a visão leve não tem lista própria", () => {
+  for (const [m, id] of [[leve.NUDEZ, "nsfw-vit"], [leve.TORRE, "clip-b32"]]) {
+    const c = medir.CANDIDATOS.find((x) => x.id === id);
+    assert.ok(c, id); assert.equal(m.sha256, c.sha256); assert.equal(m.rev, c.rev); assert.equal(m.repo, c.repo);
+    assert.match(m.sha256, /^[0-9a-f]{64}$/); assert.match(m.rev, /^[0-9a-f]{40}$/); assert.match(m.licenca, /Apache-2\.0|MIT/); assert.equal(m.lado, 224);
+  }
+  assert.equal(leve.NUDEZ.ajuste, "fill"); assert.equal(leve.TORRE.ajuste, "cover"); assert.equal(leve.NUDEZ.indiceNsfw, 1);
+  const src = ler("ia-servico/ferramentas/visao-leve.js");
+  assert.doesNotMatch(src, /huggingface\.co|registry\.npmjs|sha512-/, "nenhuma URL nem hash escritos à mão na visão leve");
+  for (const p of medir.RUNTIME) { assert.match(p.versao, /^\d+\.\d+\.\d+$/); assert.match(p.integridade, /^sha512-/); }
+});
+await t("o runtime e os modelos NÃO entram no package.json, no lock nem no Dockerfile: são baixados para o volume (R10/R11)", () => {
+  for (const f of ["package.json", "package-lock.json", "ia-servico/package.json", "ia-servico/package-lock.json", "Dockerfile"]) assert.doesNotMatch(ler(f), /onnxruntime|\.onnx\b.*(nsfw|clip)/i, f);
+});
+await t("o arquivo das cabeças que a bateria exporta é aceito: pesos, viés, ação e os dois limiares de cada alvo", () => {
+  const r = leve.lerCabecas(JSON.stringify(arquivoBom()));
+  assert.equal(r.erro, undefined); assert.equal(r.dimensao, DIM);
+  assert.deepEqual(r.cabecas.map((c) => [c.id, c.acao, c.sozinho, c.confirmacao]), [["sexual-nudez", "sozinho", 0.67, 0.67], ["gore", "sozinho", 0.76, 0.74], ["simbolo-odio", "confirmar", 0.71, 0.5], ["nojento", "nenhuma", 0.55, 0.09]]);
+  assert.ok(r.cabecas[0].pesos instanceof Float32Array);
+  // limiar ausente (a bateria escreve null quando "não existe") é aceito como nulo
+  const semLimiar = leve.lerCabecas(JSON.stringify(arquivoBom({ gore: { acao: "confirmar", vies: 0, pesos: [0, 0, 0, 0], limiares: { sozinho: null, confirmacao: 0.4 } } })));
+  assert.equal(semLimiar.cabecas[0].sozinho, null);
+});
+await t("recusado, com o motivo e sem aproveitar nada: não é JSON, outro formato, OUTRA TORRE (id ou SHA), dimensão, pesos, viés, ação, limiar, nome do alvo, cabeças demais", () => {
+  const ruim = (j, re) => { const r = leve.lerCabecas(typeof j === "string" ? j : JSON.stringify(j)); assert.ok(r.erro, JSON.stringify(j).slice(0, 80)); assert.equal(r.cabecas, undefined); if (re) assert.match(r.erro, re); };
+  ruim("{não é json", /não é JSON/); ruim("null"); ruim("[]"); ruim({ ...arquivoBom(), formato: 2 }, /formato 1/); ruim({ ...arquivoBom(), tipo: "outro" });
+  ruim(arquivoBom(undefined, { id: "siglip-b16" }), /outra torre/); ruim(arquivoBom(undefined, { sha256: "0".repeat(64) }), /outra torre/);
+  ruim(arquivoBom(undefined, { dimensao: 0 })); ruim(arquivoBom(undefined, { dimensao: 5000 })); ruim(arquivoBom(undefined, { dimensao: 4.5 })); ruim(arquivoBom(undefined, { normalizado: false }));
+  const c = (x) => arquivoBom({ gore: { acao: "sozinho", vies: 0, pesos: [0, 0, 0, 0], limiares: { sozinho: 0.7, confirmacao: 0.6 }, ...x } });
+  ruim(c({ pesos: [0, 0, 0] }), /pesos/); ruim(c({ pesos: [0, 0, 0, "1"] }), /pesos/); ruim(c({ pesos: [0, 0, 0, null] }), /pesos/); ruim(c({ pesos: "0000" }), /pesos/);
+  ruim(c({ vies: "0" }), /viés/); ruim(c({ acao: "punir" }), /ação/); ruim(c({ acao: undefined }));
+  ruim(c({ limiares: { sozinho: 1.5, confirmacao: 0.5 } }), /limiar/); ruim(c({ limiares: { sozinho: 0.5, confirmacao: -0.1 } }), /limiar/); ruim(c({ limiares: { sozinho: "0.5", confirmacao: 0.5 } }), /limiar/);
+  for (const nome of ["Gore", "../x", "a b", "", "x".repeat(41), "-a"]) ruim(arquivoBom({ [nome]: { acao: "sozinho", vies: 0, pesos: [0, 0, 0, 0], limiares: {} } }), /alvo/);
+  ruim(arquivoBom(Object.fromEntries(Array.from({ length: 17 }, (_, i) => [`a${i}`, { acao: "nenhuma", vies: 0, pesos: [0, 0, 0, 0], limiares: {} }]))), /demais/);
+  // NaN e Infinity não existem em JSON; chegando como null, são recusados (acima). Sem cabeça nenhuma: aceito e vazio
+  assert.deepEqual(leve.lerCabecas(JSON.stringify(arquivoBom({}))).cabecas, []);
+});
+await t("a conta é a documentada no arquivo: p = sigmoide(viés + Σ pesos·v), com v dividido pela norma L2", () => {
+  const v = leve.normalizar([3, 0, 4, 0]);
+  assert.deepEqual(Array.from(v).map((x) => Math.round(x * 1e6) / 1e6), [0.6, 0, 0.8, 0]);
+  assert.ok(Math.abs(Math.hypot(...v) - 1) < 1e-6);
+  assert.ok(Math.abs(leve.pontuar({ vies: -3, pesos: Float32Array.from([10, 0, 0, 0]) }, v) - sig(3)) < 1e-6);
+  assert.deepEqual(Array.from(leve.normalizar([0, 0])), [0, 0], "vetor nulo não divide por zero");
+});
+
+// ── 2. as notas de uma imagem ────────────────────────────────────────────────
+console.log("── 2. as notas: nudez + uma por cabeça, pela conta do arquivo ──");
+await t("uma imagem: o de nudez recebe a imagem ESTICADA e a torre o RECORTE, as duas 224×224 em float32; saem a nota de nudez e a de cada cabeça com a ação e os limiares", async () => {
+  await armar(); gravarCabecas(arquivoBom());
+  const { r, log } = await comLog(() => leve.classificarBuffer(PNG));
+  assert.equal(r.erro, undefined, JSON.stringify(r));
+  assert.ok(Math.abs(r.nsfw - sig(3)) < 1e-3, `softmax([0,3])[1] = ${r.nsfw}`);
+  assert.deepEqual(Object.keys(r.alvos), ["sexual-nudez", "gore", "simbolo-odio", "nojento"]);
+  assert.ok(Math.abs(r.alvos["sexual-nudez"].p - sig(10 * 0.6 - 3)) < 1e-3); assert.ok(Math.abs(r.alvos.gore.p - sig(-8)) < 1e-3); assert.equal(r.alvos["simbolo-odio"].p, 0.5);
+  assert.deepEqual({ ...r.alvos.gore, p: 0 }, { p: 0, acao: "sozinho", sozinho: 0.76, confirmacao: 0.74 });
+  assert.equal(mundo.entradas.length, 2);
+  for (const e of mundo.entradas) { assert.equal(e.tipo, "float32"); assert.deepEqual(e.dims, [1, 3, 224, 224]); assert.equal(e.n, 3 * 224 * 224); assert.ok(e.finito); }
+  assert.deepEqual(mundo.entradas.map((e) => e.nudez), [true, false]);
+  // as sessões: só CPU, as threads pedidas, e carregadas UMA vez
+  assert.equal(mundo.criados.length, 2);
+  for (const c of mundo.criados) { assert.deepEqual(c.o.executionProviders, ["cpu"]); assert.equal(c.o.intraOpNumThreads, 2); assert.ok(c.arquivo.startsWith(PASTA)); }
+  await quieto(() => leve.classificarBuffer(PNG)); assert.equal(mundo.criados.length, 2, "a segunda imagem não recarrega nada");
+  // o hash dos dois modelos foi conferido antes de carregar (uma vez), contra o SHA fixo
+  assert.deepEqual(mundo.conferidos.map((c) => c.sha), [leve.NUDEZ.sha256, leve.TORRE.sha256]);
+  assert.ok(!log.join("\n").includes(DIR), "nada de caminho no log");
+});
+await t("VISAO_LEVE_THREADS vale; valor torto cai no padrão (2), sem derrubar nada", async () => {
+  for (const [v, esperado] of [["4", 4], ["0", 2], ["abc", 2], ["2.5", 2], ["999", 2]]) {
+    await armar(); process.env.VISAO_LEVE_THREADS = v;
+    try { await quieto(() => leve.classificarBuffer(PNG)); assert.equal(mundo.criados[0].o.intraOpNumThreads, esperado, v); } finally { delete process.env.VISAO_LEVE_THREADS; }
+  }
+});
+await t("sem o arquivo das cabeças: só a nota de nudez, e a torre NEM RODA; arquivo recusado: idem, e o motivo fica no estado (sem caminho)", async () => {
+  await armar(); fs.rmSync(CABECAS, { force: true });
+  let r = await quieto(() => leve.classificarBuffer(PNG));
+  assert.deepEqual(r.alvos, {}); assert.ok(r.nsfw > 0.9); assert.deepEqual(mundo.entradas.map((e) => e.nudez), [true]);
+  gravarCabecas(arquivoBom(undefined, { sha256: "f".repeat(64) }));
+  const { r: r2, log } = await comLog(() => leve.classificarBuffer(PNG));
+  assert.deepEqual(r2.alvos, {}); assert.match(log.join("\n"), /cabeças recusadas: as cabeças são de outra torre/);
+  const e = leve.estado();
+  assert.equal(e.ligada, true); assert.deepEqual(e.cabecas, []); assert.match(e.cabecasErro, /outra torre/); assert.ok(!JSON.stringify(e).includes(DIR));
+});
+await t("trocar o arquivo das cabeças vale na imagem seguinte, sem reiniciar (relido só quando muda)", async () => {
+  await armar(); gravarCabecas(arquivoBom({ gore: { acao: "confirmar", vies: 2, pesos: [0, 0, 0, 0], limiares: { sozinho: null, confirmacao: 0.5 } } }));
+  const a = await comLog(() => leve.classificarBuffer(PNG));
+  assert.deepEqual(Object.keys(a.r.alvos), ["gore"]); assert.ok(Math.abs(a.r.alvos.gore.p - sig(2)) < 1e-3);
+  const b = await comLog(() => leve.classificarBuffer(PNG));
+  assert.ok(!b.log.some((l) => /cabeças:/.test(l)), "mesmo arquivo: não relê");
+  gravarCabecas(arquivoBom());
+  const c = await comLog(() => leve.classificarBuffer(PNG));
+  assert.equal(Object.keys(c.r.alvos).length, 4); assert.ok(c.log.some((l) => /cabeças: sexual-nudez \(sozinho\)/.test(l)));
+  assert.deepEqual(leve.estado().cabecas.map((x) => x.id), ["sexual-nudez", "gore", "simbolo-odio", "nojento"]);
+});
+await t("arquivo que não é imagem (ou formato fora da lista) é recusado sem rodar modelo; saída torta do modelo vira erro limpo", async () => {
+  await armar(); gravarCabecas(arquivoBom());
+  const r = await quieto(() => leve.classificarBuffer(Buffer.from("<html>não sou imagem</html>")));
+  assert.match(r.erro, /formato de imagem não aceito/); assert.equal(mundo.entradas.length, 0);
+  mundo.logits = [0, 1, 2];
+  await assert.rejects(quieto(() => leve.classificarBuffer(PNG)), /esperava 2 saídas/);
+  mundo.logits = [0, 3]; mundo.vetor = [1, NaN, 0, 0];
+  await assert.rejects(quieto(() => leve.classificarBuffer(PNG)), /valor não finito/);
+  // e pela rota (classificarImagem) o erro não leva o detalhe
+  const fetchReal = globalThis.fetch;
+  globalThis.fetch = async () => new Response(PNG, { status: 200, headers: { "content-type": "image/png", "content-length": String(PNG.length) } });
+  try {
+    const { r: pela, log } = await comLog(() => leve.classificarImagem({ url: "https://cdn.stoatusercontent.com/attachments/abc" }));
+    assert.deepEqual(pela, { erro: "não consegui classificar a imagem" }); assert.ok(log.some((l) => /\[VISAO-LEVE\]/.test(l)));
+  } finally { globalThis.fetch = fetchReal; }
+});
+
+// ── 3. disponível ou não ─────────────────────────────────────────────────────
+console.log("── 3. o download (uma vez, conferido), o desligar e o descarregar ──");
+await t("sem os modelos: o download começa UMA vez, em segundo plano; enquanto isso a resposta é 'indisponível' (o bot cai no que tinha) e nenhuma sessão é criada; depois, a imagem seguinte já usa", async () => {
+  await armar(); mundo.presentes = false;
+  let soltar; mundo.baixarPreso = new Promise((r) => { soltar = r; });
+  const { r: a, log } = await comLog(() => leve.classificarBuffer(PNG));
+  assert.equal(a.codigo, "indisponivel"); assert.match(a.erro, /sendo baixados/);
+  const b = await quieto(() => leve.classificarBuffer(PNG)), c = await quieto(() => leve.classificarImagem({ url: "https://cdn.stoatusercontent.com/attachments/abc" }));
+  assert.equal(b.codigo, "indisponivel"); assert.equal(c.codigo, "indisponivel");
+  await ate(() => mundo.baixou === 1); assert.equal(mundo.baixou, 1, "três pedidos, um download"); assert.equal(mundo.criados.length, 0);
+  assert.equal(leve.estado().fase, "baixando"); assert.match(log.join("\n"), /versão fixa, hash conferido/);
+  await quieto(async () => { soltar(); await ate(() => leve.estado().fase !== "baixando"); });
+  const d = await quieto(() => leve.classificarBuffer(PNG));
+  assert.equal(d.erro, undefined); assert.ok(d.nsfw > 0.9); assert.equal(mundo.baixou, 1);
+});
+await t("download que falha (rede, ou HASH que não confere): fica indisponível, o log diz, a resposta não leva caminho, e não tenta de novo a cada imagem", async () => {
+  await armar(); mundo.presentes = false; mundo.baixarFalha = true;
+  const { log } = await comLog(async () => { await leve.classificarBuffer(PNG); await ate(() => leve.estado().fase === "erro"); });
+  assert.ok(log.some((l) => /\[VISAO-LEVE\] download: HASH NÃO CONFERE/.test(l)));
+  for (let i = 0; i < 5; i++) { const r = await quieto(() => leve.classificarBuffer(PNG)); assert.equal(r.codigo, "indisponivel"); assert.ok(!/secreto|\//.test(r.erro), r.erro); }
+  assert.equal(mundo.baixou, 1, "cinco imagens depois, ainda um download só"); assert.equal(mundo.criados.length, 0);
+  assert.equal(leve.estado().fase, "erro"); assert.ok(!JSON.stringify(leve.estado()).includes("secreto"));
+});
+await t("VISAO_LEVE_BAIXAR=0: sem os arquivos, nada é baixado; VISAO_LEVE=0 ou sem a pasta: desligada, sem conferir nem carregar nada", async () => {
+  await armar(); mundo.presentes = false; process.env.VISAO_LEVE_BAIXAR = "0";
+  try { const r = await quieto(() => leve.classificarBuffer(PNG)); assert.equal(r.codigo, "indisponivel"); assert.match(r.erro, /download está desligado/); assert.equal(mundo.baixou, 0); } finally { delete process.env.VISAO_LEVE_BAIXAR; }
+  for (const off of ["0", "off", "false", "não", "nao", "no"]) {
+    await armar(); process.env.VISAO_LEVE = off;
+    try {
+      assert.equal(leve.ligada(), false, off); assert.deepEqual(leve.estado(), { ligada: false });
+      const r = await quieto(() => leve.classificarImagem({ url: "https://cdn.stoatusercontent.com/attachments/abc" }));
+      assert.equal(r.codigo, "indisponivel"); assert.equal(mundo.conferidos.length, 0); assert.equal(mundo.criados.length, 0);
+    } finally { delete process.env.VISAO_LEVE; }
+  }
+  await armar(); delete process.env.VISAO_LEVE_DIR;
+  try { assert.equal(leve.ligada(), false); assert.equal((await quieto(() => leve.classificarBuffer(PNG))).codigo, "indisponivel"); } finally { process.env.VISAO_LEVE_DIR = PASTA; }
+});
+await t("só imagem do CDN permitido: link de fora, http ou lixo é recusado ANTES de qualquer modelo ou download", async () => {
+  await armar();
+  const fetchReal = globalThis.fetch; let pediu = 0;
+  globalThis.fetch = async () => { pediu++; throw new Error("não devia pedir"); };
+  try {
+    for (const url of ["https://exemplo.com/a.png", "http://cdn.stoatusercontent.com/attachments/a", "file:///etc/passwd", "http://127.0.0.1:8090/saude", "", null, "não é link"]) {
+      const r = await quieto(() => leve.classificarImagem({ url }));
+      assert.ok(r.erro, String(url)); assert.notEqual(r.codigo, "indisponivel");
+    }
+    assert.equal(pediu, 0); assert.equal(mundo.conferidos.length, 0); assert.equal(mundo.criados.length, 0);
+  } finally { globalThis.fetch = fetchReal; }
+});
+await t("parada por VISAO_LEVE_TTL_S, a visão leve descarrega os dois modelos (R11) — e a imagem seguinte carrega de novo", async () => {
+  await armar(); process.env.VISAO_LEVE_TTL_S = "1";
+  try {
+    const { log } = await comLog(async () => { await leve.classificarBuffer(PNG); assert.equal(leve.estado().carregada, true); await ate(() => mundo.liberados.length === 2, 15_000); });
+    assert.equal(leve.estado().carregada, false); assert.ok(log.some((l) => /modelos descarregados/.test(l)));
+    const r = await quieto(() => leve.classificarBuffer(PNG));
+    assert.equal(r.erro, undefined); assert.equal(mundo.criados.length, 4);
+  } finally { delete process.env.VISAO_LEVE_TTL_S; }
+});
+await t("uma imagem por vez: dez pedidos juntos não rodam dois modelos ao mesmo tempo", async () => {
+  await armar(); gravarCabecas(arquivoBom());
+  let dentro = 0, pico = 0;
+  const criar = ortFalso.InferenceSession.create;
+  ortFalso.InferenceSession.create = async (...a) => { const s = await criar(...a); const run = s.run; s.run = async (f) => { dentro++; pico = Math.max(pico, dentro); await new Promise((r) => setTimeout(r, 2)); try { return await run(f); } finally { dentro--; } }; return s; };
+  try { const rs = await quieto(() => Promise.all(Array.from({ length: 10 }, () => leve.classificarBuffer(PNG)))); assert.ok(rs.every((r) => !r.erro && r.nsfw > 0.9)); assert.equal(pico, 1); }
+  finally { ortFalso.InferenceSession.create = criar; }
+});
+
+// ── 4. a decisão do bot ──────────────────────────────────────────────────────
+console.log("── 4. a decisão (imagem.js): só avisa a staff ──");
+const imagem = await import("./modulos/moderacao/imagem.js");
+const modelo = await import("./modulos/moderacao/modelo.js");
+const db = await import("./modulos/core/db.js"); db.abrirBanco(process.env.DB_PATH);
+const { spawnSync } = await import("node:child_process");
+const A = (p, acao = "sozinho", sozinho = 0.67, confirmacao = 0.67) => ({ p, acao, sozinho, confirmacao });
+await t("cada cabeça alerta a partir do limiar de CONFIRMAÇÃO do arquivo; abaixo dele, nada — e a nota passa de 4 só quando alerta", () => {
+  const nada = imagem.decidirLeve({ nsfw: 0.01, alvos: { "sexual-nudez": A(0.66), gore: A(0.73, "sozinho", 0.76, 0.74), "simbolo-odio": A(0.49, "confirmar", 0.71, 0.5) } });
+  assert.equal(nada.alertar, false); assert.deepEqual(nada.categorias, []); assert.ok(nada.nota < 4);
+  for (const [alvos, cats] of [[{ "sexual-nudez": A(0.67) }, ["sexual"]], [{ gore: A(0.74, "sozinho", 0.76, 0.74) }, ["gore"]], [{ "simbolo-odio": A(0.5, "confirmar", 0.71, 0.5) }, ["odio"]],
+    [{ gore: A(0.9, "sozinho", 0.76, 0.74), "simbolo-odio": A(0.8, "confirmar", 0.71, 0.5) }, ["gore", "odio"]], [{ "categoria-nova": A(0.9, "confirmar", null, 0.5) }, ["categoria-nova"]]]) {
+    const r = imagem.decidirLeve({ nsfw: 0, alvos });
+    assert.equal(r.alertar, true, JSON.stringify(alvos)); assert.deepEqual(r.categorias, cats); assert.ok(r.nota >= 4 && r.nota <= 10); assert.deepEqual(r.sinaisTexto, []);
+  }
+});
+await t("a cabeça que a medição reprovou (`acao: nenhuma`) fica CALADA mesmo com nota 1 — e a nota dela nem aparece no alerta", () => {
+  const r = imagem.decidirLeve({ nsfw: 0.02, alvos: { nojento: A(1, "nenhuma", 0.55, 0.09) } });
+  assert.equal(r.alertar, false); assert.deepEqual(r.categorias, []); assert.ok(r.nota < 4); assert.deepEqual(r.notas, ["nudez 0.02"]);
+});
+await t("o classificador de nudez alerta sozinho a partir de 0,5 (com ou sem cabeças) — e `concordam` só quando a cabeça de sexual passa do limiar 'sozinho' E o de nudez também marca", () => {
+  assert.equal(imagem.NSFW_LIMIAR, 0.5);
+  assert.equal(imagem.decidirLeve({ nsfw: 0.49, alvos: {} }).alertar, false);
+  const soNudez = imagem.decidirLeve({ nsfw: 0.5, alvos: {} });
+  assert.equal(soNudez.alertar, true); assert.deepEqual(soNudez.categorias, ["sexual"]); assert.equal(soNudez.concordam, false);
+  const os2 = imagem.decidirLeve({ nsfw: 0.9, alvos: { "sexual-nudez": A(0.8) } });
+  assert.deepEqual(os2.categorias, ["sexual"]); assert.equal(os2.concordam, true); assert.deepEqual(os2.notas, ["sexual 0.80", "nudez 0.90"]);
+  assert.equal(imagem.decidirLeve({ nsfw: 0.1, alvos: { "sexual-nudez": A(0.99) } }).concordam, false, "só a cabeça");
+  assert.equal(imagem.decidirLeve({ nsfw: 0.9, alvos: { "sexual-nudez": A(0.7, "sozinho", 0.9, 0.67) } }).concordam, false, "abaixo do limiar 'sozinho'");
+  assert.equal(imagem.decidirLeve({ nsfw: 0.9, alvos: { "sexual-nudez": A(0.99, "confirmar") } }).concordam, false, "cabeça que só serve com confirmação");
+  assert.equal(imagem.decidirLeve({ nsfw: 0.9, alvos: { gore: A(0.99, "sozinho", 0.76, 0.74) } }).concordam, false, "gore nunca 'concorda'");
+});
+await t("resposta torta do serviço não derruba nem alerta à toa: nota fora de 0–1, texto, nulo, nome de alvo estranho, alvos demais", () => {
+  for (const j of [null, undefined, {}, { nsfw: "0.9" }, { nsfw: NaN }, { nsfw: 7 }, { nsfw: -1 }, { nsfw: 0, alvos: null }, { nsfw: 0, alvos: "x" }, { nsfw: 0, alvos: { gore: null } },
+    { nsfw: 0, alvos: { gore: { p: "1", acao: "sozinho", confirmacao: 0 } } }, { nsfw: 0, alvos: { gore: { p: 2, acao: "sozinho", confirmacao: 0 } } }, { nsfw: 0, alvos: { "<@01HXYZ>": A(1, "sozinho", 0, 0) } },
+    { nsfw: 0, alvos: { gore: { p: 0.9, acao: "sozinho", confirmacao: "0" } } }, { nsfw: 0, alvos: { gore: { p: 0.9, acao: "punir", confirmacao: 0 } } }]) {
+    const r = imagem.decidirLeve(j);
+    assert.equal(r.alertar, false, JSON.stringify(j)); assert.deepEqual(r.categorias, []); assert.ok(Number.isFinite(r.nota) && r.nota >= 0 && r.nota < 4);
+  }
+  const muitos = imagem.decidirLeve({ nsfw: 0, alvos: Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`a${i}`, A(1, "confirmar", null, 0.5)])) });
+  assert.equal(muitos.categorias.length, 16);
+});
+await t("o alerta da visão leve (pt, en, es): menciona a staff, diz quem e onde, traz as notas dos classificadores, NÃO tem descrição nem a imagem, e diz que nada foi punido", () => {
+  const r = imagem.decidirLeve({ nsfw: 0.9, alvos: { "sexual-nudez": A(0.8), "simbolo-odio": A(0.6, "confirmar", 0.71, 0.5) } });
+  const frases = { pt: [/Imagem suspeita/, /\*\*Classificadores:\*\* sexual 0\.80 · odio 0\.60 · nudez 0\.90 · os dois modelos concordam/, /NÃO é repostada/, /Nada foi punido: é a nota de um classificador automático, sem descrição/],
+    en: [/Suspicious image/, /\*\*Classifiers:\*\* sexual 0\.80 · odio 0\.60 · nudez 0\.90 · both models agree/, /NOT reposted/, /Nothing was punished: this is an automatic classifier's score, with no description/],
+    es: [/Imagen sospechosa/, /\*\*Clasificadores:\*\* sexual 0\.80 · odio 0\.60 · nudez 0\.90 · los dos modelos coinciden/, /NO se vuelve a publicar/, /No se sancionó a nadie: es la nota de un clasificador automático, sin descripción/] };
+  for (const lang of ["pt", "en", "es"]) {
+    const e = imagem.montarAlerta({ userId: "USR1", canalId: "CAN1", messageId: "MSG1", descricao: null, r, staff: ["CARGO1", "CARGO2"], lang });
+    assert.deepEqual(Object.keys(e).sort(), ["description", "title"], "sem imagem, sem anexo");
+    const txt = `${e.title}\n${e.description}`;
+    for (const re of frases[lang]) assert.match(txt, re, lang);
+    assert.match(txt, /<%CARGO1> <%CARGO2>/); assert.match(txt, /<@USR1> · <#CAN1> · `MSG1`/); assert.match(txt, /9\.0\/10/);
+    assert.doesNotMatch(txt, /^> /m, "sem citação de descrição"); assert.doesNotMatch(txt, /https?:\/\//);
+  }
+  // sem concordância, a frase não aparece; com a descrição (modelo de visão), o alerta é o de antes
+  assert.doesNotMatch(imagem.montarAlerta({ userId: "U", canalId: "C", descricao: null, r: imagem.decidirLeve({ nsfw: 0.9, alvos: {} }) }).description, /concordam/);
+  assert.match(imagem.montarAlerta({ userId: "U", canalId: "C", descricao: "Um corpo nu.", r: imagem.pontuarDescricao("Um corpo nu.") }).description, /> Um corpo nu\.\n\*\*A imagem NÃO é repostada aqui\.\*\* Nada foi punido: é a descrição de um modelo/);
+});
+
+// ── 5. de ponta a ponta no bot ───────────────────────────────────────────────
+console.log("── 5. fila → visão leve → alerta da staff (e a queda para o modelo de visão) ──");
+const fetchReal = globalThis.fetch;
+const cena = { chamadas: [], alertas: [], leve: null, llm: null };
+const comBot = async (fn) => {
+  imagem._zerar(); Object.assign(cena, { chamadas: [], alertas: [], leve: { nsfw: 0.9, alvos: { "sexual-nudez": A(0.8) }, ms: 30 }, llm: { erro: "visão desligada" } });
+  globalThis.fetch = async (url, o) => {
+    const rota = new URL(url).pathname; cena.chamadas.push(rota);
+    assert.equal(o.headers["x-chave"], "x", "a rota leva a chave do serviço");
+    const r = rota === "/classificar-imagem" ? cena.leve : rota === "/moderar-imagem" ? cena.llm : null;
+    if (r instanceof Error) throw r;
+    return { json: async () => r ?? { erro: "rota desconhecida" } };
+  };
+  try { return await comLog(fn); } finally { globalThis.fetch = fetchReal; imagem._zerar(); delete process.env.IMAGEM_VISAO; delete process.env.LLM_MODEL_VISAO; }
+};
+const ctxDe = (sid) => ({ serverId: sid, config: { automod: { antiScam: { alertChannelId: "CH" + sid } }, acesso: { cargosStaff: ["CARGOSTAFF"] } }, COR: { aviso: "#ffaa00" }, client: { channels: { get: (id) => ({ id, serverId: sid }) } },
+  sendEmbed: async (canal, e) => { cena.alertas.push({ sid, canal, ...e }); } });
+const SEG = "IDSEGREDOPESSOA";
+const tarefa = (sid, digital, n) => ({ ctx: ctxDe(sid), userId: SEG + n, canalId: "CANAL" + n, messageId: "MSG" + n, url: `https://cdn.stoatusercontent.com/attachments/ANEXO${n}`, digital });
+const parado = () => ate(async () => { await new Promise((r) => setTimeout(r, 30)); return true; });
+await t("a imagem que apita: UMA chamada (/classificar-imagem), o modelo de visão não é chamado, a staff DAQUELE servidor recebe o alerta com menção e notas — e o log não leva pessoa, notas nem link", async () => {
+  const { log } = await comBot(async () => { assert.equal(imagem.agendar(tarefa("SRVA", "1000:10x10", 1)), true); await ate(() => cena.alertas.length === 1); await parado(); });
+  assert.deepEqual(cena.chamadas, ["/classificar-imagem"]);
+  const a = cena.alertas[0];
+  assert.equal(a.sid, "SRVA"); assert.equal(a.colour, "#ffaa00"); assert.match(a.title, /Imagem suspeita/);
+  assert.match(a.description, /<%CARGOSTAFF>/); assert.match(a.description, new RegExp(`<@${SEG}1> · <#CANAL1> · \`MSG1\``)); assert.match(a.description, /sexual 0\.80 · nudez 0\.90 · os dois modelos concordam/);
+  assert.ok(!("imagem" in a) && !("anexos" in a) && !/ANEXO1/.test(a.description), "a imagem nunca é repostada");
+  const txt = log.join("\n");
+  assert.match(txt, /\[IMAGEM\] nota 9\.0 \[sexual\] \(leve\) → ALERTA/);
+  assert.ok(!txt.includes(SEG) && !/ANEXO1|0\.80|CANAL1|MSG1/.test(txt), `log sem pessoa, canal, mensagem, link nem notas: ${txt}`);
+});
+await t("a imagem que NÃO apita: nenhum alerta e NENHUMA linha de log (a PRIVACIDADE: 'não deixa registro, nem no log') — e conta como vista", async () => {
+  const { log } = await comBot(async () => {
+    cena.leve = { nsfw: 0.01, alvos: { "sexual-nudez": A(0.1), gore: A(0.2, "sozinho", 0.76, 0.74) } };
+    assert.equal(imagem.agendar(tarefa("SRVA", "1001:10x10", 2)), true); await ate(() => cena.chamadas.length === 1); await parado();
+    assert.equal(imagem.agendar(tarefa("SRVA", "1001:10x10", 3)), false, "a mesma imagem, no mesmo servidor, não é analisada de novo");
+  });
+  assert.deepEqual(cena.alertas, []); assert.deepEqual(log, []); assert.deepEqual(cena.chamadas, ["/classificar-imagem"]);
+});
+await t("'já vista' é por servidor também na visão leve: a mesma imagem no servidor B é analisada e a staff do B recebe o alerta", async () => {
+  await comBot(async () => {
+    imagem.agendar(tarefa("SRVA", "1002:10x10", 4)); await ate(() => cena.alertas.length === 1);
+    assert.equal(imagem.agendar(tarefa("SRVB", "1002:10x10", 5)), true); await ate(() => cena.alertas.length === 2); await parado();
+  });
+  assert.deepEqual(cena.alertas.map((a) => [a.sid, a.canal?.id ?? a.canal]), [["SRVA", "CHSRVA"], ["SRVB", "CHSRVB"]]);
+});
+await t("visão leve indisponível (modelos a caminho): cai na DESCRIÇÃO do modelo de visão, como antes — o alerta volta a ter a descrição", async () => {
+  await comBot(async () => {
+    cena.leve = { erro: "os modelos da visão leve ainda estão sendo baixados", codigo: "indisponivel" }; cena.llm = { descricao: "Uma bandeira com uma suástica.", riscoModelo: true };
+    imagem.agendar(tarefa("SRVA", "1003:10x10", 6)); await ate(() => cena.alertas.length === 1); await parado();
+  });
+  assert.deepEqual(cena.chamadas, ["/classificar-imagem", "/moderar-imagem"]);
+  assert.match(cena.alertas[0].description, /> Uma bandeira com uma suástica\./); assert.doesNotMatch(cena.alertas[0].description, /Classificadores/);
+});
+await t("indisponível e sem modelo de visão: nada é alertado, UMA linha de log sem pessoa, e a imagem NÃO fica marcada como vista (o repost é analisado)", async () => {
+  const { log } = await comBot(async () => {
+    cena.leve = { erro: "os modelos da visão leve ainda estão sendo baixados", codigo: "indisponivel" };
+    imagem.agendar(tarefa("SRVA", "1004:10x10", 7)); await ate(() => cena.chamadas.length === 2); await parado();
+    cena.leve = { nsfw: 0.9, alvos: {} };
+    assert.equal(imagem.agendar(tarefa("SRVA", "1004:10x10", 8)), true, "o repost entra"); await ate(() => cena.alertas.length === 1);
+  });
+  assert.equal(log.filter((l) => /não analisada/.test(l)).length, 1); assert.ok(!log.join("\n").includes(SEG));
+});
+await t("sem cabeças (só nudez): com modelo de visão respondendo, vale a descrição dele; sem ele, vale a nota de nudez — a imagem nunca fica sem análise", async () => {
+  await comBot(async () => {
+    cena.leve = { nsfw: 0.02, alvos: {} }; cena.llm = { descricao: "Um corpo ensanguentado no chão.", riscoModelo: true };
+    imagem.agendar(tarefa("SRVA", "1005:10x10", 9)); await ate(() => cena.alertas.length === 1); await parado();
+    assert.match(cena.alertas[0].description, /gore/); assert.match(cena.alertas[0].description, /> Um corpo ensanguentado/);
+    cena.leve = { nsfw: 0.97, alvos: {} }; cena.llm = { erro: "visão desligada" };
+    imagem.agendar(tarefa("SRVA", "1006:10x10", 10)); await ate(() => cena.alertas.length === 2); await parado();
+    assert.match(cena.alertas[1].description, /\*\*Classificadores:\*\* nudez 0\.97/); assert.doesNotMatch(cena.alertas[1].description, /concordam/);
+  });
+});
+await t("IMAGEM_VISAO=leve: o modelo de visão NUNCA é chamado (nem sem cabeças, nem indisponível); IMAGEM_VISAO=llm e VISAO_LEVE=0: a visão leve NUNCA é chamada", async () => {
+  await comBot(async () => {
+    process.env.IMAGEM_VISAO = "leve"; assert.equal(imagem.modoDaVisao(), "leve");
+    cena.leve = { nsfw: 0.97, alvos: {} }; cena.llm = { descricao: "x" };
+    imagem.agendar(tarefa("SRVA", "1007:10x10", 11)); await ate(() => cena.alertas.length === 1);
+    cena.leve = { erro: "x", codigo: "indisponivel" };
+    imagem.agendar(tarefa("SRVA", "1008:10x10", 12)); await ate(() => cena.chamadas.length === 2); await parado();
+    assert.deepEqual(cena.chamadas, ["/classificar-imagem", "/classificar-imagem"]); assert.equal(cena.alertas.length, 1);
+  });
+  for (const env of [{ IMAGEM_VISAO: "llm" }, { VISAO_LEVE: "0" }]) {
+    await comBot(async () => {
+      Object.assign(process.env, env);
+      try {
+        cena.llm = { descricao: "Um corpo nu.", riscoModelo: true };
+        imagem.agendar(tarefa("SRVA", "1009:10x10", 13)); await ate(() => cena.alertas.length === 1); await parado();
+        assert.deepEqual(cena.chamadas, ["/moderar-imagem"], JSON.stringify(env));
+      } finally { delete process.env.VISAO_LEVE; }
+    });
+  }
+  for (const [v, m] of [["", "auto"], ["AUTO", "auto"], ["Leve", "leve"], [" llm ", "llm"], ["qualquer", "auto"]]) { process.env.IMAGEM_VISAO = v; assert.equal(imagem.modoDaVisao(), m, v); }
+  delete process.env.IMAGEM_VISAO;
+});
+await t("serviço fora do ar na visão leve (a conexão cai): não derruba a fila — segue para o modelo de visão, e a imagem seguinte é analisada", async () => {
+  await comBot(async () => {
+    cena.leve = new Error("ECONNREFUSED"); cena.llm = { descricao: "Um corpo nu.", riscoModelo: false };
+    imagem.agendar(tarefa("SRVA", "1010:10x10", 14)); await ate(() => cena.alertas.length === 1);
+    cena.leve = { nsfw: 0.9, alvos: {} }; cena.llm = { erro: "visão desligada" };
+    imagem.agendar(tarefa("SRVA", "1011:10x10", 15)); await ate(() => cena.alertas.length === 2);
+  });
+});
+await t("o dono vê só o NÚMERO do alerta (contadores), e quem é analisado não mudou: conta nova (ou todos, se a staff ligou), filtro desligado = ninguém", async () => {
+  await comBot(async () => { imagem.agendar(tarefa("SRVC", "1012:10x10", 16)); await ate(() => cena.alertas.length === 1); await parado(); });
+  const cru = db.getDb().prepare("SELECT * FROM contadores_moderacao WHERE serverId = 'SRVC'").all();
+  assert.equal(cru.length, 1); assert.equal(cru[0].detector, "imagem"); assert.equal(cru[0].evento, "alertadas"); assert.equal(cru[0].n, 1);
+  assert.ok(!JSON.stringify(cru).includes(SEG));
+  // deveAnalisar: a visão leve sozinha (sem modelo de visão) já liga o filtro; VISAO_LEVE=0 sem modelo de visão desliga
+  assert.equal(modelo.temVisaoDeImagem(), true); assert.equal(modelo.visaoLeve(), true);
+  assert.equal(imagem.deveAnalisar({ automod: { antiImagem: { enabled: true, todos: true } } }, "S", "U"), true);
+  assert.equal(imagem.deveAnalisar({ automod: { antiImagem: { enabled: false, todos: true } } }, "S", "U"), false);
+  process.env.VISAO_LEVE = "0";
+  try {
+    assert.equal(modelo.temVisaoDeImagem(), false); assert.equal(imagem.deveAnalisar({ automod: { antiImagem: { enabled: true, todos: true } } }, "S", "U"), false);
+    process.env.LLM_MODEL_VISAO = "visao"; assert.equal(imagem.deveAnalisar({ automod: { antiImagem: { enabled: true, todos: true } } }, "S", "U"), true);
+  } finally { delete process.env.VISAO_LEVE; delete process.env.LLM_MODEL_VISAO; }
+});
+
+// ── 6. o serviço, o processo e a documentação ───────────────────────────────
+console.log("── 6. a rota, o ambiente do serviço e a documentação (R10, R12) ──");
+await t("a rota /classificar-imagem e o estado /visao-leve ficam atrás da chave do serviço (como as outras) e a visão leve não importa o core/env.js", () => {
+  const src = ler("ia-servico/servidor.js");
+  const iChave = src.indexOf('if (req.headers["x-chave"] !== CHAVE)'), iRota = src.indexOf('req.url === "/classificar-imagem"'), iEstado = src.indexOf('req.url === "/visao-leve"');
+  assert.ok(iChave > 0 && iRota > iChave && iEstado > iChave);
+  assert.match(src, /if \(!url\) return json\(res, 400, \{ erro: "informe \{ url \}" \}\);\s*return json\(res, 200, await classificarImagem\(\{ url \}\)\);/);
+  assert.doesNotMatch(ler("ia-servico/ferramentas/visao-leve.js"), /core\/env\.js|BOT_TOKEN|DB_PATH/);
+});
+await t("o ia-servico recebe as VISAO_LEVE_* (e só elas a mais): o DB_PATH e o token continuam fora; a pasta sai do lado do banco", async () => {
+  const ini = await import("./iniciar.js");
+  const env = ini.envDoFilho(ini.ENV_FILHO.iaServico, {}, { VISAO_LEVE: "1", VISAO_LEVE_DIR: "/data/visao-leve", VISAO_LEVE_THREADS: "4", VISAO_LEVE_CABECAS: "/data/c.json", VISAO_LEVE_TTL_S: "60", VISAO_LEVE_BAIXAR: "0",
+    DB_PATH: "/data/stoat.db", BOT_TOKEN: "segredo", SUPER_ADMINS: "x", LOG_SEGREDO: "y", IMAGEM_VISAO: "leve" });
+  assert.deepEqual(Object.keys(env).sort(), ["VISAO_LEVE", "VISAO_LEVE_BAIXAR", "VISAO_LEVE_CABECAS", "VISAO_LEVE_DIR", "VISAO_LEVE_THREADS", "VISAO_LEVE_TTL_S"]);
+  assert.match(ler("iniciar.js"), /if \(IA_EMBUTIDA && !process\.env\.VISAO_LEVE_DIR && process\.env\.DB_PATH\) process\.env\.VISAO_LEVE_DIR = join\(dirname\(process\.env\.DB_PATH\), "visao-leve"\);/);
+  // o arquivo das cabeças, por padrão, fica AO LADO da pasta (o volume), nunca dentro do código
+  assert.equal(leve.arquivoDasCabecas(), path.join(PASTA, "..", "cabecas-imagem.json"));
+  process.env.VISAO_LEVE_CABECAS = "/outro/lugar.json";
+  try { assert.equal(leve.arquivoDasCabecas(), "/outro/lugar.json"); } finally { delete process.env.VISAO_LEVE_CABECAS; }
+});
+await t("as cabeças e os modelos nunca entram no repositório nem na imagem Docker (.gitignore e .dockerignore)", () => {
+  for (const f of [".gitignore", ".dockerignore"]) { const s = ler(f); assert.match(s, /^\/cabecas-imagem\.json$/m, f); assert.match(s, /^\/visao-leve\/$/m, f); }
+  const rastreados = spawnSync("git", ["ls-files"], { encoding: "utf8" }).stdout;
+  assert.doesNotMatch(rastreados, /cabecas-imagem|\.onnx$/m);
+});
+await t("R12: .env.example, PRIVACIDADE (pt/en/es), NOVIDADES e o resumo do &config dizem o que o código faz", async () => {
+  const env = ler(".env.example");
+  for (const v of ["VISAO_LEVE", "VISAO_LEVE_DIR", "VISAO_LEVE_CABECAS", "VISAO_LEVE_THREADS", "VISAO_LEVE_TTL_S", "VISAO_LEVE_BAIXAR", "IMAGEM_VISAO"]) assert.match(env, new RegExp(`^#${v}=`, "m"), v);
+  const priv = ler("PRIVACIDADE.md");
+  for (const re of [/classificadores de imagem\s+pequenos \(na máquina do operador, sem modelo de linguagem\)/, /nenhuma imagem de usuário treina esses classificadores/, /ninguém é punido sozinho; a que não apita não deixa registro \(nem no log\)/,
+    /small image classifiers \(on the\s+operator's machine, no language model\)/, /no user image trains these\s+classifiers/, /nobody is punished\s+automatically; one that isn't flagged leaves no record \(not even in the log\)/,
+    /clasificadores de imagen\s+pequeños \(en la máquina del operador, sin modelo de lenguaje\)/, /ninguna imagen de usuario entrena estos clasificadores/, /nadie es sancionado automáticamente; la que no salta no\s+deja registro \(ni en el log\)/,
+    /Hugging Face e npm, versão fixa e\s+hash conferido\); nesse download não vai nenhum dado de usuário/, /no user data goes along with that download/, /en esa descarga no va ningún dato de usuario/]) assert.match(priv, re);
+  const { NOVIDADES } = await import("./modulos/ferramentas/novidades.js");
+  assert.equal(NOVIDADES[0].pacote, "P8");
+  assert.match(NOVIDADES[0].pt, /\*\*Imagens sem LLM:\*\*.*continua sem punir ninguém sozinho/); assert.match(NOVIDADES[0].en, /\*\*Images without an LLM:\*\*.*still punishes nobody on its own/); assert.match(NOVIDADES[0].es, /\*\*Imágenes sin LLM:\*\*.*sigue sin sancionar a nadie por sí sola/);
+  const cfg = ler("modulos/moderacao/config-comando.js");
+  for (const re of [/classificadores de imagem \(ou pelo modelo de visão\); avisa a staff/, /image classifiers \(or the vision model\); alerts staff/, /clasificadores de imagen \(o el modelo de visión\); avisa al staff/]) assert.match(cfg, re);
+});
+await t("o &debug diz o estado da visão leve nos 3 idiomas (pronta com N alvos, baixando, indisponível) sem caminho nem erro cru", async () => {
+  const src = ler("modulos/moderacao/debug-comando.js");
+  for (const re of [/visão leve \(sem LLM\): nudez \+ \$\{n\} alvo\(s\) das cabeças/, /light vision \(no LLM\): nudity \+ \$\{n\} head target\(s\)/, /visión ligera \(sin LLM\): desnudez \+ \$\{n\} objetivo\(s\) de las cabezas/,
+    /visão leve \(sem LLM\): baixando os modelos \(uma vez\)/, /visão leve \(sem LLM\): indisponível — veja o log do serviço/]) assert.match(src, re);
+  globalThis.fetch = async (url, o) => { assert.equal(new URL(url).pathname, "/visao-leve"); assert.equal(o.headers["x-chave"], "x"); return { json: async () => ({ ligada: true, fase: "pronto", cabecas: [{ id: "gore", acao: "sozinho" }], cabecasErro: null }) }; };
+  try { assert.deepEqual((await modelo.estadoDaVisaoLeve()).cabecas, [{ id: "gore", acao: "sozinho" }]); } finally { globalThis.fetch = fetchReal; }
+});
+
+await leve._zerar();
+console.log(`\nP8 VISÃO LEVE: ${ok} ok, ${falhou} falha(s)`);
+try { db.getDb().close(); } catch { /* já fechado */ }
 fs.rmSync(DIR, { recursive: true, force: true });
 process.exit(falhou ? 1 : 0);
 };

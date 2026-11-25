@@ -4,7 +4,7 @@ Gerado por `INVENTARIO=1 node testes.mjs comandos-17out` — **não edite à mã
 reestruturação dos comandos num registro central (fase 0). A suíte `comandos-17out` compara o bot com o
 `inventario.json` desta pasta: nome que some ou muda de destino faz o teste falhar.
 
-**43 comandos · 165 nomes · 750 subcomandos em inglês · 264 telas de ajuda · 559 exemplos executados**
+**42 comandos · 163 nomes · 744 subcomandos em inglês · 262 telas de ajuda · 565 exemplos executados**
 
 ## Comandos
 
@@ -12,13 +12,12 @@ reestruturação dos comandos num registro central (fase 0). A suíte `comandos-
 |---|---|---|---|---|---|---|
 | `adeus` | `goodbye` | `despedida` | `despedida` `farewell` `goodbye` | `adeus (cmd)` | sim | 6 |
 | `assistente` | `setup` | `asistente` | `asistente` `assistant` `configurar` `configure` `setup` `wizard` | `cmdAssistente` | sim | 14 |
-| `automod` | — | `automod` | — | `cmdAutomod` | sim | 96 |
+| `automod` | — | `automod` | — | `cmdAutomod` | sim | 102 |
 | `autorole` | — | `autorol` | `autorol` | `cmdAutorole` | sim | 10 |
 | `ban` | — | `ban` | — | `cmdBan` | sim | 6 |
 | `banglobal` | `globalban` | `banglobal` | `globalban` | `cmdBanGlobal` | sim | 20 |
 | `bateria` | `testset` | `bateria` | `testset` | `cmdBateria` | — | 0 |
 | `boasvindas` | `welcome` | `bienvenida` | `bemvindo` `bienvenida` `boas-vindas` `greeting` `welcome` | `boasvindas (cmd)` | sim | 22 |
-| `caso` | `case` | `caso` | `case` | `cmdCaso` | — | 0 |
 | `config` | `config` | `config` | `ajustes` `configuracion` `configuración` `configuracoes` `configurações` `settings` | `cmdConfig` | — | 56 |
 | `cor` | `color` | `color` | `cargocor` `color` `colour` `cores` | `cmdCor` | sim | 32 |
 | `debug` | — | `debug` | `diagnostico` `diagnóstico` | `cmdDebug` | — | 8 |
@@ -90,7 +89,6 @@ O que ainda está espalhado:
 - `bateria`: alerts→avisos, clear→limpar, confirm→confirmar, delete→remover, last→ultima, latest→ultima, quitar→remover, remove→remover, vaciar→limpar
 - `blocklist`: domains→dominios
 - `boasvindas`: borrar→limpar, channel→canal, clear→limpar, color→cor, colour→cor, default→padrao, estado→status, here→aqui, hidden→oculto, hide→oculto, image→imagem, imagen→imagem, mensajes→mensagens, message→texto, messages→mensagens, predeterminado→padrao, probar→testar, show→visivel, test→testar, text→texto, title→titulo, visible→visivel
-- `caso`: acierto→certo, correct→certo, export→exportar, fallo→errou, right→certo, wrong→errou
 - `config`: acceso→acesso, access→acesso, command→comando, commands→comando, lang→idioma, language→idioma
 - `config.acesso`: all→todos, canales→canais, channel→canal, channels→canais, clear→limpar, estado→status, except→exceto, excepto→exceto, free→livre, libre→livre, limpiar→limpar, only→somente, rol→cargo, role→cargo, roles→cargos, solo→somente, staffbypass→staffignora, staffignores→staffignora
 - `config.comando`: activar→ativar, desactivar→desativar, disable→desativar, enable→ativar, gestionar→gerenciar, lista→list, manage→gerenciar

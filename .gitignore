@@ -36,3 +36,8 @@ blocklist-cache.bin
 /bateria-frases.jsonl
 /bateria-aviso.chave
 /classificador-texto.json
+
+# A visão leve (25 nov 2026, P8): os modelos baixados e as cabeças treinadas nas imagens do dono
+# ficam ao lado do banco. Nunca no Git nem na imagem.
+/cabecas-imagem.json
+/visao-leve/

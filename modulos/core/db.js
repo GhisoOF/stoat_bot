@@ -1,6 +1,6 @@
 
 import { DatabaseSync } from "node:sqlite";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, rmSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 let db = null;
@@ -237,6 +237,7 @@ export function abrirBanco(caminho) {
   removerRpg();          // (P4, 2 nov 2026) o RPG saiu: as tabelas rpg_* e as marcas __rpg_*__
   removerChatIA();       // (P4, 2 nov 2026) o chat IA saiu: as tabelas ia_* (memória, histórico, consentimento…)
   removerTetoDeImagens(DB_PATH);   // (P4, revisão) e a contagem do teto de imagens geradas, ao lado do banco
+  removerAmostraDoDono(DB_PATH);   // (P8, 24 nov 2026) a amostra do dono e o treino com casos reais saíram: o que estava guardado some
 
   console.info("[DB] Banco aberto em", DB_PATH);
   return db;
@@ -869,7 +870,7 @@ function removerRpg() {
 // ── P4 ia ──
 // (2 nov 2026, decisão do Ghieh: "pode remover tudo relacionado, desde no banco")
 // O chat IA saiu por completo e a IA ficou só na moderação, que não guarda nada nestas
-// tabelas (os casos e limiares dela são staff_*, revisao_*, perfil_silencio). Na
+// tabelas (os casos e limiares dela são staff_* e perfil_silencio). Na
 // abertura do banco somem as 7 tabelas da conversa: a memória (fatos de pessoa e de
 // servidor, perfil mapeado, memória curta), o histórico, o consentimento e o "não fale
 // comigo". Idempotente: o que já não existe não entra no log; nenhuma outra tabela é tocada.
@@ -919,7 +920,8 @@ export function removerReactionRoleEmoji(messageId, emoji) {
 // existem, por servidor e mês, e quantas vezes cada comando foi usado (para achar os
 // nunca usados). Só a palavra normalizada (sem o resto da mensagem, sem quem digitou),
 // no máximo PALAVRAS_TETO distintas por servidor e mês, e cada uma some 30 dias depois
-// da última vez (PRIVACIDADE.md). Visível só ao dono do bot (`&servidores palavras`).
+// da última vez (PRIVACIDADE.md). Visível só ao dono do bot (`&servidores palavras`), e (P8) só a que foi
+// tentada em 2 ou mais servidores.
 export const PALAVRAS_TETO = 200;
 export const PALAVRAS_DIAS = 30;
 const _palavrasProntas = new WeakSet();
@@ -966,12 +968,13 @@ export function contarPalavraTentada(serverId, palavra, agora = Date.now()) {
   return true;
 }
 // [{ serverId, mes, palavra, vezes }] dentro do prazo, as mais tentadas primeiro
-export function palavrasTentadas({ serverId = null, agora = Date.now(), limite = 50 } = {}) {
+// (P8) `minServidores` (só na soma de todos): a palavra tem de ter sido tentada em pelo menos tantos servidores
+export function palavrasTentadas({ serverId = null, agora = Date.now(), limite = 50, minServidores = 1 } = {}) {
   prepararPalavras();
   const desde = agora - PALAVRAS_DIAS * 86400e3;
   return serverId
     ? prep("SELECT serverId, mes, palavra, vezes FROM palavras_tentadas WHERE serverId = ? AND ultima >= ? ORDER BY vezes DESC, palavra LIMIT ?").all(serverId, desde, limite)
-    : prep("SELECT palavra, SUM(vezes) AS vezes, COUNT(DISTINCT serverId) AS servidores FROM palavras_tentadas WHERE ultima >= ? GROUP BY palavra ORDER BY servidores DESC, vezes DESC, palavra LIMIT ?").all(desde, limite);
+    : prep("SELECT palavra, SUM(vezes) AS vezes, COUNT(DISTINCT serverId) AS servidores FROM palavras_tentadas WHERE ultima >= ? GROUP BY palavra HAVING COUNT(DISTINCT serverId) >= ? ORDER BY servidores DESC, vezes DESC, palavra LIMIT ?").all(desde, Math.max(1, Math.floor(Number(minServidores) || 1)), limite);
 }
 export function contarUsoComando(comando, agora = Date.now()) {
   if (!comando) return;
@@ -984,251 +987,142 @@ export function usoDeComandos() {
   return Object.fromEntries(prep("SELECT comando, vezes FROM uso_comandos").all().map((r) => [r.comando, r.vezes]));
 }
 
-// ── P3a fila ──
-// (31 out 2026, P3a) A fila de revisão do dono do bot (modulos/moderacao/revisao.js).
-// Um caso por linha. Os campos que identificam alguém (userId, canalId, msgId,
-// serverId), o trecho e o link existem só enquanto o caso está vivo: o trecho e o
-// link somem em 7 dias; caso julgado fica só com hash/impressão + veredito — sem o
-// pseudônimo do servidor (revisão P3a); caso não julgado some em 14 dias (FILA_* abaixo).
-// (31 out 2026, P3a, staff) A fila do dono é só a AMOSTRA diária: não há mais caso
-// "candidato" (dúvida), "herdado" nem sinal da staff — os casos duvidosos são da staff
-// de cada servidor (bloco "P3a staff", abaixo). As linhas antigas continuam legíveis.
-export const FILA_DIAS_TRECHO = 7;
-export const FILA_DIAS_PENDENTE = 14;
-// (P5) a impressão de treino (o vetor) — do dono e da staff — fica no máximo isto depois do REGISTRO
-// do caso (modulos/moderacao/treino.js). (3 nov 2026, P5 revisão) antes: 365 dias depois do veredito.
-// agora: o vetor permite reconstruir a mensagem, então vale o MESMO prazo do trecho (uma fonte só).
-export const TREINO_DIAS_VETOR = FILA_DIAS_TRECHO;
-let _filaDb = null;
-function prepararFila() {
-  if (_filaDb === db) return;
-  db.exec(`CREATE TABLE IF NOT EXISTS revisao_casos (
-    codigo     TEXT PRIMARY KEY,
-    criadoEm   INTEGER NOT NULL,
-    tipo       TEXT NOT NULL,
-    categoria  TEXT NOT NULL,
-    origem     TEXT NOT NULL,
-    certeza    TEXT,
-    nota       REAL,
-    acao       TEXT,
-    detector   TEXT,
-    serverId   TEXT,
-    servidor   TEXT,          -- pseudônimo do servidor (pseudonimo.js), o que a DM mostra
-    userId     TEXT,
-    canalId    TEXT,
-    msgId      TEXT,
-    link       TEXT,
-    trecho     TEXT,
-    hash       TEXT,
-    impressao  TEXT,
-    estado     TEXT NOT NULL, -- amostra | registro | enviado | julgado
-    enviadoEm  INTEGER,
-    dmCanalId  TEXT,
-    dmMsgId    TEXT,
-    veredito   TEXT,          -- certo | errou
-    violacao   INTEGER,       -- 1 = o dono disse que é violação
-    julgadoEm  INTEGER,
-    limpoEm    INTEGER,       -- quando os campos de identificação foram apagados
-    dmLimpar   INTEGER,       -- 1 = a mensagem na DM ainda mostra o que a pessoa pediu para apagar
-    vetor      TEXT,          -- (P5) a impressão de treino: [[índice, valor], …] do texto (treino.js); sem texto
-    versaoSinais TEXT,        -- (P5) a versão do extrator que fez o vetor
-    evento     TEXT           -- (P5) segunda análise: o que deu problema (desfeita, staff-errou, discordancia, quarentena)
-  )`);
-  // (revisão P3a; P5) coluna nova num banco que já tinha a tabela: acrescenta, sem perder linhas
-  const colsFila = new Set(db.prepare("PRAGMA table_info(revisao_casos)").all().map((c) => c.name));
-  for (const [col, tipo] of [["dmLimpar", "INTEGER"], ["vetor", "TEXT"], ["versaoSinais", "TEXT"], ["evento", "TEXT"]]) {
-    if (!colsFila.has(col)) db.exec(`ALTER TABLE revisao_casos ADD COLUMN ${col} ${tipo}`);
+// ── P8 conformidade ──
+// (24 nov 2026, P8 — notificação do Stoat, decisão do dono) A amostra diária do dono do bot, a segunda
+// análise e o treino a partir de casos reais SAÍRAM. Nada de conteúdo de usuário vai ao dono nem fica
+// guardado para treino. Na abertura do banco some o que eles já tinham guardado — é a ÚNICA exceção
+// autorizada à regra "nunca apagar o banco", e vale só para isto:
+//   • as tabelas da fila do dono: `revisao_casos` (trecho, link, IDs de pessoa/canal/mensagem/servidor,
+//     pseudônimo, impressão, vetor, veredito do dono), `revisao_limiares` (o limiar global calculado com
+//     os vereditos do dono) e `revisao_estado` (o contador do dia, por pseudônimo de servidor);
+//   • em `staff_casos`, as colunas `vetor`, `versaoSinais`, `vetorPessoa` (a impressão de treino) e
+//     `certeza` (só existia para o arquivo de medição da bateria);
+//   • ao lado do banco, o `bateria-treino.jsonl` (os vetores para a bateria) e os temporários dele;
+//   • na DM do dono, os cartões de caso que ainda mostravam trecho e link (apagados depois do login).
+// Punições, avisos, configuração, XP, tickets, a lista global e os casos da staff (categoria, nota,
+// veredito, hash/impressão) NÃO são tocados. Idempotente: o que já não existe não entra no log.
+export const TABELAS_DA_AMOSTRA = Object.freeze(["revisao_casos", "revisao_limiares", "revisao_estado"]);
+export const COLUNAS_DE_TREINO_DA_STAFF = Object.freeze(["vetor", "versaoSinais", "vetorPessoa", "certeza"]);
+export const ARQUIVO_DE_TREINO = "bateria-treino.jsonl";
+function removerAmostraDoDono(dbPath) {
+  const saiu = [];
+  // Os cartões de caso que ainda estão na DM do dono com o trecho e o link (os dos últimos 7 dias: os mais
+  // velhos já tinham sido editados sem o trecho): antes de a tabela sair, fica a lista das MENSAGENS DA
+  // PRÓPRIA JUDY a apagar (só o ID do canal da DM e o da mensagem dela — nada de usuário). Quem apaga é o
+  // limpeza-p8.js, depois do login; a lista some quando acabar.
+  try {
+    if (prep("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'revisao_casos'").get()) {
+      const cols = new Set(db.prepare("PRAGMA table_info(revisao_casos)").all().map((c) => c.name));
+      if (cols.has("dmCanalId") && cols.has("dmMsgId")) {
+        prepararCartoesDoDono();
+        const n = db.prepare(`INSERT OR IGNORE INTO p8_cartoes_do_dono (canalId, msgId)
+          SELECT dmCanalId, dmMsgId FROM revisao_casos WHERE dmMsgId IS NOT NULL AND dmCanalId IS NOT NULL`).run().changes ?? 0;
+        if (n) saiu.push(`${n} cartão(ões) de caso na DM do dono marcado(s) para apagar`);
+        else db.exec("DROP TABLE IF EXISTS p8_cartoes_do_dono");
+      }
+    }
+  } catch (e) { console.error("[DB] P8: cartões da DM do dono:", e.message); }
+  for (const t of TABELAS_DA_AMOSTRA) {
+    try {
+      if (!prep("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(t)) continue;
+      const n = db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get()?.n ?? 0;
+      db.exec(`DROP TABLE IF EXISTS ${t}`);
+      saiu.push(`${t}: ${n} linha(s)`);
+    } catch (e) { console.error(`[DB] P8: remover ${t}:`, e.message); }
   }
-  db.exec("CREATE INDEX IF NOT EXISTS idx_revisao_estado ON revisao_casos (estado, criadoEm)");
-  db.exec("CREATE INDEX IF NOT EXISTS idx_revisao_dm ON revisao_casos (dmMsgId)");
-  db.exec("CREATE INDEX IF NOT EXISTS idx_revisao_julgados ON revisao_casos (categoria, julgadoEm)");
-  // (revisão P3a) as consultas da rodada e dos tetos sem varrer a tabela
-  db.exec("CREATE INDEX IF NOT EXISTS idx_revisao_origem ON revisao_casos (origem, criadoEm)");
-  db.exec("CREATE INDEX IF NOT EXISTS idx_revisao_enviado ON revisao_casos (enviadoEm)");
-  db.exec("CREATE INDEX IF NOT EXISTS idx_revisao_limpo ON revisao_casos (limpoEm)");
-  db.exec(`CREATE TABLE IF NOT EXISTS revisao_limiares (
-    categoria TEXT PRIMARY KEY, limiar REAL NOT NULL, padrao REAL, casos INTEGER NOT NULL DEFAULT 0,
-    precisao REAL, calculadoEm INTEGER NOT NULL)`);
-  db.exec(`CREATE TABLE IF NOT EXISTS revisao_estado (chave TEXT PRIMARY KEY, valor TEXT)`);
-  _filaDb = db;
+  try {
+    if (prep("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'staff_casos'").get()) {
+      const cols = new Set(db.prepare("PRAGMA table_info(staff_casos)").all().map((c) => c.name));
+      const velhas = COLUNAS_DE_TREINO_DA_STAFF.filter((c) => cols.has(c));
+      if (velhas.length) {
+        const deTreino = velhas.filter((c) => c !== "certeza");
+        const n = deTreino.length ? db.prepare(`SELECT COUNT(*) AS n FROM staff_casos WHERE ${deTreino.map((c) => `${c} IS NOT NULL`).join(" OR ")}`).get()?.n ?? 0 : 0;
+        // o `&privacidade apagar` continua alcançando a impressão de texto (7 dias) do caso já julgado:
+        // o pseudônimo da pessoa passa para a coluna própria da impressão antes de a de treino sair
+        if (cols.has("vetorPessoa")) {
+          if (!cols.has("impressaoPessoa")) db.exec("ALTER TABLE staff_casos ADD COLUMN impressaoPessoa TEXT");
+          db.exec("UPDATE staff_casos SET impressaoPessoa = vetorPessoa WHERE vetorPessoa IS NOT NULL AND impressaoPessoa IS NULL AND impressao LIKE 'm1:%'");
+        }
+        for (const c of velhas) db.exec(`ALTER TABLE staff_casos DROP COLUMN ${c}`);
+        saiu.push(`staff_casos: ${velhas.join(", ")} (${n} linha(s) com impressão de treino)`);
+      }
+    }
+  } catch (e) { console.error("[DB] P8: colunas de treino de staff_casos:", e.message); }
+  // o arquivo de treino e os temporários dele: só esses nomes, só na pasta do banco
+  if (dbPath && !String(dbPath).startsWith(":memory:")) {
+    const pasta = dirname(String(dbPath));
+    try {
+      const nomes = readdirSync(pasta).filter((n) => n === ARQUIVO_DE_TREINO || (n.startsWith(`.${ARQUIVO_DE_TREINO}.`) && n.endsWith(".tmp")));
+      for (const n of nomes) rmSync(join(pasta, n), { force: true });
+      if (nomes.length) saiu.push(`${ARQUIVO_DE_TREINO}: ${nomes.length} arquivo(s)`);
+    } catch (e) { console.error(`[DB] P8: remover ${ARQUIVO_DE_TREINO}:`, e.message); }
+  }
+  if (saiu.length) {
+    // o que as tabelas apagadas ocupavam volta ao sistema: sem isto o conteúdo ficaria nas páginas livres do arquivo
+    try { db.exec("PRAGMA wal_checkpoint(TRUNCATE)"); db.exec("VACUUM"); db.exec("PRAGMA wal_checkpoint(TRUNCATE)"); }
+    catch (e) { console.error("[DB] P8: compactar o banco:", e.message); }
+    console.log(`[DB] P8: amostra do dono e treino com casos reais removidos — ${saiu.join(" · ")}`);
+  }
+  return saiu;
 }
-const FILA_COLUNAS = new Set(["criadoEm", "tipo", "categoria", "origem", "certeza", "nota", "acao", "detector", "serverId", "servidor",
-  "userId", "canalId", "msgId", "link", "trecho", "hash", "impressao", "estado", "enviadoEm", "dmCanalId", "dmMsgId",
-  "veredito", "violacao", "julgadoEm", "limpoEm", "dmLimpar", "vetor", "versaoSinais", "evento"]);
-export function filaExiste(codigo) {
-  prepararFila();
-  return !!prep("SELECT 1 FROM revisao_casos WHERE codigo = ?").get(String(codigo));
+
+// Os cartões de caso da DM do dono que ainda falta apagar (ver `removerAmostraDoDono`): [{ canalId, msgId }]
+function prepararCartoesDoDono() {
+  db.exec("CREATE TABLE IF NOT EXISTS p8_cartoes_do_dono (canalId TEXT NOT NULL, msgId TEXT PRIMARY KEY)");
 }
-export function filaInserir(caso) {
-  prepararFila();
-  const cols = ["codigo", ...Object.keys(caso).filter((k) => FILA_COLUNAS.has(k))];
-  const vals = cols.map((k) => (k === "codigo" ? caso.codigo : caso[k] ?? null));
-  prep(`INSERT INTO revisao_casos (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`).run(...vals);
+const temCartoesDoDono = () => !!prep("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'p8_cartoes_do_dono'").get();
+export function cartoesDoDono(limite = 500) {
+  return temCartoesDoDono() ? db.prepare("SELECT canalId, msgId FROM p8_cartoes_do_dono LIMIT ?").all(limite) : [];
 }
-export function filaAtualizar(codigo, campos) {
-  prepararFila();
-  const ks = Object.keys(campos).filter((k) => FILA_COLUNAS.has(k));
-  if (!ks.length) return 0;
-  return prep(`UPDATE revisao_casos SET ${ks.map((k) => `${k} = ?`).join(", ")} WHERE codigo = ?`).run(...ks.map((k) => campos[k] ?? null), String(codigo)).changes ?? 0;
+// Um cartão resolvido (apagado, ou já não existia); com o último, a tabela sai
+export function cartaoDoDonoResolvido(msgId) {
+  if (!temCartoesDoDono()) return;
+  db.prepare("DELETE FROM p8_cartoes_do_dono WHERE msgId = ?").run(String(msgId));
+  if (!db.prepare("SELECT 1 FROM p8_cartoes_do_dono LIMIT 1").get()) db.exec("DROP TABLE p8_cartoes_do_dono");
 }
-export function filaCaso(codigo) {
-  prepararFila();
-  return prep("SELECT * FROM revisao_casos WHERE codigo = ?").get(String(codigo).toUpperCase()) ?? null;
+
+// Migrações que rodam UMA vez por banco (a tabela `migracoes`): true = ainda não tinha rodado (e fica marcada)
+export function marcarMigracao(nome) {
+  return (prep("INSERT OR IGNORE INTO migracoes (nome, em) VALUES (?, ?)").run(String(nome), new Date().toISOString()).changes ?? 0) > 0;
 }
-export function filaCasoPorDm(msgId) {
-  prepararFila();
-  return msgId ? prep("SELECT * FROM revisao_casos WHERE dmMsgId = ?").get(String(msgId)) ?? null : null;
+// Todas as linhas de configuração de servidor (as cópias do `&reset` e o molde inclusive; a global não)
+export function configsDeServidor() {
+  return prep("SELECT serverId, json FROM config WHERE serverId <> '__global__'").all();
 }
-// Os casos em certos estados criados desde `desde` (mais antigos primeiro)
-export function filaPorEstado(estados, desde = 0) {
-  prepararFila();
-  const lista = [].concat(estados).map(String);
-  return prep(`SELECT * FROM revisao_casos WHERE estado IN (${lista.map(() => "?").join(", ")}) AND criadoEm >= ? ORDER BY criadoEm`).all(...lista, desde);
+
+// ── P8 contadores ──
+// (24 nov 2026, P8) O que o dono do bot vê da moderação: só números (core/contadores.js). Uma linha por
+// dia (UTC, AAAA-MM-DD), servidor, detector e desfecho — nada de texto nem de ID de pessoa, mensagem ou
+// canal. Os valores de detector e desfecho são fixos no contadores.js. Retenção: CONTADORES_DIAS dias.
+export const CONTADORES_DIAS = 30;
+const _contadoresProntos = new WeakSet();
+function prepararContadores() {
+  if (_contadoresProntos.has(db)) return;
+  db.exec(`CREATE TABLE IF NOT EXISTS contadores_moderacao (
+    dia TEXT NOT NULL, serverId TEXT NOT NULL, detector TEXT NOT NULL, evento TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (dia, serverId, detector, evento))`);
+  _contadoresProntos.add(db);
 }
-export function filaContar(estados, desde = 0) {
-  prepararFila();
-  const lista = [].concat(estados).map(String);
-  return prep(`SELECT COUNT(*) AS n FROM revisao_casos WHERE estado IN (${lista.map(() => "?").join(", ")}) AND criadoEm >= ?`).get(...lista, desde)?.n ?? 0;
+export function contadorSomar(dia, serverId, detector, evento) {
+  prepararContadores();
+  prep(`INSERT INTO contadores_moderacao (dia, serverId, detector, evento, n) VALUES (?, ?, ?, ?, 1)
+    ON CONFLICT(dia, serverId, detector, evento) DO UPDATE SET n = n + 1`).run(String(dia), String(serverId), String(detector), String(evento));
 }
-// (P5) a amostra e a segunda análise têm tetos separados: `problema` conta só a segunda análise
-export function filaEnviadosDesde(desde, { problema = false } = {}) {
-  prepararFila();
-  return prep(`SELECT COUNT(*) AS n FROM revisao_casos WHERE enviadoEm >= ? AND origem ${problema ? "=" : "<>"} 'problema'`).get(desde)?.n ?? 0;
+export function contadoresDoDia(dia) {
+  prepararContadores();
+  return prep("SELECT serverId, detector, evento, n FROM contadores_moderacao WHERE dia = ? ORDER BY serverId, detector, evento").all(String(dia));
 }
-// (P5) a segunda análise registrada desde `desde` (o teto diário dela: REVISAO_PROBLEMAS_POR_DIA)
-// (P5 revisão) `serverId`: só os daquele servidor (o teto de 3 por servidor por dia)
-export function filaProblemasDesde(desde, serverId = null) {
-  prepararFila();
-  return serverId
-    ? prep("SELECT COUNT(*) AS n FROM revisao_casos WHERE origem = 'problema' AND criadoEm >= ? AND serverId = ?").get(desde, String(serverId))?.n ?? 0
-    : prep("SELECT COUNT(*) AS n FROM revisao_casos WHERE origem = 'problema' AND criadoEm >= ?").get(desde)?.n ?? 0;
+// Apaga os dias anteriores a `antesDe` (AAAA-MM-DD)
+export function contadoresLimpar(antesDe) {
+  prepararContadores();
+  return prep("DELETE FROM contadores_moderacao WHERE dia < ?").run(String(antesDe)).changes ?? 0;
 }
-// (P5) a mesma pessoa, no mesmo servidor, com o mesmo problema desde `desde`: não entra de novo
-export function filaProblemaRepetido({ serverId, userId, evento, categoria }, desde) {
-  prepararFila();
-  if (!serverId || !userId) return false;
-  return !!prep(`SELECT 1 FROM revisao_casos WHERE origem = 'problema' AND serverId = ? AND userId = ? AND evento = ? AND categoria = ? AND criadoEm >= ? LIMIT 1`)
-    .get(String(serverId), String(userId), String(evento), String(categoria), desde);
-}
-// A amostra guardada desde `desde`: a de `origem: "amostra"` (o que o detector não puniu) e a
-// das decisões dos detectores (punidas, alertadas à staff) — as duas dividem os mesmos tetos.
-// (31 out 2026, P3a, staff) antes: só a certeza alta do detector entrava aqui; agora toda decisão.
-const FILA_AMOSTRA = "origem IN ('amostra', 'detector', 'discordancia') AND estado <> 'herdado'";
-export function filaAmostrasDesde(desde, serverId = null) {
-  prepararFila();
-  return serverId
-    ? prep(`SELECT COUNT(*) AS n FROM revisao_casos WHERE ${FILA_AMOSTRA} AND criadoEm >= ? AND serverId = ?`).get(desde, String(serverId))?.n ?? 0
-    : prep(`SELECT COUNT(*) AS n FROM revisao_casos WHERE ${FILA_AMOSTRA} AND criadoEm >= ?`).get(desde)?.n ?? 0;
-}
-// (13 nov 2026, P7b) A amostra guardada HOJE, linha a linha (o sorteio justo do dia, revisao.js): o código, o
-// pseudônimo do servidor, o tipo, o que o bot fez e o estado. `serverId`: só as daquele servidor.
-// Trocável = ainda não foi ao dono (estado amostra/registro); a que já foi (enviado, julgado) ocupa a vaga.
-export function filaAmostrasDoDia(desde, serverId = null) {
-  prepararFila();
-  const cols = "codigo, servidor, tipo, acao, estado";
-  return serverId
-    ? prep(`SELECT ${cols} FROM revisao_casos WHERE ${FILA_AMOSTRA} AND criadoEm >= ? AND serverId = ? ORDER BY criadoEm, codigo`).all(desde, String(serverId))
-    : prep(`SELECT ${cols} FROM revisao_casos WHERE ${FILA_AMOSTRA} AND criadoEm >= ? ORDER BY criadoEm, codigo`).all(desde);
-}
-// (P7b) a amostra que perdeu a vaga no sorteio do dia sai na hora (só a que ainda não foi ao dono)
-export function filaRemoverAmostra(codigo) {
-  prepararFila();
-  return prep("DELETE FROM revisao_casos WHERE codigo = ? AND estado IN ('amostra', 'registro') AND dmMsgId IS NULL").run(String(codigo)).changes ?? 0;
-}
-// Julgados pelo dono, os mais recentes primeiro
-export function filaJulgados({ categoria = null, desde = 0, limite = 5000 } = {}) {
-  prepararFila();
-  return categoria
-    ? prep("SELECT * FROM revisao_casos WHERE estado = 'julgado' AND categoria = ? AND julgadoEm >= ? ORDER BY julgadoEm DESC LIMIT ?").all(String(categoria), desde, limite)
-    : prep("SELECT * FROM revisao_casos WHERE estado = 'julgado' AND julgadoEm >= ? ORDER BY julgadoEm DESC LIMIT ?").all(desde, limite);
-}
-// Há caso ainda com identificação (trecho, link ou IDs) ou mensagem da DM por editar?
-// Enquanto houver, a retenção tem trabalho.
-export function filaTemVivos() {
-  prepararFila();
-  return !!(prep("SELECT 1 FROM revisao_casos WHERE limpoEm IS NULL LIMIT 1").get()
-    || prep("SELECT 1 FROM revisao_casos WHERE dmMsgId IS NOT NULL LIMIT 1").get());
-}
-// Há alguma linha? (a retenção do boot só roda se houver)
-export function filaTemLinhas() {
-  prepararFila();
-  return !!prep("SELECT 1 FROM revisao_casos LIMIT 1").get();
-}
-// As mensagens da DM que ainda mostram o que já foi apagado: caso com mais de 7 dias
-// (`ate` = agora − 7 dias) ou marcado pelo `&privacidade apagar` (dmLimpar)
-export function filaDmsParaLimpar(ate, limite = 500) {
-  prepararFila();
-  return prep(`SELECT codigo, categoria, veredito, origem, dmCanalId, dmMsgId FROM revisao_casos
-    WHERE dmMsgId IS NOT NULL AND (criadoEm < ? OR dmLimpar = 1) LIMIT ?`).all(ate, limite);
-}
-// Retenção. Devolve quantos casos perderam o trecho/os IDs e quantos foram apagados.
-//  - trecho e link: 7 dias depois de criado (qualquer estado)
-//  - julgado: com 7 dias, fica só hash/impressão + veredito (sem IDs nem o pseudônimo)
-//  - não julgado (enviado sem resposta, amostra, registro): apagado com 14 dias
-// (31 out 2026, P3a, staff) as linhas "herdado"/"candidato" de antes seguem as mesmas regras.
-// A linha que ainda aponta para uma mensagem na DM do dono só sai depois que a mensagem foi
-// editada (revisao.limparDms zera os IDs; a próxima passada apaga) — senão a DM ficaria com o trecho.
-export function filaReter(agora = Date.now()) {
-  prepararFila();
-  const dia = 86400e3;
-  const vetores = filaReterVetores(agora);   // (P5 revisão) primeiro o vetor, depois a pessoa
-  const trecho = prep("UPDATE revisao_casos SET trecho = NULL, link = NULL WHERE criadoEm < ? AND (trecho IS NOT NULL OR link IS NOT NULL)").run(agora - FILA_DIAS_TRECHO * dia).changes ?? 0;
-  const limpos = prep(`UPDATE revisao_casos SET serverId = NULL, servidor = NULL, userId = NULL, canalId = NULL, msgId = NULL, trecho = NULL, link = NULL, limpoEm = ?
-    WHERE estado IN ('julgado', 'herdado') AND limpoEm IS NULL AND criadoEm < ?`).run(agora, agora - FILA_DIAS_TRECHO * dia).changes ?? 0;
-  // o herdado já nasce sem pseudônimo; o antigo (de antes da revisão) perde agora
-  prep("UPDATE revisao_casos SET servidor = NULL WHERE estado IN ('julgado', 'herdado') AND limpoEm IS NOT NULL AND servidor IS NOT NULL").run();
-  const apagados = prep("DELETE FROM revisao_casos WHERE estado <> 'julgado' AND criadoEm < ? AND dmMsgId IS NULL").run(agora - FILA_DIAS_PENDENTE * dia).changes ?? 0;
-  // (P5 revisão) a impressão de treino sai com o trecho (já saiu acima, antes da pessoa: `filaReterVetores`)
-  return vetores ? { trecho, limpos, apagados, vetores } : { trecho, limpos, apagados };
-}
-// (3 nov 2026, P5 revisão) o vetor de todo caso (julgado ou não) sai TREINO_DIAS_VETOR (7) dias depois do
-// registro — na rodada (filaReter) e no ciclo de 6 h (retencao.limparVencidos). Sai ANTES (ou junto) da
-// pessoa: dentro da janela, o caso ainda está ligado a ela e o `&privacidade apagar` o alcança.
-// (12 nov 2026, P7) e a impressão do TEXTO (`m1:`) sai no mesmo prazo, pelo mesmo motivo: em texto curto
-// (nome, apelido, mensagem curta) ela devolve quase todos os trigramas e o texto se remonta. Antes ficava
-// para sempre. A impressão de imagem (`dhash:`) e o resumo (`h1:`) não levam a texto nenhum: ficam.
+
+// A impressão de TEXTO (`m1:`, o MinHash de um caso SINALIZADO que foi à staff) sai 7 dias depois do
+// registro: em texto curto ela devolve quase todos os trigramas e o texto se remonta (P7). A de imagem
+// (`dhash:`) e o resumo (`h1:`) não levam a texto nenhum: ficam.
+export const STAFF_DIAS_IMPRESSAO = 7;
 const IMPRESSAO_DE_TEXTO = "impressao LIKE 'm1:%'";
-export function filaReterVetores(agora = Date.now()) {
-  prepararFila();
-  prep(`UPDATE revisao_casos SET impressao = NULL WHERE ${IMPRESSAO_DE_TEXTO} AND criadoEm < ?`).run(agora - TREINO_DIAS_VETOR * 86400e3);
-  return prep("UPDATE revisao_casos SET vetor = NULL, versaoSinais = NULL WHERE vetor IS NOT NULL AND criadoEm < ?").run(agora - TREINO_DIAS_VETOR * 86400e3).changes ?? 0;
-}
-// A amostra e o registro (certeza alta) que a escolha do dia não pegou: apagados logo (privacidade)
-export function filaDescartarNaoEscolhidos(ate) {
-  prepararFila();
-  return prep("DELETE FROM revisao_casos WHERE estado IN ('amostra', 'registro') AND criadoEm < ?").run(ate).changes ?? 0;
-}
-// `&privacidade` / pedido de apagar: a pessoa some dos casos (o caso fica, sem ela nem o
-// pseudônimo do servidor); a mensagem na DM do dono, se houver, é editada na próxima rodada (dmLimpar)
-// (P5) e a impressão de treino (o vetor) também sai: uma frase curta pode ser adivinhada por ele
-export function filaEsquecerUsuario(userId) {
-  prepararFila();
-  return prep(`UPDATE revisao_casos SET userId = NULL, canalId = NULL, msgId = NULL, trecho = NULL, link = NULL, servidor = NULL,
-    vetor = NULL, versaoSinais = NULL, impressao = CASE WHEN ${IMPRESSAO_DE_TEXTO} THEN NULL ELSE impressao END,
-    dmLimpar = CASE WHEN dmMsgId IS NOT NULL THEN 1 ELSE dmLimpar END WHERE userId = ?`).run(String(userId)).changes ?? 0;
-}
-export function filaLimiar(categoria) {
-  prepararFila();
-  return prep("SELECT * FROM revisao_limiares WHERE categoria = ?").get(String(categoria)) ?? null;
-}
-export function filaLimiares() {
-  prepararFila();
-  return prep("SELECT * FROM revisao_limiares ORDER BY categoria").all();
-}
-export function filaSalvarLimiar(categoria, { limiar, padrao = null, casos = 0, precisao = null, calculadoEm = Date.now() }) {
-  prepararFila();
-  prep(`INSERT INTO revisao_limiares (categoria, limiar, padrao, casos, precisao, calculadoEm) VALUES (?, ?, ?, ?, ?, ?)
-    ON CONFLICT(categoria) DO UPDATE SET limiar = excluded.limiar, padrao = COALESCE(excluded.padrao, padrao), casos = excluded.casos,
-    precisao = excluded.precisao, calculadoEm = excluded.calculadoEm`).run(String(categoria), limiar, padrao, casos, precisao, calculadoEm);
-}
-export function filaEstado(chave) {
-  prepararFila();
-  return prep("SELECT valor FROM revisao_estado WHERE chave = ?").get(String(chave))?.valor ?? null;
-}
-export function filaDefinirEstado(chave, valor) {
-  prepararFila();
-  prep("INSERT INTO revisao_estado (chave, valor) VALUES (?, ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor").run(String(chave), valor == null ? null : String(valor));
-}
 
 // ── P3a perfil ──
 // (31 out 2026, P3a) Quem a moderação do perfil silenciou ATÉ TROCAR, e por quais
@@ -1317,15 +1211,12 @@ function prepararStaff() {
     veredito      TEXT,               -- certo (✅ a staff aplicou) | errou (❌ não era)
     julgadoEm     INTEGER,
     ensina        INTEGER,            -- 0 = o ✅ valeu só para o caso (quem decidiu não tinha a permissão mais forte do módulo)
-    certeza       TEXT,               -- (P5) a certeza do detector (media | baixa), se ele disse
-    vetor         TEXT,               -- (P5) a impressão de treino (treino.js) — só MEDE; 7 dias depois do registro, sai
-    versaoSinais  TEXT,
-    vetorPessoa   TEXT                -- (P5 revisão) o pseudônimo (HMAC com o segredo) da pessoa, SÓ enquanto há vetor:
-                                      -- o julgado perde o userId na hora, e o pedido de apagar (privacidade) ainda tem de achar o vetor
+    impressaoPessoa TEXT              -- (P8) o pseudônimo (HMAC) da pessoa, SÓ enquanto há impressão de texto (m1:, 7 dias):
+                                      -- o julgado perde o userId na hora, e o pedido de apagar (privacidade) ainda tem de achar a impressão
   )`);
   // coluna nova num banco que já tinha a tabela: acrescenta, sem perder linhas
   const colsStaff = new Set(db.prepare("PRAGMA table_info(staff_casos)").all().map((c) => c.name));
-  for (const [col, tipo] of [["ensina", "INTEGER"], ["certeza", "TEXT"], ["vetor", "TEXT"], ["versaoSinais", "TEXT"], ["vetorPessoa", "TEXT"]]) {
+  for (const [col, tipo] of [["ensina", "INTEGER"], ["impressaoPessoa", "TEXT"]]) {
     if (!colsStaff.has(col)) db.exec(`ALTER TABLE staff_casos ADD COLUMN ${col} ${tipo}`);
   }
   db.exec("CREATE INDEX IF NOT EXISTS idx_staff_alerta ON staff_casos (alertaMsgId)");
@@ -1338,7 +1229,7 @@ function prepararStaff() {
   _staffPronto.add(db);
 }
 const STAFF_COLUNAS = ["serverId", "tipo", "categoria", "nota", "parte", "userId", "canalId", "msgId", "alertaCanalId", "alertaMsgId", "hash", "impressao", "criadoEm",
-  "certeza", "vetor", "versaoSinais", "vetorPessoa"];
+  "impressaoPessoa"];
 export function staffInserir(caso) {
   prepararStaff();
   return Number(prep(`INSERT INTO staff_casos (${STAFF_COLUNAS.join(", ")}) VALUES (${STAFF_COLUNAS.map(() => "?").join(", ")})`)
@@ -1407,14 +1298,12 @@ export function staffReter(agora = Date.now()) {
   const antigos = prep(`DELETE FROM staff_casos WHERE id IN (SELECT id FROM (
     SELECT id, ROW_NUMBER() OVER (PARTITION BY serverId, categoria ORDER BY julgadoEm DESC, id DESC) AS rn FROM staff_casos WHERE veredito IS NOT NULL) WHERE rn > ?)`)
     .run(STAFF_JULGADOS_POR_GRUPO).changes ?? 0;
-  // (P5) a impressão de treino (e o pseudônimo que a liga à pessoa) sai TREINO_DIAS_VETOR (7) dias depois do registro.
-  // (3 nov 2026, P5 revisão) antes: 365 dias depois do veredito.
-  const vetores = prep("UPDATE staff_casos SET vetor = NULL, versaoSinais = NULL, vetorPessoa = NULL WHERE (vetor IS NOT NULL OR vetorPessoa IS NOT NULL) AND criadoEm < ?")
-    .run(agora - TREINO_DIAS_VETOR * 86400e3).changes ?? 0;
-  // (12 nov 2026, P7) a impressão do texto (`m1:`) sai no mesmo prazo (ver IMPRESSAO_DE_TEXTO): a herança
-  // por texto parecido vale enquanto ela existe (7 dias); a de imagem (hash) continua valendo
-  prep(`UPDATE staff_casos SET impressao = NULL WHERE ${IMPRESSAO_DE_TEXTO} AND criadoEm < ?`).run(agora - TREINO_DIAS_VETOR * 86400e3);
-  return vetores ? { pendentes, antigos, vetores } : { pendentes, antigos };
+  // (12 nov 2026, P7) a impressão do texto (`m1:`) sai 7 dias depois do registro (ver IMPRESSAO_DE_TEXTO): a
+  // herança por texto parecido vale enquanto ela existe; a de imagem (hash) continua valendo. (P8) o
+  // pseudônimo que a liga à pessoa sai junto.
+  const impressoes = prep(`UPDATE staff_casos SET impressao = CASE WHEN ${IMPRESSAO_DE_TEXTO} THEN NULL ELSE impressao END, impressaoPessoa = NULL
+    WHERE (${IMPRESSAO_DE_TEXTO} OR impressaoPessoa IS NOT NULL) AND criadoEm < ?`).run(agora - STAFF_DIAS_IMPRESSAO * 86400e3).changes ?? 0;
+  return { pendentes, antigos, impressoes };
 }
 // O estado de punição de antes (o aviso que a punição somou e desfez: o ✅ de quem não tinha a permissão do degrau)
 export function restaurarPunicao(serverId, userId, anterior) {
@@ -1423,48 +1312,15 @@ export function restaurarPunicao(serverId, userId, anterior) {
     .run(anterior.avisos ?? 0, anterior.silenciado ? 1 : 0, anterior.silencioAte ?? 0, anterior.motivo ?? null, anterior.atualizadoEm ?? null, serverId, userId);
 }
 // `&privacidade apagar`: os casos que esperam reação e são da pessoa saem (o julgado já não a tem).
-// (3 nov 2026, P5 revisão) `pseudo` (o pseudônimo dela): o vetor dos julgados que ainda o têm também sai.
+// `pseudo` (o pseudônimo dela): a impressão de texto (`m1:`) dos julgados que ainda a têm também sai —
+// ela permite remontar texto curto (P7).
 export function staffDaPessoa(userId, { apagar = false, pseudo = null } = {}) {
   prepararStaff();
   if (!apagar) return prep("SELECT COUNT(*) AS n FROM staff_casos WHERE userId = ? AND veredito IS NULL").get(String(userId))?.n ?? 0;
   const n = prep("DELETE FROM staff_casos WHERE userId = ? AND veredito IS NULL").run(String(userId)).changes ?? 0;
-  // (12 nov 2026, P7) e a impressão do texto (`m1:`) desses casos, que também permite remontar texto curto
-  if (pseudo) prep(`UPDATE staff_casos SET vetor = NULL, versaoSinais = NULL, vetorPessoa = NULL,
-    impressao = CASE WHEN ${IMPRESSAO_DE_TEXTO} THEN NULL ELSE impressao END WHERE vetorPessoa = ?`).run(String(pseudo));
+  if (pseudo) prep(`UPDATE staff_casos SET impressaoPessoa = NULL,
+    impressao = CASE WHEN ${IMPRESSAO_DE_TEXTO} THEN NULL ELSE impressao END WHERE impressaoPessoa = ?`).run(String(pseudo));
   return n;
-}
-
-// ── P5 treino ──
-// (3 nov 2026, P5) O arquivo de treino e medição da bateria (modulos/moderacao/treino.js, contrato 3):
-// os julgados que têm vetor — do dono (`revisao_casos`, uso treino) e da staff (`staff_casos`, uso
-// medir). `treinoChaves`: só as chaves dos `teto` mais recentes, do mais velho ao mais novo
-// (f: "d" dono, pelo rowid; "s" staff, pelo id) — as linhas inteiras saem em lotes pequenos.
-// (3 nov 2026, P5 revisão) `desde`: só o vetor VIVO (registrado há menos de TREINO_DIAS_VETOR dias), mesmo
-// que a limpeza do banco ainda não tenha passado.
-export function treinoChaves(teto, desde = 0) {
-  prepararFila(); prepararStaff();
-  // (P7) `r` (o rótulo: violação 0/1 do dono, veredito da staff) e `j` (quando foi julgado) entram na
-  // assinatura do arquivo (treino.js): trocar o veredito de um caso regrava o arquivo
-  return prep(`SELECT f, k, r, julgadoEm AS j FROM (
-    SELECT 'd' AS f, rowid AS k, julgadoEm, CAST(violacao AS TEXT) AS r FROM revisao_casos WHERE estado = 'julgado' AND vetor IS NOT NULL AND julgadoEm IS NOT NULL AND criadoEm >= ?
-    UNION ALL
-    SELECT 's' AS f, id AS k, julgadoEm, veredito AS r FROM staff_casos WHERE veredito IS NOT NULL AND vetor IS NOT NULL AND julgadoEm IS NOT NULL AND criadoEm >= ?
-    ORDER BY julgadoEm DESC, f, k DESC LIMIT ?) ORDER BY julgadoEm, f, k`).all(Number(desde) || 0, Number(desde) || 0, Math.max(0, Math.floor(Number(teto) || 0)));
-}
-const _lista = (ks) => ks.map(Number).filter(Number.isSafeInteger);
-export function treinoDono(rowids) {
-  prepararFila();
-  const ks = _lista(rowids);
-  if (!ks.length) return [];
-  return db.prepare(`SELECT rowid, codigo, estado, origem, categoria, violacao, certeza, nota, versaoSinais, vetor, julgadoEm
-    FROM revisao_casos WHERE rowid IN (${ks.map(() => "?").join(", ")})`).all(...ks);
-}
-export function treinoStaff(ids) {
-  prepararStaff();
-  const ks = _lista(ids);
-  if (!ks.length) return [];
-  return db.prepare(`SELECT id, categoria, veredito, certeza, nota, versaoSinais, vetor, julgadoEm
-    FROM staff_casos WHERE id IN (${ks.map(() => "?").join(", ")})`).all(...ks);
 }
 
 // ── P4.3 bateria ──

@@ -15,17 +15,18 @@
 //     pessoa ainda estava silenciada por aquela parte).
 //   - O veredito vale SÓ neste servidor: caso parecido herda (`vereditoParecido`: ❌ → nem
 //     alerta; ✅ → age direto, como certeza alta) e o limiar do servidor é recalculado uma vez por
-//     dia, no ciclo de 6 h (`recalcularLimiares`, a mesma conta do limiar global, partindo dele).
+//     dia, no ciclo de 6 h (`recalcularLimiares`, partindo do padrão do detector).
 // Retenção (PRIVACIDADE.md; db.js, bloco "P3a staff"): esperando reação, o mínimo para agir,
 // no máximo 14 dias; julgado, só impressão/hash + categoria + nota + veredito + servidor.
-// (3 nov 2026, P5) E o vetor do texto (a impressão de treino, treino.js): a bateria só MEDE com ele (uso
-// "medir", sem servidor) — o veredito da staff nunca treina o modelo global. (P5 revisão) O vetor permite
-// reconstruir o texto: sai 7 dias depois do alerta (db.staffReter), com o pseudônimo `vetorPessoa`. O trecho seguro (até 300 caracteres) e o link de origem do alerta que espera ficam SÓ
-// na memória do processo (`trechos`, com teto e validade; reiniciou, esquece), para a segunda análise
-// do dono se a staff marcar ❌ (segunda-analise.js) — o banco continua sem o texto.
+// (24 nov 2026, P8 — notificação do Stoat) Tudo aqui é da staff DESTE servidor e nasce só de conteúdo
+// SINALIZADO (o detector ficou em dúvida e alertou). Saíram: o vetor de treino do texto (ia ao arquivo
+// da bateria), o trecho/link guardado na memória para a segunda análise do dono e o envio do ❌ da staff
+// ao dono. A impressão do texto (`m1:`) serve só à herança deste servidor e sai em 7 dias; enquanto ela
+// existe, o pseudônimo `impressaoPessoa` liga o caso já julgado à pessoa só para o `&privacidade apagar`
+// alcançá-lo. O dono do bot recebe apenas a CONTAGEM (contadores.js): alertadas, ✅ e ❌ por servidor e dia.
 
 import * as db from "../core/db.js";
-import * as revisao from "./revisao.js";
+import * as semelhanca from "./semelhanca.js";
 import * as log from "../core/log.js";
 import { canalDaStaff } from "./pertence.js";
 import { podeAgirSobre } from "../core/hierarquia.js";
@@ -33,9 +34,8 @@ import { registrarErro } from "../core/erros.js";
 import { tr } from "../core/i18n.js";
 import { LIMIAR_ALTA_PADRAO } from "./assuntos.js";
 import { PADRAO as PADRAO_CERTEZA } from "./certeza.js";
-import * as treino from "./treino.js";
 import { pseudonimo } from "../core/pseudonimo.js";
-import * as segunda from "./segunda-analise.js";
+import * as contadores from "../core/contadores.js";
 
 export const TIPOS = new Set(["assunto", "perfil-imagem", "perfil-texto"]);
 const CATEGORIA = /^[a-z0-9][a-z0-9:_-]{0,39}$/;
@@ -65,31 +65,30 @@ export function vereditoParecido({ serverId = null, categoria, hash = null, impr
   const sid = id(serverId), cat = String(categoria ?? "").toLowerCase();
   if (!sid || !CATEGORIA.test(cat)) return null;
   try {
-    const r = revisao.maisParecido(refsDe(sid, cat), { hash, impressao, texto });
+    const r = semelhanca.maisParecido(refsDe(sid, cat), { hash, impressao, texto });
     return r?.veredito === "certo" || r?.veredito === "errou" ? r.veredito : null;
   } catch (e) { registrarErro("STAFF:heranca", e); return null; }
 }
 
-// ── o limiar (o do servidor, calibrado pela staff dele; senão o global) ──
+// ── o limiar (o do servidor, calibrado pela staff dele; senão o padrão do detector) ──
+// (P8) antes: senão o GLOBAL, calibrado pelos vereditos do dono na amostra — que saiu com ela.
 const limiares = new Map();   // `${serverId} ${categoria}` → número | null
 export function limiar(categoria, padrao, { serverId = null } = {}) {
-  const global = revisao.limiar(categoria, padrao);
   const sid = id(serverId), cat = String(categoria ?? "").toLowerCase();
-  if (!sid) return global;
+  if (!sid) return padrao;
   const k = `${sid} ${cat}`;
   if (!limiares.has(k)) {
     if (limiares.size > 2000) limiares.clear();
     let r = null;
     try { r = db.staffLimiar(sid, cat); } catch (e) { registrarErro("STAFF:limiar", e); }
-    limiares.set(k, r && r.casos >= revisao.MIN_JULGADOS ? r.limiar : null);
+    limiares.set(k, r && r.casos >= semelhanca.MIN_JULGADOS ? r.limiar : null);
   }
-  return limiares.get(k) ?? global;
+  return limiares.get(k) ?? padrao;
 }
-// A mesma conta do limiar global (≥ 95% de precisão, ≥ 10 na faixa, ≥ 20 julgados, [0,5; 0,98],
-// ±0,05 por noite), com os vereditos da staff de cada servidor, partindo do padrão global.
-// (31 out 2026, P3a, staff — decisão do coordenador) Roda no ciclo de 6 h do main.js (o da
-// limpeza, que roda sempre) — não depende da fila do dono (`REVISAO_*`). Cada servidor e
-// categoria anda no máximo uma vez por dia UTC (o "por noite"). Devolve o que mudou.
+// A conta do limiar (semelhanca.calcularLimiar: ≥ 95% de precisão, ≥ 10 na faixa, ≥ 20 julgados,
+// [0,5; 0,98], ±0,05 por dia), com os vereditos da staff de cada servidor, partindo do padrão do detector.
+// Roda no ciclo de 6 h do main.js (o da limpeza, que roda sempre). Cada servidor e categoria anda no
+// máximo uma vez por dia UTC. Devolve o que mudou.
 export function recalcularLimiares(agora = Date.now()) {
   const hoje = Math.floor(agora / 86400e3) * 86400e3;
   const grupos = new Map();
@@ -102,14 +101,14 @@ export function recalcularLimiares(agora = Date.now()) {
   const mudou = [];
   for (const [k, casos] of grupos) {
     const [serverId, categoria] = k.split(" ");
-    // (revisão staff) a 1ª vez parte do padrão do DETECTOR daquela categoria (ou do global já
-    // calibrado) — nunca salta direto ao alvo; categoria sem padrão conhecido não é calculada
+    // (revisão staff) a 1ª vez parte do padrão do DETECTOR daquela categoria — nunca salta direto ao
+    // alvo; categoria sem padrão conhecido não é calculada
     const doDetector = padraoDoDetector(categoria);
     if (doDetector === null) continue;
     const antes = db.staffLimiar(serverId, categoria);
     if (antes && antes.calculadoEm >= hoje) continue;   // já andou hoje
-    const anterior = antes && antes.casos >= revisao.MIN_JULGADOS ? antes.limiar : null;
-    const r = revisao.calcularLimiar(casos, { anterior, padrao: revisao.limiar(categoria, doDetector) });
+    const anterior = antes && antes.casos >= semelhanca.MIN_JULGADOS ? antes.limiar : null;
+    const r = semelhanca.calcularLimiar(casos, { anterior, padrao: doDetector });
     if (!r) continue;
     db.staffSalvarLimiar(serverId, categoria, { limiar: r.limiar, casos: r.casos, precisao: r.precisao, calculadoEm: agora });
     if (anterior !== r.limiar) mudou.push({ serverId, categoria, de: anterior, para: r.limiar });
@@ -151,46 +150,26 @@ export async function alertar({ ctx, server, embed, caso, oQueFaz, agora = Date.
   if (!msg?.id) return null;
   const nota = typeof caso.nota === "number" && Number.isFinite(caso.nota) ? Math.min(1, Math.max(0, caso.nota)) : null;
   const ev = caso.evidencia ?? {};
-  const { hash, impressao } = revisao.impressoesDe(ev);
-  const { vetor, versaoSinais } = treino.vetorDe(tipo, ev.texto ?? ev.trecho ?? "");   // (P5) agora, enquanto o texto existe
+  const { hash, impressao } = semelhanca.impressoesDe(ev);
   const novo = db.staffInserir({
     serverId, tipo, categoria, nota, parte: PARTE.test(String(caso.parte ?? "")) ? String(caso.parte) : null,
     userId: id(caso.userId), canalId: id(caso.canalId), msgId: id(caso.msgId),
     alertaCanalId: destino.id ?? null, alertaMsgId: String(msg.id), hash, impressao, criadoEm: agora,
-    certeza: caso.certeza === "media" || caso.certeza === "baixa" ? caso.certeza : null, vetor, versaoSinais,
-    // (3 nov 2026, P5 revisão) o julgado perde o userId na hora; enquanto o vetor vive (7 dias), o pseudônimo
-    // (HMAC com o segredo) liga o caso à pessoa só para o `&privacidade apagar` o alcançar
-    vetorPessoa: vetor && id(caso.userId) ? pseudonimo(id(caso.userId)) : null,
+    // o julgado perde o userId na hora; enquanto a impressão do TEXTO vive (7 dias), o pseudônimo (HMAC com
+    // o segredo) liga o caso à pessoa só para o `&privacidade apagar` o alcançar
+    impressaoPessoa: impressao?.startsWith("m1:") && id(caso.userId) ? pseudonimo(id(caso.userId)) : null,
   });
-  lembrarTrecho(novo, { userId: id(caso.userId), trecho: revisao.trechoSeguro(ev.trecho ?? ev.texto), link: revisao.linkDeOrigem(ev.link) }, agora);
+  contadores.contar(serverId, DETECTOR_DO_TIPO[tipo], "alertadas", agora);   // (P8) o dono vê só o número
   for (const e of ["✅", "❌"]) {
     try { await msg.react?.(encodeURIComponent(e)); } catch (err) { registrarErro("STAFF:react", err); break; }
   }
   return { id: novo, msgId: String(msg.id) };
 }
 
-// (P5) O trecho e o link do alerta que espera, só na memória (para a segunda análise do ❌)
-export const TRECHOS_MAX = 500, TRECHOS_VALIDADE_MS = 14 * 86400e3;   // a validade = o prazo do caso que espera (STAFF_DIAS_PENDENTE)
-const trechos = new Map();   // id do caso → { userId, trecho, link, quando }
-function lembrarTrecho(casoId, { userId, trecho, link }, agora) {
-  if (!casoId || (!trecho && !link)) return;
-  for (const [k, t] of trechos) { if (agora - t.quando <= TRECHOS_VALIDADE_MS) break; trechos.delete(k); }   // os vencidos saem (os mais velhos vêm antes)
-  trechos.set(Number(casoId), { userId, trecho, link, quando: agora });
-  while (trechos.size > TRECHOS_MAX) trechos.delete(trechos.keys().next().value);
-}
-function tirarTrecho(casoId, agora = Date.now()) {
-  const t = trechos.get(Number(casoId));
-  trechos.delete(Number(casoId));
-  return t && agora - t.quando <= TRECHOS_VALIDADE_MS ? t : null;
-}
-// `&privacidade apagar`: a pessoa sai da memória
-export function esquecerPessoa(userId) {
-  refs = new Map();   // (P7) as impressões do texto que o apagar tirou do banco não ficam no cache da herança
-  let n = 0;
-  for (const [k, t] of trechos) if (t.userId && t.userId === String(userId ?? "")) { trechos.delete(k); n++; }
-  return n;
-}
-export const _trechos = () => trechos;
+// O detector de cada tipo de caso, na contagem do dono (contadores.js)
+const DETECTOR_DO_TIPO = { assunto: "tema", "perfil-imagem": "perfil", "perfil-texto": "perfil" };
+// `&privacidade apagar`: as impressões do texto que o apagar tirou do banco não ficam no cache da herança
+export function esquecerPessoa() { refs = new Map(); }
 
 // ── a reação da staff ──
 // Cada tipo de caso tem o seu executor (o detector):
@@ -263,12 +242,8 @@ export async function julgar(caso, veredito, { ctx, server, quem, mod = null, ag
   const reabrir = !!r?.reabrir;
   const feito = typeof r === "string" ? r : r?.feito ?? null;
   if (reabrir) db.staffReabrir(caso);
-  // (P5) o ❌ da staff vai, à parte, à segunda análise do dono (só calibra e treina; a decisão daqui fica)
-  else {
-    const t = tirarTrecho(caso.id, agora);
-    if (veredito === "errou") segunda.staffErrou({ ...caso, trecho: t?.trecho ?? null, link: t?.link ?? null }, { agora });
-  }
-  if (caso.vetor) treino.pedirReescrita();   // (P5) o arquivo da bateria: este veredito só MEDE
+  // (P8) o dono do bot vê só a contagem do ✅/❌ (sem o caso, sem a pessoa); o caso que voltou a esperar não conta
+  else contadores.contar(caso.serverId, DETECTOR_DO_TIPO[caso.tipo], veredito === "certo" ? "certo" : "errou", agora);
   const s = veredito === "certo" ? "✅" : "❌";
   const alvo = caso.userId ? `<@${caso.userId}>` : "—";
   const t3 = reabrir
@@ -285,4 +260,4 @@ export async function julgar(caso, veredito, { ctx, server, quem, mod = null, ag
 }
 
 // Só para testes
-export function _zerar() { refs = new Map(); limiares.clear(); travas.clear(); trechos.clear(); }
+export function _zerar() { refs = new Map(); limiares.clear(); travas.clear(); }

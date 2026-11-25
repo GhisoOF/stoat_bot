@@ -50,7 +50,7 @@ const CDN = () => (process.env.CDN_URL || "https://cdn.stoatusercontent.com").re
 // As IMAGENS do perfil precisam do modelo de visão; o texto do perfil não (perfil.ligado).
 export const temVisao = () => modelo.temServico();
 export function ligado(config) {
-  return config?.automod?.antiAvatar?.enabled !== false && modelo.temServico();
+  return config?.automod?.antiAvatar?.enabled === true && modelo.temServico();   // (P8) só ligado de propósito
 }
 
 // File da stoat.js (`id`, `tag`) ou o objeto cru da API (`_id`, `tag`). O banner

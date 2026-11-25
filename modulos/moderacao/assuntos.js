@@ -38,10 +38,11 @@
 // (casos-staff.js) — antes iam para a fila do dono. O que a staff decide vale só
 // neste servidor: caso parecido herda (`herdado`) e o limiar da faixa alta é o do
 // servidor (calibrado pelos vereditos dela), senão o global. Nada disso é
-// configurável à mão. A amostra do dono (revisao.js) só mede o acerto.
+// configurável à mão. (24 nov 2026, P8) A amostra do dono saiu: nenhum caso é registrado para ele.
 
 import * as log from "../core/log.js";
 import { registrarErro } from "../core/erros.js";
+import * as contadores from "../core/contadores.js";   // (P8) o que o dono vê: só números
 import { citar, citarInterno } from "../core/aliases.js";
 import { textoDoIdioma, idiomaDe, tr } from "../core/i18n.js";
 import { normalizarParaAnalise } from "./scorecard.js";
@@ -434,21 +435,12 @@ export function lerVeredito(raw) {
   return { categoria, discussao: categoria === "discussao" || categoria === "ataque", motivo: String(o.motivo ?? o.reason ?? "").slice(0, 200) };
 }
 
-// ── A amostra do dono (revisao.js) e os casos da staff (casos-staff.js) ─────
+// ── Os casos da staff (casos-staff.js) ──────────────────────────────────────
 // Carregados sob demanda, na primeira decisão (R11). Sem eles (ou quebrados): o
-// limiar é o padrão, nada é herdado, nenhum caso é registrado e nenhum alerta de
-// dúvida sai — a moderação de certeza alta segue igual. `usarFila(dublê)` e
-// `usarStaff(dublê)` são para os testes.
-let fila = null, filaPronta = false, staff = null, staffPronta = false;
-export function usarFila(f) { fila = f ?? null; filaPronta = true; }
+// limiar é o padrão, nada é herdado e nenhum alerta de dúvida sai — a moderação
+// de certeza alta segue igual. `usarStaff(dublê)` é para os testes.
+let staff = null, staffPronta = false;
 export function usarStaff(f) { staff = f ?? null; staffPronta = true; }
-export async function filaDeRevisao() {
-  if (filaPronta) return fila;
-  filaPronta = true;
-  try { fila = await import("./revisao.js"); }
-  catch (e) { fila = null; registrarErro("ASSUNTOS:fila", e); }
-  return fila;
-}
 async function casosDaStaff() {
   if (staffPronta) return staff;
   staffPronta = true;
@@ -457,31 +449,25 @@ async function casosDaStaff() {
   return staff;
 }
 // Cada chamada é protegida: erro nunca muda nem trava a moderação.
-const naFila = (nome, padrao, ...args) => chamar(filaDeRevisao, "fila", nome, padrao, ...args);
-const naStaff = (nome, padrao, ...args) => chamar(casosDaStaff, "staff", nome, padrao, ...args);
-async function chamar(carregar, onde, nome, padrao, ...args) {
-  const F = await carregar();
+async function naStaff(nome, padrao, ...args) {
+  const F = await casosDaStaff();
   if (typeof F?.[nome] !== "function") return padrao;
   try { return (await F[nome](...args)) ?? padrao; }
-  catch (e) { registrarErro(`ASSUNTOS:${onde}:${nome}`, e); return padrao; }
+  catch (e) { registrarErro(`ASSUNTOS:staff:${nome}`, e); return padrao; }
 }
 
 // A faixa "certeza alta" não é configurável à mão: o padrão é o limiar da
 // sensibilidade média (não o que a staff escolheu — a sensibilidade só decide o
-// que vai ao modelo, o portão); calibrado, é o do servidor (vereditos da staff
-// dele) ou o global (amostra do dono).
+// que vai ao modelo, o portão); calibrado, é o do servidor (vereditos da staff dele).
 export const LIMIAR_ALTA_PADRAO = LIMIAR_ASSUNTO.media / 10;   // nota de 0 a 1
 // Sem o modelo (`ia off`) é um detector só: a certeza alta pede 2 pontos a mais
 export const MARGEM_SEM_IA = 2;
-// Os casos da amostra do dono se dividem pelo que o bot AFIRMOU: "assunto:<tema>" =
-// era sério (discussão/ataque); "assunto:<tema>:zoeira" = não era. Assim o ✅/❌
-// do dono tem um sentido só em cada uma. O caso da staff é sempre "assunto:<tema>"
-// (a hipótese de violação: ✅ = era, ❌ = não era).
-export const categoriaDoCaso = (tema, seria) => `assunto:${tema}${seria ? "" : ":zoeira"}`;
+// O caso da staff é sempre "assunto:<tema>" (a hipótese de violação: ✅ = era, ❌ = não era).
+export const categoriaDoCaso = (tema) => `assunto:${tema}`;
 // O que a staff DESTE servidor já disse de um caso muito parecido → "seria" | "nao" | null.
 // (31 out 2026, P3a, staff) antes: o que o dono disse, valendo para todos os servidores.
 export async function heranca(tema, texto, serverId = null) {
-  const v = await naStaff("vereditoParecido", null, { tipo: "assunto", categoria: categoriaDoCaso(tema, true), texto, serverId });
+  const v = await naStaff("vereditoParecido", null, { tipo: "assunto", categoria: categoriaDoCaso(tema), texto, serverId });
   return v === "certo" ? "seria" : v === "errou" ? "nao" : null;
 }
 
@@ -491,7 +477,7 @@ export const temZoeira = (sinais) => (sinais ?? []).some((s) => SINAIS_ZOEIRA.te
 export const temAtaque = (sinais) => (sinais ?? []).some((s) => /^ataque:/.test(s));
 
 // A certeza de uma decisão (pura — os testes a exercitam direto).
-//   categoria: a do juiz · nota: 0–10 · limiarAlta: 0–1 (o da fila) ·
+//   categoria: a do juiz · nota: 0–10 · limiarAlta: 0–1 (o do servidor) ·
 //   semIA: a nota decidiu sozinha · zoeira: o texto/canal está rindo ·
 //   herdado: "seria" | "nao" | null (o que a staff deste servidor disse de um parecido)
 // → { certeza: "alta"|"media"|"baixa", origem: "detector"|"discordancia" }
@@ -508,9 +494,6 @@ export function certezaDe({ categoria, nota, limiarAlta = LIMIAR_ALTA_PADRAO, se
   if (zoeira) return { certeza: "baixa", origem: "discordancia" };   // o juiz diz sério, o texto está rindo
   return { certeza: nota >= corte ? "alta" : "media", origem: "detector" };
 }
-
-// O trecho que vai para a amostra do dono: sem menção a ninguém (R9), até 300 car.
-export const trechoDoCaso = (texto) => String(texto ?? "").replace(/<[@%#]!?[0-9A-Za-z]{1,40}>/g, "@…").replace(/\s+/g, " ").trim().slice(0, 300);
 
 // O veredito vale por MENSAGEM (31 out 2026, R9): antes valia por canal e tema
 // por 20 s, e a mensagem de OUTRA pessoa era apagada/punida pelo veredito da
@@ -578,7 +561,6 @@ const AVISO_MS = 2 * 60_000;
 const avisados = new Map();   // `${canal}:${tema}` → quando (os vencidos saem a cada aviso novo; com teto: R11)
 
 const PESO_ACAO = { alertar: 1, apagar: 2, punir: 3 };
-const ACAO_DO_CASO = { alertar: "alertado", apagar: "punido", punir: "punido" };
 // O que o ✅ da staff faz num caso duvidoso (a linha do alerta)
 const O_QUE_FAZ = {
   punir: ["apagar e punir (a escada do módulo)", "delete and punish (the module's ladder)", "borrar y castigar (la escalera del módulo)"],
@@ -594,7 +576,7 @@ export const rotuloCategoria = (c, i = 0) => (ROTULO_CATEGORIA[c] ?? ["—", "�
 // Chamado pelo automod a cada mensagem (sem esperar). Devolve o que fez — os
 // testes esperam por isso; o automod não.
 //   → null (nada passou do portão) | { tema, nota, acao: "nada"|"alertar"|"apagar"|"punir",
-//        veredito, categoria, certeza, origem, herdado, codigo }
+//        veredito, categoria, certeza, origem, herdado, alertou }
 export async function verificar({ ctx, server, canal, message, userId, aplicarPunicao }) {
   const am = ctx?.config?.automod ?? {};
   const cfg = am.antiAssuntos;
@@ -622,15 +604,15 @@ export async function verificar({ ctx, server, canal, message, userId, aplicarPu
     : await julgar({ tema, canalId: message.channelId, messageId: message.id, autor: userId, texto, lang, serverId: ctx?.serverId ?? null });
   const T = TEMAS[tema];
   if (!v) {   // erro ou modelo fora: nada (erro nunca vira punição) e nenhum caso
-    console.log(`[ASSUNTOS] ${tema} nota ${nota}/${limiar} [${sinais.join(", ")}] em ${message.channelId} por ${userId} → sem veredito`);
+    console.log(`[ASSUNTOS] ${tema} nota ${nota}/${limiar} (${sinais.length} sinal(is)) em ${message.channelId} por ${userId} → sem veredito`);
     return { tema, nota, acao: "nada", veredito: null };
   }
   const categoria = v.categoria ?? (v.discussao ? "discussao" : "zoeira");
   const seria = categoria === "ataque" || (categoria === "discussao" && ligado);
 
-  // o limiar calibrado deste servidor (senão o global, senão o fixo) e o que a staff daqui já julgou
+  // o limiar calibrado deste servidor (senão o fixo) e o que a staff daqui já julgou
   const sid = ctx?.serverId ?? null;
-  const limiarAlta = Number(await naStaff("limiar", LIMIAR_ALTA_PADRAO, categoriaDoCaso(tema, true), LIMIAR_ALTA_PADRAO, { serverId: sid }));
+  const limiarAlta = Number(await naStaff("limiar", LIMIAR_ALTA_PADRAO, categoriaDoCaso(tema), LIMIAR_ALTA_PADRAO, { serverId: sid }));
   const herdado = await heranca(tema, texto, sid);
   // (P7) a certeza sai da nota PRÓPRIA da mensagem (sem o que o fio somou): o contexto leva ao portão
   // — ao juiz e, na dúvida, à staff —, nunca sozinho à certeza alta (iscas dos outros não punem ninguém)
@@ -643,7 +625,10 @@ export async function verificar({ ctx, server, canal, message, userId, aplicarPu
   const seConfirmado = categoria === "ataque" ? acaoDoAtaque(cfg, tema) : ligado ? acaoDoTema(cfg, tema) : "off";
   const duvida = acao === "nada" && herdado !== "nao" && (certeza === "media" || certeza === "baixa") && seConfirmado !== "off";
 
-  console.log(`[ASSUNTOS] ${tema} nota ${nota}/${limiar} [${sinais.join(", ")}] em ${message.channelId} por ${userId} → ${categoria.toUpperCase()}${ligado ? "" : " (tema desligado)"} · certeza ${certeza}${herdado ? ` · herdado: ${herdado}` : ""} → ${acao}${v.cache ? " (veredito recente)" : ""}${v.semIA ? " (sem IA: só a nota)" : ""}${v.motivo ? ` — ${v.motivo}` : ""}`);
+  // (P8, 24 nov 2026) o log da máquina do dono leva só números e rótulos: antes iam os sinais (com os TERMOS que
+  // casaram na mensagem) e a frase de motivo do juiz, de toda mensagem que passava do portão — punida ou não.
+  // Os dois continuam indo à staff DESTE servidor, no alerta e no log de punições dela.
+  console.log(`[ASSUNTOS] ${tema} nota ${nota}/${limiar} (${sinais.length} sinal(is)) em ${message.channelId} por ${userId} → ${categoria.toUpperCase()}${ligado ? "" : " (tema desligado)"} · certeza ${certeza}${herdado ? ` · herdado: ${herdado}` : ""} → ${acao}${v.cache ? " (veredito recente)" : ""}${v.semIA ? " (sem IA: só a nota)" : ""}`);
 
   // o caso duvidoso vai à staff deste servidor, com ✅/❌ (ninguém é punido) — com teto (revisão staff)
   let alertou = false;
@@ -651,31 +636,20 @@ export async function verificar({ ctx, server, canal, message, userId, aplicarPu
     const r = await naStaff("alertar", null, {
       ctx, server, oQueFaz: O_QUE_FAZ[seConfirmado],
       embed: embedDoAlerta(ctx, { userId, canalId: message.channelId, messageId: message.id, tema, texto, motivoIA: v.motivo, nota, sinais, lang, categoria, duvida: true }),
-      caso: { tipo: "assunto", categoria: categoriaDoCaso(tema, true), userId, canalId: message.channelId, msgId: message.id ?? null,
-        nota: Math.round(nota * 10) / 100, parte: categoria === "ataque" ? "ataque" : "discussao", certeza, evidencia: { texto } },   // (P5) a certeza vai à medição
+      caso: { tipo: "assunto", categoria: categoriaDoCaso(tema), userId, canalId: message.channelId, msgId: message.id ?? null,
+        nota: Math.round(nota * 10) / 100, parte: categoria === "ataque" ? "ataque" : "discussao", evidencia: { texto } },
     });
     alertou = !!r?.id;
   }
-  // a amostra do dono (a fila sorteia): só mede. Discussão de um tema que a staff não ligou não
-  // é decisão nenhuma (não vira caso).
-  let codigo = null;
-  if (seria || categoria === "zoeira" || categoria === "fora") {
-    const caso = await naFila("registrarCaso", null, {
-      tipo: "assunto", categoria: categoriaDoCaso(tema, seria), serverId: ctx?.serverId ?? null, userId,
-      canalId: message.channelId, msgId: message.id ?? null, origem, certeza, nota: Math.round(nota * 10) / 100,
-      // (31 out 2026, P3a, revisão) o texto inteiro vai só para a impressão (não é guardado):
-      // a gravação e a consulta da herança (`heranca(tema, texto)`) usam o MESMO texto
-      acao: ACAO_DO_CASO[acao] ?? (alertou ? "alertado" : "nenhuma"), evidencia: { trecho: trechoDoCaso(texto), texto },
-      detector: `assuntos:${categoria}${semIA ? ":sem-ia" : ""}`,
-    });
-    codigo = caso?.codigo ?? null;
-  }
-  const res = { tema, nota, acao, veredito: v, categoria, certeza, origem, herdado, codigo, alertou };
+  // (P8) nenhum caso é registrado para o dono do bot: a amostra saiu. Ele vê só a contagem (contadores.js)
+  const res = { tema, nota, acao, veredito: v, categoria, certeza, origem, herdado, alertou };
   if (acao === "nada") return res;
 
   const rotulo = es ? T.es : lang === "en" ? T.en : T.pt;
   const motivo = motivoDo(tema, categoria, ctx);
 
+  // (P8) a contagem do dono (só números): o alerta e a mensagem apagada; a punição conta no aplicarPunicao
+  if (acao !== "punir") contadores.contar(sid, "tema", acao === "alertar" ? "alertadas" : "punidas");
   if (acao === "alertar") {
     await alertarStaff(ctx, { userId, canalId: message.channelId, messageId: message.id, tema, texto, motivoIA: v.motivo, nota, sinais, lang, categoria });
     return res;
@@ -710,8 +684,7 @@ export async function verificar({ ctx, server, canal, message, userId, aplicarPu
   }
   // punir: apaga e aplica a punição do módulo (padrão: a escada do `acumular`)
   const pol = politicaDoTema(cfg);
-  // (P5) o tipo e a categoria do caso: se a staff desfizer a punição, a segunda análise do dono sabe o quê
-  await aplicarPunicao?.({ server, channel: canal ?? message.channel, message, userId, pol, motivo, nota, tipo: "assunto", categoria: categoriaDoCaso(tema, true) });
+  await aplicarPunicao?.({ server, channel: canal ?? message.channel, message, userId, pol, motivo, nota, detector: "tema" });
   return res;
 }
 
@@ -826,5 +799,5 @@ export async function decisaoDaStaff({ ctx, server, caso, veredito, podeAplicar 
 
 // Só para testes
 export function _zerar() { fios.clear(); vereditos.clear(); avisados.clear(); alertasPessoa.clear(); alertasServidor.clear(); }
-// Só para testes: volta a carregar a fila (revisao.js) e os casos da staff (casos-staff.js) de verdade
-export function _filaReal() { fila = null; filaPronta = false; staff = null; staffPronta = false; }
+// Só para testes: volta a carregar os casos da staff (casos-staff.js) de verdade
+export function _staffReal() { staff = null; staffPronta = false; }

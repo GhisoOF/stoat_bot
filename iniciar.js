@@ -1,7 +1,7 @@
 
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 import "dotenv/config";   // (P7) fora do Docker, o iniciar.js validava e decidia sem o .env que o main.js lê
@@ -31,7 +31,9 @@ export const ENV_FILHO = {
   // Sem os ajustes de GPU: eram do gerador de imagem (sd.cpp), que saiu; a visão roda no
   // llama-server. IA_SERVICO_URL: o modelo.js (de onde vem a chave) lê também a URL — não é segredo
   iaServico: ["IA_CHAVE", "IA_SERVICO_CHAVE", "IA_SERVICO_URL", "IMAGEM_HOSTS_PERMITIDOS", "IMAGEM_LADO_VISAO", "IMAGEM_MAX_BYTES",
-    "IMAGEM_MAX_PIXELS", "IMAGEM_TIMEOUT_MS", "LLM_*", "CDN_URL", "DNS_FALLBACK"],
+    "IMAGEM_MAX_PIXELS", "IMAGEM_TIMEOUT_MS", "LLM_*", "CDN_URL", "DNS_FALLBACK",
+    // (25 nov 2026, P8) a visão leve (imagem sem LLM): liga/desliga, pasta dos modelos no volume, threads, TTL
+    "VISAO_LEVE*"],
   // o voz-servico entra na call com a conta do bot: é o único que leva o BOT_TOKEN
   vozServico: ["BOT_TOKEN", "VOZ_*", "TTS_*", "PIPER_*", "MUSICA_*", "SPOTIFY_*", "LIVEKIT_*", "STOAT_API", "YTDLP_BIN"],
 };
@@ -314,6 +316,9 @@ if (PRINCIPAL) {
     if (plano.visao) process.env.LLM_MODEL_VISAO = plano.nomes.visao;
   }
 
+  // (25 nov 2026, P8) a visão leve guarda os modelos e lê as cabeças AO LADO DO BANCO (o volume): o
+  // ia-servico não recebe o DB_PATH, só a pasta pronta. Sem DB_PATH (rodando solto), só com VISAO_LEVE_DIR.
+  if (IA_EMBUTIDA && !process.env.VISAO_LEVE_DIR && process.env.DB_PATH) process.env.VISAO_LEVE_DIR = join(dirname(process.env.DB_PATH), "visao-leve");
   if (IA_EMBUTIDA) subir("ia-servico", "./ia-servico", "servidor.js", { ambiente: ENV_FILHO.iaServico, env: { PORTA: String(numeroDoEnv("IA_PORTA")) } });
   // O bot é o processo principal: se ele sair, tudo sai. Ele leva o ambiente
   // inteiro (é quem usa o .env), com as chaves dos serviços que este boot gerou.

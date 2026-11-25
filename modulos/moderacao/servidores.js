@@ -1,14 +1,14 @@
 // &servidores — painel do dono do bot (SUPER_ADMINS). Só no grupo "dono" do &help, e só na
 // DM com a Judy (P4, 2 nov 2026: num servidor o main.js responde só a linha da DM).
 //
-//   &servidores                          → onde o bot está: membros e ritmo; a amostra do dono de hoje; os erros das últimas 24 h
+//   &servidores                          → onde o bot está: membros e ritmo; a moderação em NÚMEROS (hoje e ontem); os erros das últimas 24 h
 //   &servidores relatorio                → como está o relatório horário (vai à DM do dono)
 //   &servidores relatorio agora          → a última hora, já, na DM (não esvazia a contagem)
 //   &servidores relatorio on|off
 //   &servidores relatorio vazias on|off  → mandar (ou pular) as horas sem nada
 //   &servidores pseudonimo <id> [id…]    → como esse ID aparece no log (privacidade P2)
 //   &servidores aviso <texto>            → (P2) prévia; com o ✅ do dono, vai ao canal de log de cada servidor
-//   &servidores palavras                 → (P2) o que tentam digitar e não existe; os comandos nunca usados
+//   &servidores palavras                 → (P2) o que tentam digitar e não existe (em 2+ servidores); os comandos nunca usados
 //
 // (P2, 31 out 2026) as telas saem nos três idiomas e só com o resultado (R1/R2).
 
@@ -28,7 +28,7 @@ import { anunciarNoLog } from "../ferramentas/novidades.js";
 import { REGISTRO } from "../comandos/index.js";
 import * as classificador from "./classificador-texto.js";      // (P5) o estado do classificador de texto
 import * as tempoAutomod from "../core/tempo-automod.js";       // (P5) o tempo do automod por mensagem
-import * as revisao from "./revisao.js";                        // (P7b) a amostra do dono: está viva?
+import * as contadores from "../core/contadores.js";            // (P8) a moderação em números (o que o dono vê)
 
 const T = (ctx, pt, en, es) => tr(ctx, pt, en, es);
 const ajudaDe = (ctx, ref) => `\`${citar("help", "pt", ctx.PREFIXO ?? "&")} ${citar(ref, "pt", "")}\``;
@@ -101,8 +101,13 @@ export async function cmdServidores(message, args, ctx) {
   linhas.push(await linhaDaIA(ctx));
   // (P5, 3 nov 2026) o classificador de texto e o tempo do automod (R11: medir antes de otimizar)
   linhas.push(linhaDoClassificador(ctx), ...linhasDoTempo(ctx));
-  // (13 nov 2026, P7b) a amostra diária do dono está viva? quantos casos entraram hoje por fonte e quantos foram enviados
-  try { linhas.push(revisao.linhaDeDiagnostico(ctx)); } catch (e) { registrarErro("SERVIDORES", e); }
+  // (24 nov 2026, P8) a moderação em NÚMEROS, no lugar da amostra do dono (que saiu): punidas, alertadas,
+  // desfeitas pela staff e ✅/❌ da staff — hoje e ontem, por detector e por servidor (os que não aderiram,
+  // somados). Nenhum texto, nenhum ID de pessoa, mensagem ou canal.
+  try {
+    const nomes = new Map(dados.map((d) => [d.id, relatorio.modoDe(d.id) === "completo" ? `**${d.nome}**` : relatorio.modoDe(d.id) === "anonimo" ? `🕶️ \`${pseudonimo(d.id)}\`` : null]));
+    linhas.push("", ...contadores.linhasDoPainel(idiomaDe(ctx), { nomeDe: (sid) => nomes.get(sid) ?? null }));
+  } catch (e) { registrarErro("SERVIDORES", e); }
   // (P4, 2 nov 2026) os erros de todos os servidores: antes no `&debug` de um servidor (R13), agora aqui, na DM
   let erros = null;
   try { erros = relatorio.errosRecentes(); } catch (e) { registrarErro("SERVIDORES", e); }
@@ -221,7 +226,9 @@ export const _avisosPendentes = avisosPendentes;   // testes
 // ── &servidores palavras ── (P2) o bot cresce pelo uso
 async function cmdPalavras(message, ctx) {
   const { sendEmbed, COR } = ctx;
-  const palavras = db.palavrasTentadas({ limite: 25 });
+  // (P8) só a palavra tentada em 2 ou mais servidores: a que aparece num servidor só pode ser um nome ou
+  // outra coisa de alguém — é texto digitado por usuário, e não vai ao dono
+  const palavras = db.palavrasTentadas({ limite: 25, minServidores: 2 });
   const uso = db.usoDeComandos();
   const nunca = REGISTRO.map((c) => c.id).filter((id) => !uso[id]);
   const P = ctx.PREFIXO ?? "&";

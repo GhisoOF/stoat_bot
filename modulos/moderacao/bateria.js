@@ -8,8 +8,8 @@
 // pela visão da Judy e mede o acerto.
 //
 // REGRA DO DONO: o bot NUNCA baixa nem copia a imagem (pode ser imagem sexual ou de gore achada
-// na internet). Fica só o LINK do anexo no CDN do Stoat (validado por revisao.linkDeOrigem, o
-// mesmo da fila de revisão) e o que o próprio Stoat manda do anexo. A bateria busca a imagem
+// na internet). Fica só o LINK do anexo no CDN do Stoat (validado por semelhanca.linkDeOrigem:
+// só https do CDN do Stoat) e o que o próprio Stoat manda do anexo. A bateria busca a imagem
 // pelo link na hora de analisar. Nada aqui faz requisição de rede.
 //
 // ═══ O CONTRATO COM A BATERIA ═══════════════════════════════════════════════════════════
@@ -52,7 +52,7 @@ import * as db from "../core/db.js";
 import * as aleatorio from "../core/aleatorio.js";
 import { registrarErro } from "../core/erros.js";
 import { ehImagem, idDoAnexo, urlDoAnexo } from "../core/anexos.js";
-import { linkDeOrigem } from "./revisao.js";   // só link https do CDN do Stoat (DRY com a fila de revisão)
+import { linkDeOrigem } from "./semelhanca.js";   // só link https do CDN do Stoat
 
 export const ARQUIVO = "bateria-imagens.jsonl";
 export const TETO = 5000;           // registros no total

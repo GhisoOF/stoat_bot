@@ -20,7 +20,7 @@
 // antigo (llm.js): a espera no 429 do llama-swap, o corte do <think>, o "refaz com
 // o dobro" quando o raciocínio comeu os tokens, e um teto de pedidos simultâneos.
 
-import { numero, iaLigada } from "../core/env.js";
+import { numero, iaLigada, ligado } from "../core/env.js";
 import { chaveServicoIA, servicoUrl, llmUrl } from "./modelo-enderecos.js";
 
 // ── Configuração (lida na hora: o iniciar.js define os nomes no boot; os testes trocam) ──
@@ -135,6 +135,18 @@ async function noServico(rota, corpo, { timeoutMs, fetcher = fetch }) {
 }
 // → { descricao, riscoModelo, recusou } | { erro }
 export const descreverImagem = (url, { timeoutMs = 120_000, fetcher } = {}) => noServico("/moderar-imagem", { url }, { timeoutMs, fetcher });
+// (25 nov 2026, P8) → { nsfw, alvos: { id: { p, acao, sozinho, confirmacao } } } | { erro, codigo } — a visão
+// leve: classificadores pequenos de CPU, sem LLM (ia-servico/ferramentas/visao-leve.js)
+export const classificarImagem = (url, { timeoutMs = 60_000, fetcher } = {}) => noServico("/classificar-imagem", { url }, { timeoutMs, fetcher });
+// → { ligada, fase, cabecas: [{ id, acao }], cabecasErro } — o estado da visão leve, para o &debug
+export async function estadoDaVisaoLeve({ timeoutMs = 6000, fetcher = fetch } = {}) {
+  const r = await fetcher(`${servicoUrl()}/visao-leve`, { signal: AbortSignal.timeout(timeoutMs), headers: chaveServicoIA() ? { "x-chave": chaveServicoIA() } : {} });
+  return r.json();
+}
+// A visão leve está pedida? (VISAO_LEVE=0 desliga; o serviço diz se está PRONTA a cada imagem)
+export const visaoLeve = () => temServico() && ligado("VISAO_LEVE", true);
+// Alguma visão de imagem existe: a leve (sem LLM) ou o modelo de visão (LLM)
+export const temVisaoDeImagem = () => temServico() && (visaoLeve() || !!modeloVisao());
 // → { dhash } | { erro } — sem modelo (o dHash 8×8 da imagem do CDN)
 export const hashImagem = (url, { timeoutMs = 30_000, fetcher } = {}) => noServico("/hash-imagem", { url }, { timeoutMs, fetcher });
 

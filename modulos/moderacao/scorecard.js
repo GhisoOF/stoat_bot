@@ -1050,33 +1050,3 @@ export function analisarConteudo(texto, opts = {}) {
     .map(([k, v]) => `${k}${v > 1 ? "×" + v : ""}`);
   return { nota, grave, sinais, features: f, dano: danoDe(f) };
 }
-
-// (P5, 3 nov 2026) A categoria de uma nota do sentinela — a família que mais somou pontos — para a
-// segunda análise do dono rotular o caso (área dados): golpe, ameaca, odio, chocante (gore), adulto
-// ou grave (ilícito/abuso). Os pontos do classificador vão para a família da classe dele. Só sinal de
-// contexto (afirmação, urgência, repetição…) → "sentinela".
-const FAMILIAS = {
-  golpe: ["scam", "oferta", "cta", "contato_disfarcado", "link_filehost", "link_encurtador", "link_mascarado", "link_ofuscado", "mass_ping",
-    "recrutamento", "conta_alheia", "divisao_lucro", "mula", "pretexto_conta", "pedido_dados", "conj_emprego_conta",
-    "conj_mula_conta", "conj_pretexto_ganho", "conj_mula_ganho", "conj_recrutamento_lucro", "conj_ganho_recrutamento",
-    "conj_golpe_dados", "conj_topico_link", "conj_topico_cta"],
-  ameaca: ["ameaca", "extorsao", "exposicao", "ultimato", "coercao", "vazar", "dados_pessoais", "dox",
-    "conj_doxxing", "conj_extorsao", "autolesao", "desafio", "humilhacao", "conj_desafio_autolesao", "conj_desafio_extremo",
-    "conj_desafio_humilhacao"],
-  odio: ["injuria", "odio", "simbolo_odio"],
-  chocante: ["gore"],
-  adulto: ["adulto"],
-  grave: ["grave", "conj_grave_oferta", "conj_grave_contexto"],
-};
-export function categoriaDoConteudo(features = {}, pesos = PESOS) {
-  if (features.conj_grave_oferta > 0 || features.conj_grave_contexto > 0) return "grave";
-  const soma = {};
-  for (const [fam, chaves] of Object.entries(FAMILIAS)) {
-    soma[fam] = chaves.reduce((a, k) => a + Math.max(0, (pesos[k] ?? 0) * (features[k] ?? 0)), 0);
-  }
-  const classes = Object.keys(features).filter((k) => k.startsWith("classe_") && features[k] > 0).map((k) => k.slice(7));
-  for (const c of classes) if (c in soma) soma[c] += (features.classificador ?? 0) / classes.length;
-  let melhor = "sentinela", max = 0;
-  for (const [fam, v] of Object.entries(soma)) if (v > max) { melhor = fam; max = v; }
-  return melhor;
-}

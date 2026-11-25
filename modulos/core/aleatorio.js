@@ -1,7 +1,7 @@
 // aleatorio.js — a ÚNICA fonte de sorteio do bot (2 nov 2026, P4.1, CodeQL "insecure randomness").
 //
 // Tudo sai do `node:crypto` (CSPRNG): código de confirmação, código de caso, id de categoria,
-// boundary de multipart, a amostra da fila de revisão e também os jogos, dados, XP e economia
+// boundary de multipart e também os jogos, dados, XP e economia
 // (um sorteio só, sem distinguir o "importante" do "de brincadeira" — DRY e nada a errar).
 // O `Math.random` não aparece em mais nenhum arquivo do bot nem dos scripts (o teste confere).
 //

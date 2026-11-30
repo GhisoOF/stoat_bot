@@ -137,7 +137,7 @@ function CONCEITOS(P, lang = "pt") {
         "• `ViewChannel`, `ReadMessageHistory` — see and read the channels",
         "• `SendMessage`, `SendEmbeds` — reply",
         `• \`React\` — reactions (reaction roles)`,
-        "• `BypassSlowmode` — answer right away in slowmode channels (without it she waits her turn)",
+        "• `BypassSlowmode` — answer right away in slowmode channels (without it it waits its turn)",
         "",
         "**To moderate**",
         `• \`ManageMessages\` — delete messages (automod, \`${citar("limpar", "en", P)}\`)`,

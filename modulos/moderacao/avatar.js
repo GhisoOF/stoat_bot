@@ -283,11 +283,11 @@ export async function aplicarAcao({ ctx, server, userId, acao, motivo, L }) {
     const det = descreverErro(e, en ? "en" : es ? "es" : "pt");
     const P = ctx.PREFIXO ?? "&";
     const dica = tipoDoErro(e) === "MissingPermission"
-      ? (es ? `dale ese permiso al rol de Judy, o cambia la acción: \`${citar("automod.sentinela.avatar.acao.alertar", "es", P)}\``
-        : en ? `give Judy's role that permission, or change the action: \`${citarInterno("automod.sentinela.avatar.acao.alertar", P)}\``
-            : `dê essa permissão ao cargo da Judy, ou mude a ação: \`${citarInterno("automod.sentinela.avatar.acao.alertar", P)}\``)
+      ? (es ? `dale ese permiso al rol del bot, o cambia la acción: \`${citar("automod.sentinela.avatar.acao.alertar", "es", P)}\``
+        : en ? `give the bot's role that permission, or change the action: \`${citarInterno("automod.sentinela.avatar.acao.alertar", P)}\``
+            : `dê essa permissão ao cargo do bot, ou mude a ação: \`${citarInterno("automod.sentinela.avatar.acao.alertar", P)}\``)
       : tipoDoErro(e) === "NotElevated"
-        ? (es ? "sube el rol de Judy por encima de los roles de la persona" : en ? "move Judy's role above the member's roles" : "suba o cargo da Judy acima dos cargos da pessoa")
+        ? (es ? "sube el rol del bot por encima de los roles de la persona" : en ? "move the bot's role above the member's roles" : "suba o cargo do bot acima dos cargos da pessoa")
         : (es ? "revisa el rol y los permisos del bot" : en ? "check the bot's role and permissions" : "confira o cargo e as permissões do bot");
     const nomeAcao = es ? ({ silenciar: "silenciar", expulsar: "expulsar", banir: "banear" }[acao] ?? acao)
       : en ? ({ silenciar: "silence", expulsar: "kick", banir: "ban" }[acao] ?? acao) : acao;

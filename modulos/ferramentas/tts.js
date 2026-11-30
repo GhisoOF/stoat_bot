@@ -469,9 +469,9 @@ export async function cmdTts(message, args, ctx) {
       const v = Number(saude.versao ?? 1);
       linhas.push(v < VOZ_API_ESPERADA
         ? `**${tr(ctx, "Versão do serviço", "Service version", "Versión del servicio")}:** ⚠️ **${v}** ${tr(ctx,
-            `— este bot espera a **${VOZ_API_ESPERADA}**. Atualize o \`voz-servico/\` na máquina e reinicie o \`judy-voz\`; até lá, comandos que a versão antiga não conhece respondem "rota desconhecida".`,
-            `— this bot expects **${VOZ_API_ESPERADA}**. Update \`voz-servico/\` on the machine and restart \`judy-voz\`; until then, commands the old version doesn't know will answer "rota desconhecida".`,
-            `— este bot espera la **${VOZ_API_ESPERADA}**. Actualiza \`voz-servico/\` en la máquina y reinicia \`judy-voz\`; hasta entonces, los comandos que la versión antigua no conoce responden "rota desconhecida".`)}`
+            `— este bot espera a **${VOZ_API_ESPERADA}**. Atualize o \`voz-servico/\` na máquina e reinicie o \`voz-servico\`; até lá, comandos que a versão antiga não conhece respondem "rota desconhecida".`,
+            `— this bot expects **${VOZ_API_ESPERADA}**. Update \`voz-servico/\` on the machine and restart \`voz-servico\`; until then, commands the old version doesn't know will answer "rota desconhecida".`,
+            `— este bot espera la **${VOZ_API_ESPERADA}**. Actualiza \`voz-servico/\` en la máquina y reinicia \`voz-servico\`; hasta entonces, los comandos que la versión antigua no conoce responden "rota desconhecida".`)}`
         : `**${tr(ctx, "Versão do serviço", "Service version", "Versión del servicio")}:** 🟢 ${v}`);
       linhas.push(`**Piper:** ${saude.piper?.ok ? `🟢 ${saude.piper.vozAtual}` : `🔴 ${saude.piper?.erro}`}`);
       linhas.push(`**${tr(ctx, "revoice (biblioteca)", "revoice (library)", "revoice (biblioteca)")}:** ${saude.voz?.pronto
@@ -522,12 +522,12 @@ export async function cmdTts(message, args, ctx) {
       return sendEmbed(message.channel, velho ? tr(ctx, {
         title: "⚠️ O serviço de voz está desatualizado",
         description: [
-          `O \`judy-voz\` respondeu, mas não conhece o \`/diagnostico\` — ele ainda roda uma versão anterior à ${VOZ_API_ESPERADA}.`,
+          `O \`voz-servico\` respondeu, mas não conhece o \`/diagnostico\` — ele ainda roda uma versão anterior à ${VOZ_API_ESPERADA}.`,
           "",
           "O bot é atualizado pelo deploy do container; o serviço de voz **não** — ele roda nativo na máquina, e precisa ser copiado e reiniciado à mão:",
           "",
           "```",
-          "# na máquina do judy-voz",
+          "# na máquina do voz-servico",
           "cd ~/Downloads/github/voz-servico   # onde ele vive",
           "# substitua os arquivos pelo voz-servico/ do pacote novo",
           "# e reinicie o serviço",
@@ -541,12 +541,12 @@ export async function cmdTts(message, args, ctx) {
       }, {
         title: "⚠️ The voice service is out of date",
         description: [
-          `\`judy-voz\` answered, but doesn't know \`/diagnostico\` — it's still running a version older than ${VOZ_API_ESPERADA}.`,
+          `\`voz-servico\` answered, but doesn't know \`/diagnostico\` — it's still running a version older than ${VOZ_API_ESPERADA}.`,
           "",
           "The bot updates through the container deploy; the voice service does **not** — it runs natively on the machine and has to be copied and restarted by hand:",
           "",
           "```",
-          "# on the judy-voz machine",
+          "# on the voz-servico machine",
           "cd ~/Downloads/github/voz-servico   # wherever it lives",
           "# replace the files with voz-servico/ from the new package",
           "# then restart the service",
@@ -560,12 +560,12 @@ export async function cmdTts(message, args, ctx) {
       }, {
         title: "⚠️ El servicio de voz está desactualizado",
         description: [
-          `\`judy-voz\` respondió, pero no conoce \`/diagnostico\` — todavía ejecuta una versión anterior a la ${VOZ_API_ESPERADA}.`,
+          `\`voz-servico\` respondió, pero no conoce \`/diagnostico\` — todavía ejecuta una versión anterior a la ${VOZ_API_ESPERADA}.`,
           "",
           "El bot se actualiza con el deploy del contenedor; el servicio de voz **no** — se ejecuta nativo en la máquina y hay que copiarlo y reiniciarlo a mano:",
           "",
           "```",
-          "# en la máquina de judy-voz",
+          "# en la máquina de voz-servico",
           "cd ~/Downloads/github/voz-servico   # donde viva",
           "# sustituye los archivos por voz-servico/ del paquete nuevo",
           "# y reinicia el servicio",
@@ -611,14 +611,14 @@ export async function cmdTts(message, args, ctx) {
       veredito = daMaquina;
     } else if (d.flagNode !== "ok") {
       veredito = tr(ctx,
-        "⚠️ **O serviço está sem a flag do Node.** Suba o `judy-voz` com `--no-experimental-global-navigator` — sem ela a entrada falha sempre.",
-        "⚠️ **The service is missing the Node flag.** Start `judy-voz` with `--no-experimental-global-navigator` — without it joining always fails.",
-        "⚠️ **Al servicio le falta la flag de Node.** Arranca `judy-voz` con `--no-experimental-global-navigator` — sin ella la entrada falla siempre.");
+        "⚠️ **O serviço está sem a flag do Node.** Suba o `voz-servico` com `--no-experimental-global-navigator` — sem ela a entrada falha sempre.",
+        "⚠️ **The service is missing the Node flag.** Start `voz-servico` with `--no-experimental-global-navigator` — without it joining always fails.",
+        "⚠️ **Al servicio le falta la flag de Node.** Arranca `voz-servico` con `--no-experimental-global-navigator` — sin ella la entrada falla siempre.");
     } else if (api?.ok === false) {
       veredito = tr(ctx,
-        "🔎 **Nem a autenticação passa.** Não é a call: é o token ou o alcance da API. Confira se o `BOT_TOKEN` no `.env` do `judy-voz` é o **mesmo** do bot, e se a máquina alcança a API do Stoat.",
-        "🔎 **Authentication itself fails.** It's not the call: it's the token or reaching the API. Check that `BOT_TOKEN` in `judy-voz`'s `.env` is the **same** as the bot's, and that the machine can reach Stoat's API.",
-        "🔎 **Ni siquiera pasa la autenticación.** No es la llamada: es el token o el acceso a la API. Comprueba que el `BOT_TOKEN` del `.env` de `judy-voz` sea el **mismo** que el del bot, y que la máquina llegue a la API de Stoat.");
+        "🔎 **Nem a autenticação passa.** Não é a call: é o token ou o alcance da API. Confira se o `BOT_TOKEN` no `.env` do `voz-servico` é o **mesmo** do bot, e se a máquina alcança a API do Stoat.",
+        "🔎 **Authentication itself fails.** It's not the call: it's the token or reaching the API. Check that `BOT_TOKEN` in `voz-servico`'s `.env` is the **same** as the bot's, and that the machine can reach Stoat's API.",
+        "🔎 **Ni siquiera pasa la autenticación.** No es la llamada: es el token o el acceso a la API. Comprueba que el `BOT_TOKEN` del `.env` de `voz-servico` sea el **mismo** que el del bot, y que la máquina llegue a la API de Stoat.");
     } else if (canal?.ok === false) {
       veredito = tr(ctx,
         `🔎 **Não consigo nem ler esse canal.** Ele pode ter sido apagado, ou o bot não o enxerga. Entre na call e mande \`${citarInterno("entrar", PREFIXO)}\` por lá — eu passo a usar esse canal.`,
@@ -652,17 +652,17 @@ export async function cmdTts(message, args, ctx) {
         "🔎 **La API autoriza, pero no llego a LiveKit.** Es la red de la máquina del servicio: firewall, DNS o ruta de salida. Si ni el TCP abre, el UDP tampoco.");
     } else if (jc?.ok && tcp?.ok) {
       veredito = tr(ctx,
-        `🔎 **Todas as etapas passam neste teste, mas entrar trava mesmo assim.** Então a trava está no que este teste não cobre: a mídia do LiveKit, que anda por **UDP**. Libere UDP de saída na máquina do \`judy-voz\` e confira a MTU da Tailscale.\n\nPara ver por dentro: suba o serviço com \`VOZ_DEBUG=1\`, tente \`${citarInterno("entrar", PREFIXO)}\` e olhe o log — com o debug ligado o LiveKit passa a contar o que faz durante os 20s.`,
-        `🔎 **Every step passes in this test, yet joining still jams.** So the jam is in what this test doesn't cover: LiveKit media, which rides on **UDP**. Allow outbound UDP on the \`judy-voz\` machine and check the Tailscale MTU.\n\nTo see inside: start the service with \`VOZ_DEBUG=1\`, try \`${citarInterno("entrar", PREFIXO)}\` and read the log — with debug on, LiveKit narrates what it does during those 20s.`,
-        `🔎 **Todos los pasos pasan en esta prueba, pero entrar se atasca igualmente.** Entonces el atasco está en lo que esta prueba no cubre: los medios de LiveKit, que van por **UDP**. Permite UDP de salida en la máquina de \`judy-voz\` y revisa la MTU de Tailscale.\n\nPara verlo por dentro: arranca el servicio con \`VOZ_DEBUG=1\`, prueba \`${citar("entrar", "es", PREFIXO)}\` y mira el log — con el debug activado, LiveKit cuenta lo que hace durante esos 20s.`);
+        `🔎 **Todas as etapas passam neste teste, mas entrar trava mesmo assim.** Então a trava está no que este teste não cobre: a mídia do LiveKit, que anda por **UDP**. Libere UDP de saída na máquina do \`voz-servico\` e confira a MTU da Tailscale.\n\nPara ver por dentro: suba o serviço com \`VOZ_DEBUG=1\`, tente \`${citarInterno("entrar", PREFIXO)}\` e olhe o log — com o debug ligado o LiveKit passa a contar o que faz durante os 20s.`,
+        `🔎 **Every step passes in this test, yet joining still jams.** So the jam is in what this test doesn't cover: LiveKit media, which rides on **UDP**. Allow outbound UDP on the \`voz-servico\` machine and check the Tailscale MTU.\n\nTo see inside: start the service with \`VOZ_DEBUG=1\`, try \`${citarInterno("entrar", PREFIXO)}\` and read the log — with debug on, LiveKit narrates what it does during those 20s.`,
+        `🔎 **Todos los pasos pasan en esta prueba, pero entrar se atasca igualmente.** Entonces el atasco está en lo que esta prueba no cubre: los medios de LiveKit, que van por **UDP**. Permite UDP de salida en la máquina de \`voz-servico\` y revisa la MTU de Tailscale.\n\nPara verlo por dentro: arranca el servicio con \`VOZ_DEBUG=1\`, prueba \`${citar("entrar", "es", PREFIXO)}\` y mira el log — con el debug activado, LiveKit cuenta lo que hace durante esos 20s.`);
     } else {
       veredito = tr(ctx, "🔎 Resultado inconclusivo — veja as etapas acima.", "🔎 Inconclusive — see the steps above.", "🔎 Resultado no concluyente — mira los pasos de arriba.");
     }
     if (!d.debug && dono) {
       veredito += tr(ctx,
-        "\n\n_Para o log contar mais: suba o `judy-voz` com `VOZ_DEBUG=1`._",
-        "\n\n_For a more talkative log: start `judy-voz` with `VOZ_DEBUG=1`._",
-        "\n\n_Para que el log cuente más: arranca `judy-voz` con `VOZ_DEBUG=1`._");
+        "\n\n_Para o log contar mais: suba o `voz-servico` com `VOZ_DEBUG=1`._",
+        "\n\n_For a more talkative log: start `voz-servico` with `VOZ_DEBUG=1`._",
+        "\n\n_Para que el log cuente más: arranca `voz-servico` con `VOZ_DEBUG=1`._");
     }
 
     return sendEmbed(message.channel, {
@@ -1354,7 +1354,7 @@ export async function cmdTts(message, args, ctx) {
   const texto = args.join(" ").trim();
   if (!texto) {
     return sendEmbed(message.channel, tr(ctx, {
-      title: "🔊 Voz da Judy",
+      title: "🔊 Voz do bot",
       description: [
         `**\`${citarInterno("entrar", PREFIXO)}\`** — de qualquer canal, estando numa call. Eu entro na sua call e passo a **falar tudo que for escrito no canal onde você digitou** (\`${citarInterno("entrar", PREFIXO)} call 1\` escolhe a call).`,
         `**\`${citarInterno("sair", PREFIXO)}\`** — saio e paro de ler.`,
@@ -1373,7 +1373,7 @@ export async function cmdTts(message, args, ctx) {
         `\`${citarInterno("tts.reiniciar", PREFIXO)}\` — quando o serviço de voz trava`,
       ].join("\n"), colour: COR.info,
     }, {
-      title: "🔊 Judy's voice",
+      title: "🔊 the bot's voice",
       description: [
         `**\`${citarInterno("entrar", PREFIXO)}\`** — from any channel, while you're in a call. I join your call and start **speaking everything written in the channel where you typed it** (\`${citarInterno("entrar", PREFIXO)} call 1\` picks the call).`,
         `**\`${citarInterno("sair", PREFIXO)}\`** — I leave and stop reading.`,
@@ -1392,7 +1392,7 @@ export async function cmdTts(message, args, ctx) {
         `\`${citarInterno("tts.reiniciar", PREFIXO)}\` — when the voice service jams`,
       ].join("\n"), colour: COR.info,
     }, {
-      title: "🔊 Voz de Judy",
+      title: "🔊 Voz del bot",
       description: [
         `**\`${citar("entrar", "es", PREFIXO)}\`** — desde cualquier canal, estando en una llamada. Entro en tu llamada y paso a **decir todo lo que se escriba en el canal donde lo escribiste** (\`${citar("entrar", "es", PREFIXO)} call 1\` elige la llamada).`,
         `**\`${citar("sair", "es", PREFIXO)}\`** — salgo y dejo de leer.`,

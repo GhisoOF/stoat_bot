@@ -33,7 +33,7 @@ let Revoice = null, MediaPlayer = null, revoice = null, erroCarga = null;
 const conexoes = new Map();   // canalVoz → { connection, serverId, entrouEm, falas, fila:[], ocupado }
 
 // VÁRIAS CALLS AO MESMO TEMPO (13 out 2026). Antes, entrar numa call saía de
-// TODAS as outras ("já estou em X — saindo antes de entrar em Y"): com a Judy
+// TODAS as outras ("já estou em X — saindo antes de entrar em Y"): com o bot
 // em vários servidores, chamar no servidor A a tirava da call do B, e vice-
 // versa. O Stoat deixa bot ficar em quantas calls quiser (stoatchat,
 // crates/core/database/src/voice/mod.rs: `raise_if_in_voice` só recusa a
@@ -48,9 +48,9 @@ const servidorDoCanal = new Map();   // canalVoz → serverId (lembrado do &entr
 // TTS vai falar (ducking) e `depois` restaura — o voz.js só avisa os momentos.
 export const ganchosDeFala = { antes: null, depois: null };
 
-// Quem precisa saber que a Judy SAIU de uma call (13 out 2026): a música de
+// Quem precisa saber que o bot SAIU de uma call (13 out 2026): a música de
 // lá tem de morrer junto. Antes, trocar de call no mesmo servidor tirava a
-// Judy da call velha mas deixava a música dela viva — quando a faixa acabava
+// o bot da call velha mas deixava a música dela viva — quando a faixa acabava
 // (ou o yt-dlp caía), o "próxima da fila" pedia um player na call velha, o
 // criarPlayerExtra ENTRAVA de novo lá e, pela regra de uma call por servidor,
 // saía da call nova: "ela volta para a call de antes depois de uns 10 min,
@@ -149,7 +149,7 @@ export async function iniciar() {
   }
   try {
     // Direto no caminho do LiveKit. O `index.js` do revoice.js também carrega o
-    // caminho "Legacy" (msc-node → werift), que a Judy nunca usa e que trazia
+    // caminho "Legacy" (msc-node → werift), que o bot nunca usa e que trazia
     // `ip` e `elliptic` — duas vulnerabilidades sem correção publicada.
     Revoice = require("revoice.js/src/Revoice.js");
     ({ MediaPlayer } = require("revoice.js/src/Media.js"));

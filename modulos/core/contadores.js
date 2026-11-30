@@ -10,9 +10,9 @@
 // de desfecho são FIXOS no código (o que vier fora deles não é contado) e a linha guarda só o dia, o
 // servidor e um número. Tabela própria (`contadores_moderacao`, db.js), DIAS (30) dias de retenção
 // (limpeza no ciclo de 6 h e na subida: retencao.limparVencidos) e sai com os dados do servidor 30 dias
-// depois de a Judy sair dele. Quem lê: `&servidores` e o relatório por hora (DM do dono).
+// depois de o bot sair dele. Quem lê: `&servidores` e o relatório por hora (DM do dono).
 //
-// Para contar a "desfeita", a Judy lembra QUAL detector puniu por último cada pessoa em cada servidor:
+// Para contar a "desfeita", o bot lembra QUAL detector puniu por último cada pessoa em cada servidor:
 // só na memória do processo (reiniciou, esquece), com teto e validade, sem conteúdo nenhum — o
 // servidor, a pessoa e o nome do detector. Uma punição manual da staff depois apaga a lembrança (o que
 // ela desfizer depois é dela), e o `&privacidade apagar` tira a pessoa.

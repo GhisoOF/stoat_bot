@@ -1,4 +1,4 @@
-// Timeout nativo do Stoat — o silêncio da Judy (manual e do automod).
+// Timeout nativo do Stoat — o silêncio do bot (manual e do automod).
 //
 // Substitui o cargo de silêncio (decisão de Ghieh, 1 out 2026). O cargo dependia
 // de três coisas que falhavam caladas: existir neste servidor, estar acima do

@@ -1,6 +1,6 @@
 // Filtros que faltaram no ataque de 2 out 2026 (#RSS, #Comando, #Midia):
 //
-//  • enxurrada de emoji — ~170 emojis + "@Judy" + ofensa racial, colado
+//  • enxurrada de emoji — ~170 emojis + "@bot" + ofensa racial, colado
 //    várias vezes. Nenhum filtro olhava emoji (o anticaps e o antirepeticao
 //    não pegam: não é maiúscula nem a mesma letra repetida);
 //  • termos de ódio — a ofensa passou: o sentinela pontua golpe, +18, gore,

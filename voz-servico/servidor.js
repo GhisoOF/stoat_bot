@@ -174,7 +174,7 @@ const servidor = createServer(async (req, res) => {
 
 // 127.0.0.1 por padrão; a voz noutra máquina diz o endereço em SERVICO_HOST
 servidor.listen(PORTA, process.env.SERVICO_HOST || "127.0.0.1", () => {
-  log(`judy-voz ouvindo na porta ${PORTA} (chave exigida)`);
+  log(`voz-servico ouvindo na porta ${PORTA} (chave exigida)`);
   tts.diagnostico({ forcar: true }).then((d) => {
     log(`Piper: ${d.ok ? `ok — voz ${d.vozAtual}` : `INDISPONÍVEL — ${d.erro}`}`);
     if (!d.ok) log("   rode: bash scripts/instalar-piper.sh");

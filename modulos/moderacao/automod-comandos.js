@@ -442,7 +442,7 @@ export async function cmdAutomod(message, args, ctx) {
   }
 
   // (31 out 2026, P3a, staff) quantos casos duvidosos a staff DESTE servidor já julgou (✅/❌) —
-  // o que ajusta a Judy aqui. Nada quando ainda não há nenhum.
+  // o que ajusta o bot aqui. Nada quando ainda não há nenhum.
   function julgadosPelaStaff(tipo) {
     let n = 0;
     try { n = db.staffContarJulgados(ctx.serverId, tipo); } catch (e) { registrarErro("AUTOMOD:julgados", e); }
@@ -667,7 +667,7 @@ export async function cmdWhitelist(message, args, ctx) {
 export async function cmdBlocklist(message, args, ctx) {
   const { cfgGlobal, estado, sendEmbed, COR, getServer, membroTemPermissao, salvarGlobal, PREFIXO } = ctx;
   const lang = lingua(ctx);
-  // (P4) o dono do bot muda a lista na DM com a Judy (sem servidor); quem não é o dono, sem servidor, não tem a permissão
+  // (P4) o dono do bot muda a lista na DM com o bot (sem servidor); quem não é o dono, sem servidor, não tem a permissão
   const server = await getServer(message).catch(() => null);
   if (!membroTemPermissao(message, server, "ManagePermissions"))
     return semPermissao(ctx, message.channel, "ManagePermissions");
@@ -675,7 +675,7 @@ export async function cmdBlocklist(message, args, ctx) {
   const sub = args[0]?.toLowerCase();
   const arg = args[1];
 
-  // A lista de bloqueio é UMA SÓ para todos os servidores da Judy (o índice
+  // A lista de bloqueio é UMA SÓ para todos os servidores do bot (o índice
   // tem milhões de domínios e mora na memória uma vez). Com o bot global,
   // qualquer admin de qualquer servidor apagava a lista de todos (`clear`),
   // bloqueava um domínio em todos (`adddomain`) ou fazia o bot baixar o que
@@ -685,15 +685,15 @@ export async function cmdBlocklist(message, args, ctx) {
   if (MUDA.includes(sub) && !ctx.ehSuperAdmin?.(message.authorId)) {
     return sendEmbed(message.channel, tr(ctx, {
       title: "🔒 Só o dono do bot",
-      description: `A lista de bloqueio é **compartilhada** por todos os servidores da Judy — mudar aqui mudaria para todos.\n\n\`${citarInterno("automod", PREFIXO)} blocklist list\` — ver o que está nela\n\`${citarInterno("automod", PREFIXO)} whitelist add <link>\` — liberar um site **só neste servidor**\n\`${citarInterno("automod", PREFIXO)} antilink dominios off\` — desligar o bloqueio por lista **só aqui**`,
+      description: `A lista de bloqueio é **compartilhada** por todos os servidores do bot — mudar aqui mudaria para todos.\n\n\`${citarInterno("automod", PREFIXO)} blocklist list\` — ver o que está nela\n\`${citarInterno("automod", PREFIXO)} whitelist add <link>\` — liberar um site **só neste servidor**\n\`${citarInterno("automod", PREFIXO)} antilink dominios off\` — desligar o bloqueio por lista **só aqui**`,
       colour: COR.aviso,
     }, {
       title: "🔒 Bot owner only",
-      description: `The blocklist is **shared** by every server Judy is in — changing it here would change it for all of them.\n\n\`${citarInterno("automod", PREFIXO)} blocklist list\` — see what's on it\n\`${citarInterno("automod", PREFIXO)} whitelist add <link>\` — allow a site **on this server only**\n\`${citarInterno("automod", PREFIXO)} antilink dominios off\` — turn off list blocking **here only**`,
+      description: `The blocklist is **shared** by every server the bot is in — changing it here would change it for all of them.\n\n\`${citarInterno("automod", PREFIXO)} blocklist list\` — see what's on it\n\`${citarInterno("automod", PREFIXO)} whitelist add <link>\` — allow a site **on this server only**\n\`${citarInterno("automod", PREFIXO)} antilink dominios off\` — turn off list blocking **here only**`,
       colour: COR.aviso,
     }, {
       title: "🔒 Solo el dueño del bot",
-      description: `La lista de bloqueo es **compartida** por todos los servidores de Judy — cambiarla aquí la cambiaría para todos.\n\n\`${citar("automod", "es", PREFIXO)} blocklist list\` — ver lo que tiene\n\`${citar("automod", "es", PREFIXO)} whitelist add <enlace>\` — permitir un sitio **solo en este servidor**\n\`${citar("automod", "es", PREFIXO)} antilink domains off\` — desactivar el bloqueo por lista **solo aquí**`,
+      description: `La lista de bloqueo es **compartida** por todos los servidores del bot — cambiarla aquí la cambiaría para todos.\n\n\`${citar("automod", "es", PREFIXO)} blocklist list\` — ver lo que tiene\n\`${citar("automod", "es", PREFIXO)} whitelist add <enlace>\` — permitir un sitio **solo en este servidor**\n\`${citar("automod", "es", PREFIXO)} antilink domains off\` — desactivar el bloqueo por lista **solo aquí**`,
       colour: COR.aviso,
     }));
   }

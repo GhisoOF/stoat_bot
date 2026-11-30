@@ -1,11 +1,11 @@
 // &privacidade — o centro de privacidade (20 out 2026; P2, 31 out 2026).
 //
-// O que a Judy guarda sobre quem pergunta, e tudo o que a pessoa faz com isso num
+// O que o bot guarda sobre quem pergunta, e tudo o que a pessoa faz com isso num
 // lugar só: sair/voltar do XP e apagar tudo, em todos os servidores.
 // (P7b, 13 nov 2026) Os tickets: a tela mostra quantos a pessoa abriu e de quando; o apagar tira o motivo em
 // texto livre que ela escreveu (o registro do ticket fica para a staff, sem o texto — e a resposta diz).
 // (P4, 2 nov 2026) O chat IA saiu, e com ele a memória, o fio da conversa, o
-// sair/voltar da conversa, o perfil, o mapear, a gentileza extra e o esquecer: a Judy
+// sair/voltar da conversa, o perfil, o mapear, a gentileza extra e o esquecer: o bot
 // não guarda mais nada de conversa.
 //
 // Saída mínima (R1/R2): cada ação responde o resultado numa linha; a explicação mora
@@ -20,7 +20,7 @@ import * as aleatorio from "../core/aleatorio.js";
 import * as retencao from "../core/retencao.js";
 
 // A política de privacidade (o PRIVACIDADE.md do repositório). Quem roda a sua
-// própria Judy aponta para a dela no .env.
+// próprio bot aponta para a dela no .env.
 export const URL_POLITICA = process.env.POLITICA_PRIVACIDADE_URL || "https://github.com/GhisoOF/stoat_bot/blob/main/PRIVACIDADE.md";
 
 // `&privacidade apagar` → código; `… apagar confirmar <código>` em até 2 min
@@ -103,11 +103,11 @@ export async function cmdPrivacidade(message, args, ctx) {
   const fora = serverId ? db.xpFora(serverId, uid) : false;
   const xp = serverId ? db.getXp(serverId, uid).xp : 0;
   const T = {
-    pt: { titulo: "🔒 Sua privacidade com a Judy", guarda: "O que ela guarda sobre você", fica: "O que o apagar não apaga",
+    pt: { titulo: "🔒 Sua privacidade com o bot", guarda: "O que ele guarda sobre você", fica: "O que o apagar não apaga",
       xp: fora ? "XP neste servidor: **fora** (não conta)" : `XP neste servidor: **${xp}**`, politica: "Política de privacidade" },
-    en: { titulo: "🔒 Your privacy with Judy", guarda: "What she keeps about you", fica: "What delete doesn't erase",
+    en: { titulo: "🔒 Your privacy with the bot", guarda: "What it keeps about you", fica: "What delete doesn't erase",
       xp: fora ? "XP on this server: **out** (doesn't count)" : `XP on this server: **${xp}**`, politica: "Privacy policy" },
-    es: { titulo: "🔒 Tu privacidad con Judy", guarda: "Lo que guarda sobre ti", fica: "Lo que borrar no borra",
+    es: { titulo: "🔒 Tu privacidad con el bot", guarda: "Lo que guarda sobre ti", fica: "Lo que borrar no borra",
       xp: fora ? "XP en este servidor: **fuera** (no cuenta)" : `XP en este servidor: **${xp}**`, politica: "Política de privacidad" },
   };
   const emb = (l) => {

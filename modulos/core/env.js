@@ -145,7 +145,7 @@ function problemasDosNumeros() {
 export const classificadorTextoLigado = () => ligado("CLASSIFICADOR_TEXTO", true);
 // (3 nov 2026, P5, integração) Onde está o arquivo do modelo, se o dono quiser apontar: um caminho
 // ABSOLUTO qualquer (conferido no boot, problemasDoArquivoDoClassificador; a bateria usa
-// /judy-dados/classificador-texto.json). Vazio ou só espaços = não definido: procura na pasta do
+// /dados/classificador-texto.json). Vazio ou só espaços = não definido: procura na pasta do
 // DB_PATH (/data) e depois no código (classificador-texto.js, caminhosDoModelo). O arquivo não
 // precisa existir no boot: ausente, o bot segue sem o sinal, com uma linha no log.
 export const arquivoDoClassificador = (env = e) => String(env.CLASSIFICADOR_TEXTO_ARQUIVO ?? "").trim() || null;

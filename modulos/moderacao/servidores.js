@@ -1,5 +1,5 @@
 // &servidores — painel do dono do bot (SUPER_ADMINS). Só no grupo "dono" do &help, e só na
-// DM com a Judy (P4, 2 nov 2026: num servidor o main.js responde só a linha da DM).
+// DM com o bot (P4, 2 nov 2026: num servidor o main.js responde só a linha da DM).
 //
 //   &servidores                          → onde o bot está: membros e ritmo; a moderação em NÚMEROS (hoje e ontem); os erros das últimas 24 h
 //   &servidores relatorio                → como está o relatório horário (vai à DM do dono)
@@ -180,7 +180,7 @@ async function linhaDaIA(ctx) {
 // com o ✅ do próprio dono (aoReagirAviso, chamado pelo main.js), em até 10 min.
 const AVISO_TTL_MS = 10 * 60_000;
 const avisosPendentes = new Map();   // msgId → { autorId, texto, ate }
-export const TITULO_AVISO = { pt: "📣 Aviso do dono da Judy", en: "📣 A notice from Judy's owner", es: "📣 Aviso del dueño de Judy" };
+export const TITULO_AVISO = { pt: "📣 Aviso do dono do bot", en: "📣 A notice from the bot's owner", es: "📣 Aviso del dueño del bot" };
 
 async function cmdAviso(message, args, ctx) {
   const { sendEmbed, COR } = ctx;

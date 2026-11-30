@@ -39,7 +39,7 @@ const SEM_GENERICO = ["--ies", "default,-generic"];
 // Vídeo com restrição de idade só toca logado: o YouTube responde "Sign in to
 // confirm your age". Com um cookies.txt de uma conta (de preferência uma
 // conta só para isso) em MUSICA_COOKIES, o yt-dlp entra logado. Sem ele, a
-// Judy procura outra versão da mesma música (12 out 2026).
+// o bot procura outra versão da mesma música (12 out 2026).
 // (31 out 2026, P1, R9) Os cookies vão SÓ na nova tentativa de um vídeo que pediu
 // idade — antes TODA busca e todo stream iam logados na conta de quem hospeda.
 const COOKIES = process.env.MUSICA_COOKIES || "";
@@ -327,7 +327,7 @@ async function alternativas(item) {
 }
 
 // Toca UM item e espera o áudio começar DE VERDADE (o "startplay" do revoice)
-// ou o yt-dlp morrer. Antes a Judy dizia "▶ Tocando" assim que o processo
+// ou o yt-dlp morrer. Antes o bot dizia "▶ Tocando" assim que o processo
 // nascia; quando o YouTube recusava o vídeo, ela pulava calada e a call
 // ficava muda.
 function tentarTocar(canalVoz, st, g, media, item, { cookies = false } = {}) {

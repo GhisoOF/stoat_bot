@@ -1,11 +1,11 @@
 // bateria.js — a bateria de teste da moderação de imagem (P4.3, 2 nov 2026). O handler (o
-// `&bateria`, só do dono do bot, só na DM com a Judy) mora em bateria-comando.js; a tabela, no
+// `&bateria`, só do dono do bot, só na DM com o bot) mora em bateria-comando.js; a tabela, no
 // bloco "P4.3 bateria" do core/db.js.
 //
 // "Quero poder enviar, pelo próprio privado do bot, a imagem com a categoria dela, para caso eu
 // ache algo na internet enquanto estou utilizando, eu possa usar para isso" (Ghieh). "Isso" é a
 // bateria: um programa à parte (fora deste repositório, no MiniPC) que passa imagens rotuladas
-// pela visão da Judy e mede o acerto.
+// pela visão do bot e mede o acerto.
 //
 // REGRA DO DONO: o bot NUNCA baixa nem copia a imagem (pode ser imagem sexual ou de gore achada
 // na internet). Fica só o LINK do anexo no CDN do Stoat (validado por semelhanca.linkDeOrigem:

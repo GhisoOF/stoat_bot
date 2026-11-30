@@ -1,5 +1,5 @@
 // frases.js — as frases de exemplo do dono do bot para o treino do classificador de texto (P7, 14 nov
-// 2026). O handler (o `&frase`, só do dono do bot, só na DM com a Judy) mora em frases-comando.js.
+// 2026). O handler (o `&frase`, só do dono do bot, só na DM com o bot) mora em frases-comando.js.
 //
 // "Preciso de uma forma de fixar frases no bot de forma que a frase seja treinada" (Ghieh). Até aqui
 // o único caminho para um texto entrar no treino era julgar um caso da amostra (que saiu no P8: nenhum

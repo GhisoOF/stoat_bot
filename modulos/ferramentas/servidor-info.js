@@ -2,7 +2,7 @@
 //
 // Pedido de Ghieh: "quem são os staffs?", "quais são as regras?" e afins num
 // comando direto. (P4, 2 nov 2026: o chat IA saiu — o mesmo levantamento ia para o
-// prompt da Judy; agora serve só ao comando.)
+// prompt do bot; agora serve só ao comando.)
 //
 // De onde vem cada coisa (decisões de Ghieh):
 //   • regras — o texto que a staff definir (`&servidor regras definir`) vence;
@@ -306,7 +306,7 @@ export async function cmdServidor(message, args, ctx) {
     }
     const r = await regras(server, config, { forcar: true, quem: quemDaMensagem(message) });
     if (!r.fonte) {
-      const porque = r.motivo === "sem-acesso" ? T(`não consigo ler <#${r.canal.id}> (falta **ViewChannel**/**ReadMessageHistory** para a Judy)`, `I can't read <#${r.canal.id}> (Judy needs **ViewChannel**/**ReadMessageHistory**)`, `no puedo leer <#${r.canal.id}> (a Judy le falta **ViewChannel**/**ReadMessageHistory**)`)
+      const porque = r.motivo === "sem-acesso" ? T(`não consigo ler <#${r.canal.id}> (falta **ViewChannel**/**ReadMessageHistory** para o bot)`, `I can't read <#${r.canal.id}> (the bot needs **ViewChannel**/**ReadMessageHistory**)`, `no puedo leer <#${r.canal.id}> (o bot le falta **ViewChannel**/**ReadMessageHistory**)`)
         : r.motivo === "canal-vazio" ? T(`<#${r.canal.id}> está vazio`, `<#${r.canal.id}> is empty`, `<#${r.canal.id}> está vacío`)
         : T("nenhum canal chamado regras/rules", "no channel named rules", "ningún canal llamado regras/rules");
       return sendEmbed(message.channel, { description: `📜 ${T("Ainda não há regras para mostrar", "There are no rules to show yet", "Todavía no hay reglas que mostrar")}: ${porque}.`, colour: COR.aviso });

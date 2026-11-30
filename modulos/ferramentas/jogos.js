@@ -5,7 +5,7 @@
 //             do texto da mensagem. Uma casa vazia já vem aberta, para começar sem
 //             chute.
 //   velha [@pessoa]  jogo da velha por reação (1️⃣–9️⃣). Contra a pessoa marcada
-//             ou, sem ninguém, contra a Judy. Quem chamou começa (❌). O jogo vive
+//             ou, sem ninguém, contra o bot. Quem chamou começa (❌). O jogo vive
 //             na memória e vence depois de 10 min parado (um reinício também o
 //             encerra) — é uma brincadeira, não vale guardar no banco.
 
@@ -67,7 +67,7 @@ export function textoCampo({ grade, inicio }) {
 // ── Jogo da velha ───────────────────────────────────────────────────────────
 export const CASAS = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣", "9️⃣"];
 const SIMBOLO = ["❌", "⭕"];
-export const JUDY = "JUDY";
+export const BOT = "BOT";
 const LINHAS = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
 const TTL_MS = 10 * 60 * 1000;
 
@@ -81,10 +81,10 @@ export function resultado(tab) {
   return tab.every((x) => x !== null) ? "empate" : null;
 }
 
-// A Judy joga bem, mas dá para ganhar dela: fecha a linha dela, fecha a sua, pega o
+// O bot joga bem, mas dá para ganhar dela: fecha a linha dela, fecha a sua, pega o
 // meio, depois um canto, depois o que sobrar. Não enxerga a armadilha de duas
 // ameaças ao mesmo tempo.
-export function jogadaDaJudy(tab, eu, rng = aleatorio.fracao) {
+export function jogadaDoBot(tab, eu, rng = aleatorio.fracao) {
   const livres = tab.map((x, i) => (x === null ? i : null)).filter((i) => i !== null);
   const fecha = (quem) => livres.find((i) => LINHAS.some((l) => l.includes(i) && l.filter((j) => j !== i).every((j) => tab[j] === quem)));
   const ganhar = fecha(eu); if (ganhar !== undefined) return ganhar;
@@ -144,8 +144,8 @@ export async function aoReagir(msgId, userId, emoji) {
   p.vence = Date.now() + TTL_MS;
   if (resultado(p.tab) === null) {
     p.vez = 1 - p.vez;
-    if (p.jogadores[p.vez] === JUDY) {
-      p.tab[jogadaDaJudy(p.tab, p.vez, p.rng)] = p.vez;
+    if (p.jogadores[p.vez] === BOT) {
+      p.tab[jogadaDoBot(p.tab, p.vez, p.rng)] = p.vez;
       if (resultado(p.tab) === null) p.vez = 1 - p.vez;
     }
   }

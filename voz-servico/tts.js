@@ -60,7 +60,7 @@ const VOZES_DIR  = process.env.PIPER_VOZES || path.join(os.homedir(), ".local/sh
 const VOZ_PADRAO = process.env.PIPER_VOZ || "pt_BR-faber-medium";
 const MAX_CHARS  = Number(process.env.TTS_MAX_CHARS || 400);
 const TIMEOUT_MS = Number(process.env.TTS_TIMEOUT_MS || 30_000);
-const TMP        = path.join(os.tmpdir(), "judy-voz");
+const TMP        = path.join(os.tmpdir(), "voz-servico");
 
 fs.mkdirSync(TMP, { recursive: true });
 
@@ -160,7 +160,7 @@ export async function sintetizar(texto, vozNome = null) {
     } else if (/onnx|model|load/i.test(detalhe)) {
       dica = " → o modelo da voz pode estar corrompido ou faltando o .onnx.json ao lado. Rode: bash scripts/instalar-piper.sh";
     } else if (/permission|denied/i.test(detalhe)) {
-      dica = " → sem permissão de execução ou de escrita em /tmp/judy-voz";
+      dica = " → sem permissão de execução ou de escrita em /tmp/voz-servico";
     } else if (/ENOENT/i.test(detalhe)) {
       dica = " → binário do Piper não encontrado no caminho configurado (PIPER_BIN)";
     }

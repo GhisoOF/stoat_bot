@@ -1,4 +1,4 @@
-// slowmode.js — a Judy respeita o modo lento do canal em vez de perder a mensagem.
+// slowmode.js — o bot respeita o modo lento do canal em vez de perder a mensagem.
 //
 // O caso (12 out 2026): `&fuso add França` e logo `&fuso` num canal com modo
 // lento — a 2ª resposta voltou {"type":"InSlowmode","retry_after":1} e o
@@ -15,7 +15,7 @@
 // (GET /channels/:id → `slowmode`), espaça as próximas mensagens dele em fila,
 // na ordem, em vez de deixá-las bater e falhar. Espera maior que
 // SLOWMODE_ESPERA_MAX_S (padrão 30 s) não acontece: aí o erro sobe e o log diz
-// o que fazer (dar "Ignorar modo lento" ao cargo da Judy).
+// o que fazer (dar "Ignorar modo lento" ao cargo do bot).
 
 import { numeroDoEnv } from "./env.js";
 const ESPERA_MAX_MS = () => numeroDoEnv("SLOWMODE_ESPERA_MAX_S") * 1000;   // (P7) "30s" virava NaN: espera sem teto
@@ -76,7 +76,7 @@ export function embrulharEnvio(original, { duracaoDo = async () => null, log = (
         }
         if (!avisados.has(canalId)) {
           avisados.add(canalId);
-          log(`[SLOWMODE] canal ${canalId} tem modo lento (${infoDo(canalId)?.dur ?? s}s) — as mensagens da Judy vão esperar a vez. Para responder na hora, dê ao cargo dela a permissão "Ignorar modo lento" (Bypass Slowmode) nesse canal.`);
+          log(`[SLOWMODE] canal ${canalId} tem modo lento (${infoDo(canalId)?.dur ?? s}s) — as mensagens do bot vão esperar a vez. Para responder na hora, dê ao cargo dela a permissão "Ignorar modo lento" (Bypass Slowmode) nesse canal.`);
         }
         const espera = reservar(canalId, s * 1000 + FOLGA_MS);
         if (tentativa >= TENTATIVAS - 1 || espera > ESPERA_MAX_MS()) throw e;

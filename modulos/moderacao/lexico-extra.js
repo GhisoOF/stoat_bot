@@ -18,7 +18,7 @@
 //     (a palavra do grupo sozinha é neutra e nunca pune);
 //   violentos → ameaça por conjunção ("<violento> e <violento>").
 //
-// Depois de mexer aqui, rode a bateria (./avaliar.sh na judy-bateria): ela
+// Depois de mexer aqui, rode a bateria (./avaliar.sh na bateria): ela
 // mede o efeito no corpus inteiro, inclusive se alguma conversa normal passou
 // a ser punida.
 

@@ -1,3 +1,10 @@
+// ─────────────────────────────────────────────────────────────────────
+// (26 nov 2026, P9 — repositório neutro, decisão do dono) antes: os textos do bot diziam "a Judy" (nome próprio,
+// feminino) e os testes afirmavam essas frases. agora: nos textos corridos é "o bot" / "the bot" / "el bot" e, onde
+// cabe um nome, o BOT_NOME do .env (padrão "Bot"). As asserções de TEXTO foram atualizadas pela MESMA troca
+// mecânica dos textos (nome → "o bot", "ela" → "ele", "she" → "it"); nenhuma foi removida nem afrouxada, e as que
+// proíbem um texto (doesNotMatch) passaram a proibir as duas formas. Os nomes de dublê ("Judy" → "Bot") mudaram junto.
+// ─────────────────────────────────────────────────────────────────────
 // testes.mjs — TODAS as suítes de teste num arquivo só (1 out 2026).
 //
 //   node testes.mjs                 roda todas (cada uma no seu processo)
@@ -70,7 +77,7 @@ function ligarStoatFalso() {
       constructor(opcoes = {}) {
         super();
         this.opcoes = opcoes;
-        this.user = { id: "BOT", username: "Judy", displayName: "Judy" };
+        this.user = { id: "BOT", username: "Bot", displayName: "Bot" };
         this.servers = new Colecao(); this.channels = new Colecao(); this.users = new Colecao();
         this.serverMembers = new Colecao(); this.messages = new Colecao();
         this.events = new EventEmitter();
@@ -872,7 +879,7 @@ const mk = (t, server = servA) => ({
   channel: canal, channelId: "C1", mentionIds: [], createdAt: new Date(),
   author: { username: "Ghieh" }, member: { roles: [] },
 });
-// (P4, 2 nov 2026) os subcomandos de dono do &banglobal só rodam na DM com a Judy: o dono (U1) os manda
+// (P4, 2 nov 2026) os subcomandos de dono do &banglobal só rodam na DM com o bot: o dono (U1) os manda
 // da DM, com o ID do servidor no fim (antes: no próprio servidor). O resto continua no servidor.
 const { soDoDono: soDoDonoP4 } = await import("./modulos/moderacao/visao.js");
 const say = async (t, server = servA) => {
@@ -1680,7 +1687,7 @@ async function config$(sid, config) {
 async function info$(sid, config, rotas = { help: () => 1, ping: () => 2, servidores: () => 4 }) {
   let e;
   await quieto(() => geral.cmdSobre({ channel: {} }, [], { sendEmbed: async (_c, x) => { e = x; }, COR: {}, PREFIXO: "&",
-    estado: { rotas }, config, serverId: sid, client: { user: { username: "Cobaia", displayName: "Judy" } } }));
+    estado: { rotas }, config, serverId: sid, client: { user: { username: "Cobaia", displayName: "Bot" } } }));
   return e;
 }
 
@@ -1739,7 +1746,7 @@ console.log("\n── &info ──");
 await t("o título é o nome do bot, não \"Cobaia\"", async () => {
   const { sid, config } = novoServidor("pt");
   const e = await info$(sid, config);
-  assert.equal(e.title, "🤖 Judy");
+  assert.equal(e.title, "🤖 Bot");
 });
 await t("conta os grupos do &automod (x/4)", async () => {
   const { sid, config } = novoServidor("pt");
@@ -1781,10 +1788,10 @@ await t("créditos: links sem prévia e o criador quando CRIADOR existe", async 
   delete process.env.CRIADOR;
   let d = (await info$(sid, config)).description;
   assert.match(d, /\(<https:\/\/github\.com\/GhisoOF\/stoat_bot>\)/);
-  assert.doesNotMatch(d, /Criada por/);
+  assert.doesNotMatch(d, /Criado por/);
   process.env.CRIADOR = "Ghiso";
   d = (await info$(sid, config)).description;
-  assert.match(d, /Criada por \*\*Ghiso\*\*/);
+  assert.match(d, /Criado por \*\*Ghiso\*\*/);
   delete process.env.CRIADOR;
 });
 
@@ -1980,7 +1987,7 @@ function cenario({ lang = "pt", permsBot = PERMS_PADRAO, cargosBot = ["RBOT"], c
   const sid = `SD${seq++}`;
   const config = store.configDoServidor(sid);
   config.language = lang;
-  const roles = new Map([["RBOT", { name: "Judy", rank: 3 }], ["RSTAFF", { name: "Staff", rank: 1 }],
+  const roles = new Map([["RBOT", { name: "Bot", rank: 3 }], ["RSTAFF", { name: "Staff", rank: 1 }],
     ["RMEMBRO", { name: "Membro", rank: 9 }], ["RN10", { name: "Nv10", rank: 8 }], ["RALTO", { name: "Nv20", rank: 2 }]]);
   const lista = canais ?? [{ id: `${sid}-geral`, name: "geral", type: "TextChannel", permission: TUDO_CANAL }];
   const botMember = { id: { user: "BOT" }, roles: cargosBot };
@@ -2128,7 +2135,7 @@ SUITES["dependencias"] = async () => {
 const __m0 = await import("node:assert"); const assert = __m0.default;
 const __m1 = await import("node:fs"); const fs = __m1.default;
 // As 4 vulnerabilidades sem correção publicada (ip, elliptic, taffydb,
-// vue-template-compiler) vinham de código que a Judy NUNCA executa: o caminho
+// vue-template-compiler) vinham de código que o bot NUNCA executa: o caminho
 // "Legacy V1" do revoice.js (msc-node → werift) e o gerador de documentação
 // (better-docs). Elas saíram trocando esses pacotes por um vazio.
 //
@@ -2353,7 +2360,7 @@ const t = async (nome, fn) => {
 
 // Servidor falso: o bot (rank 3) acima de VIP (rank 5), abaixo de STAFF (rank 1) e de ALTO (rank 2).
 function servidor(sid, { editFalha = null } = {}) {
-  const roles = new Map([["RBOT", { name: "Judy", rank: 3 }], ["RVIP", { name: "VIP", rank: 5 }], ["RALTO", { name: "Elite", rank: 2 }], ["RSTAFF", { name: "Staff", rank: 1 }]]);
+  const roles = new Map([["RBOT", { name: "Bot", rank: 3 }], ["RVIP", { name: "VIP", rank: 5 }], ["RALTO", { name: "Elite", rank: 2 }], ["RSTAFF", { name: "Staff", rank: 1 }]]);
   const membros = {};
   const membro = (uid, cargos = []) => (membros[uid] ??= { id: { server: sid, user: uid }, roles: [...cargos],
     edit: async ({ roles: r }) => { if (editFalha) throw editFalha; membros[uid].roles = r; } });
@@ -2837,7 +2844,7 @@ async function render(args, lang) {
   const pega = async (m) => { saidas.push(m); return { id: "m", react: async () => {} }; };
   const canal = { id: "c", sendMessage: pega };
   const ctx = {
-    // (P4, 2 nov 2026) o dono do bot só vê as páginas dele na DM com a Judy: as páginas saem como na DM dele
+    // (P4, 2 nov 2026) o dono do bot só vê as páginas dele na DM com o bot: as páginas saem como na DM dele
     // (antes: serverId "s" — num servidor, desde o P4, ele vê a ajuda da staff)
     config: { language: lang, comandosDesativados: [] }, COR, PREFIXO: "&", serverId: null,
     estado: { CANONICO: {}, COMANDOS_GERENCIAVEIS: [] },
@@ -3933,8 +3940,8 @@ process.exit(falhou ? 1 : 0);
 SUITES["propagacao-ban"] = async () => {
 const __m0 = await import("node:assert"); const assert = __m0.default;
 const __m1 = await import("node:fs"); const fs = __m1.default;
-// Um ban num servidor da Judy vale NA HORA para os outros.
-// (No raid de 27/09 as contas pularam entre 3 servidores da Judy, e o ban só
+// Um ban num servidor do bot vale NA HORA para os outros.
+// (No raid de 27/09 as contas pularam entre 3 servidores do bot, e o ban só
 // chegava aos outros na sincronização de 6h.)
 
 
@@ -4033,7 +4040,7 @@ const __m3 = await import("./modulos/core/vida.js"); const { vigiarConexao } = _
 // O raid de 27/09/2026, reproduzido com os IDs, horários e frases do log real.
 //
 // O que aconteceu: 7 contas criadas 2–7 min antes de entrar, uma a cada ban,
-// pulando entre 3 servidores onde a Judy estava. Injúria racial, suásticas em
+// pulando entre 3 servidores onde o bot estava. Injúria racial, suásticas em
 // massa, "estuprar e matar". Tudo passou pelo sentinela; o anti-duplicata
 // pegou as suásticas, mas o silêncio FALHOU (faltava AssignRoles) e o autor
 // seguiu postando. De madrugada, o watchdog ainda reiniciou o bot 8 vezes,
@@ -4649,7 +4656,7 @@ await t("o que foi gravado ANTES da regra também passa por ela no relatório (a
   assert.doesNotMatch(r.description, /de quem não aderiu|01KAAAA|<@/);
   assert.match(r.description, /• Imagem grave/);
 });
-await t("★ (revisão do P4) servidor que aderiu e a Judy SAIU nesta hora: o relatório usa o pseudônimo, nunca o ID", async () => {
+await t("★ (revisão do P4) servidor que aderiu e o bot SAIU nesta hora: o relatório usa o pseudônimo, nunca o ID", async () => {
   const SAIU = "01KQ55ZPRP8C5THN5B28DN6AB9";   // aderiu, mas já não está na lista do client
   ADERIRAM.add(SAIU);
   db.registrarEventoRelatorio(ate - HORA / 4, SAIU, "raid", "Possível raid: 12 contas novas");
@@ -5429,13 +5436,13 @@ function mundo() {
     const c = { id, name, mensagens: [], perms: {}, apagado: false,
       setPermissions: async (alvo, p) => { c.perms[alvo] = p; },
       sendMessage: async (payload) => { const m = msg(c, payload); return m; },
-      fetchMessages: async () => [...c.mensagens].reverse().map((m) => ({ id: m.id, content: m.content ?? "", author: { username: m.autor ?? "Judy" },
+      fetchMessages: async () => [...c.mensagens].reverse().map((m) => ({ id: m.id, content: m.content ?? "", author: { username: m.autor ?? "Bot" },
         createdAt: "2026-10-01T10:00:00Z", attachments: [], embeds: m.embed ? [{ title: m.embed.title, description: m.embed.description }] : [] })),
       delete: async () => { c.apagado = true; } };
     canais.set(id, c);
     return c;
   };
-  const msg = (canal, { content = null, embed = null, autor = "Judy", anexos = null } = {}) => {
+  const msg = (canal, { content = null, embed = null, autor = "Bot", anexos = null } = {}) => {
     const m = { id: novoId("M"), content, embed, autor, anexos, reacoes: [], apagada: false,
       react: async (e) => { m.reacoes.push(decodeURIComponent(e)); }, delete: async () => { m.apagada = true; } };
     canal.mensagens.push(m);
@@ -5557,7 +5564,7 @@ await t("&ticket categorias troca os assuntos do painel (só a staff)", async ()
   assert.deepEqual(w.config.tickets.categorias, [{ emoji: "🛠️", nome: "Bug" }, { emoji: "🤝", nome: "Parceria" }]);
 });
 await t("a transcrição inclui os embeds (o que o bot mostrou também é registro)", () => {
-  const txt = tickets.formatarTranscricao([{ autor: "Judy", quando: "2026-10-01T10:00:00Z", texto: "", embeds: [{ title: "🎫 Ticket #1", description: "Aberto por ANA" }] }]);
+  const txt = tickets.formatarTranscricao([{ autor: "El bot", quando: "2026-10-01T10:00:00Z", texto: "", embeds: [{ title: "🎫 Ticket #1", description: "Aberto por ANA" }] }]);
   assert.match(txt, /\[embed\] 🎫 Ticket #1 — Aberto por ANA/);
 });
 
@@ -5762,21 +5769,21 @@ const responder = (mapa) => async (url) => {
 };
 
 globalThis.fetch = responder({
-  me: { ok: true, status: 200, corpo: '{"username":"Judy"}' },
+  me: { ok: true, status: 200, corpo: '{"username":"Bot"}' },
   canal: { ok: true, status: 200, corpo: '{"channel_type":"VoiceChannel","name":"Call"}' },
   join_call: { ok: false, status: 400, corpo: '<!DOCTYPE html><html lang="en"><head><title>400 Bad Request</title></head><body>' },
 });
 let d = await voz.diagnosticar("01JVOZ00000000000000000000");
 const et = (n) => d.etapas.find((e) => e.etapa === n);
 ok(et("api+token")?.ok === true, "token válido aparece como etapa própria (some a ambiguidade)");
-ok(et("api+token")?.detalhe.includes("Judy"), "  → e diz como quem autenticou");
+ok(et("api+token")?.detalhe.includes("Bot"), "  → e diz como quem autenticou");
 ok(et("canal")?.ok === true, "confere que o ID é mesmo de um canal de VOZ");
 ok(et("join_call")?.ok === false && et("join_call")?.detalhe.includes("proxy"),
   "400 em HTML é identificado como proxy/CDN, NÃO como recusa da API");
 
 // Recusa de verdade: JSON com o tipo do erro.
 globalThis.fetch = responder({
-  me: { ok: true, status: 200, corpo: '{"username":"Judy"}' },
+  me: { ok: true, status: 200, corpo: '{"username":"Bot"}' },
   canal: { ok: true, status: 200, corpo: '{"channel_type":"VoiceChannel","name":"Call"}' },
   join_call: { ok: false, status: 403, corpo: '{"type":"MissingPermission","permission":"Speak"}' },
 });
@@ -5790,7 +5797,7 @@ d = await voz.diagnosticar("01JVOZ00000000000000000000");
 ok(et("api+token")?.ok === false, "token inválido falha logo na etapa 1");
 
 globalThis.fetch = responder({
-  me: { ok: true, status: 200, corpo: '{"username":"Judy"}' },
+  me: { ok: true, status: 200, corpo: '{"username":"Bot"}' },
   canal: { ok: true, status: 200, corpo: '{"channel_type":"TextChannel","name":"Call"}' },
   join_call: { ok: true, status: 200, corpo: '{"token":"x","url":"wss://lk.invalido:7880"}' },
 });
@@ -5799,7 +5806,7 @@ ok(et("canal")?.ok === true, "★ TextChannel com call NÃO é marcado como erro
 
 // Canal que o bot não consegue ler: aí sim é problema.
 globalThis.fetch = responder({
-  me: { ok: true, status: 200, corpo: '{"username":"Judy"}' },
+  me: { ok: true, status: 200, corpo: '{"username":"Bot"}' },
   canal: { ok: false, status: 404, corpo: '{"type":"NotFound"}' },
 });
 d = await voz.diagnosticar("01JVOZ00000000000000000000");
@@ -5807,7 +5814,7 @@ ok(et("canal")?.ok === false, "canal ilegível/inexistente é apontado");
 
 // AlreadyConnected reconhecido no diagnóstico
 globalThis.fetch = responder({
-  me: { ok: true, status: 200, corpo: '{"username":"Judy"}' },
+  me: { ok: true, status: 200, corpo: '{"username":"Bot"}' },
   canal: { ok: true, status: 200, corpo: '{"channel_type":"TextChannel","name":"Call"}' },
   join_call: { ok: false, status: 400, corpo: '{"type":"AlreadyConnected","location":"crates/core/database/src/voice/mod.rs:40:24"}' },
 });
@@ -5816,7 +5823,7 @@ ok(String(et("join_call")?.detalhe).includes("AlreadyConnected"), "★ o diagnó
 
 // Caminho feliz: o token do LiveKit nunca sai no resultado.
 globalThis.fetch = responder({
-  me: { ok: true, status: 200, corpo: '{"username":"Judy"}' },
+  me: { ok: true, status: 200, corpo: '{"username":"Bot"}' },
   canal: { ok: true, status: 200, corpo: '{"channel_type":"VoiceChannel","name":"Call"}' },
   join_call: { ok: true, status: 200, corpo: JSON.stringify({ token: "SEGREDO-QUE-NAO-PODE-VAZAR", url: "wss://livekit.invalido:7880" }) },
 });
@@ -6166,7 +6173,7 @@ const pedidos = [];
 globalThis.fetch = async (url, op) => {
   const u = String(url);
   pedidos.push({ url: u, metodo: op?.method, corpo: op?.body ? JSON.parse(op.body) : null });
-  if (u.endsWith("/users/@me")) return { ok: true, status: 200, text: async () => '{"_id":"01JBOTAA00000000000000AAAA","username":"Judy"}' };
+  if (u.endsWith("/users/@me")) return { ok: true, status: 200, text: async () => '{"_id":"01JBOTAA00000000000000AAAA","username":"Bot"}' };
   return { ok: true, status: 200, text: async () => "{}" };
 };
 const rDestrave = await voz.forcarSaida("01JCALLR000000000000000AA", "01JSERVER00000000000000AA");
@@ -6185,8 +6192,8 @@ ok(semServidor.passos.some((p) => String(p.erro ?? "").includes("serverId")), " 
 
 console.log("\n── id do bot em resposta longa ──");
 const perfilLongo = JSON.stringify({
-  _id: "01JBOTAA00000000000000AAAA", username: "Judy", discriminator: "0800",
-  display_name: "Judy", avatar: { _id: "x".repeat(80), tag: "avatars", size: 12345,
+  _id: "01JBOTAA00000000000000AAAA", username: "Bot", discriminator: "0800",
+  display_name: "El bot", avatar: { _id: "x".repeat(80), tag: "avatars", size: 12345,
     filename: "avatar-com-nome-bem-comprido.png", content_type: "image/png" },
   badges: 0, status: { text: "cuidando do servidor", presence: "Online" },
   relationship: "None", online: true, bot: { owner: "01JDONO0000000000000000AA" },
@@ -6238,7 +6245,7 @@ ok(pm?.corpo?.voice_channel === "01JCALLNOVA00000000000AAA",
 ok(!pm?.corpo?.remove, "  → e sem remover nada: é uma mudança, não uma saída");
 
 console.log("\n── o destrave não pode plantar o problema ──");
-const perfil = JSON.stringify({ _id: "01JBOTAA00000000000000AAAA", username: "Judy",
+const perfil = JSON.stringify({ _id: "01JBOTAA00000000000000AAAA", username: "Bot",
   avatar: { _id: "y".repeat(90), filename: "a.png" }, bot: { owner: "01JDONO0000000000000000AA" } });
 const chamadasD = [];
 globalThis.fetch = async (url, op) => {
@@ -6261,7 +6268,7 @@ ok(new Set(patches.map((c) => c.url)).size === 3, "  → um PATCH por servidor, 
 chamadasD.length = 0;
 await voz.forcarSaida("01JCALLR000000000000000AA", "01JSRVA00000000000000000AA",
   ["01JSRVA00000000000000000AA", "01JSRVB00000000000000000AA", "01JSRVC00000000000000000AA"]);
-ok(chamadasD.filter((c) => c.metodo === "PATCH").length === 1, "★ com o servidor da call conhecido, só ele — os outros podem ter a Judy numa call (13 out)");
+ok(chamadasD.filter((c) => c.metodo === "PATCH").length === 1, "★ com o servidor da call conhecido, só ele — os outros podem ter o bot numa call (13 out)");
 
 console.log("\n── UnknownNode (call vazia) ──");
 const vistas = [];
@@ -6646,7 +6653,7 @@ console.log("\n── formato Discord (Crafty e afins) ──");
       fields: [{ name: "Servidor", value: "sobrevivência" }], footer: { text: "Crafty Controller" } }],
   });
   ok(d.titulo === "Servidor iniciado" && d.descricao.includes("O mundo carregou"),
-    "★ embed do Crafty vira embed da Judy");
+    "★ embed do Crafty vira embed do bot");
   ok(d.descricao.includes("**Servidor:** sobrevivência") && d.descricao.includes("Crafty Controller"),
     "  → fields e footer preservados");
   ok(d.cor.startsWith("#"), "  → cor numérica do Discord vira hex");
@@ -7030,7 +7037,7 @@ for (const lang of ["en", "pt"]) {
 }
 
 // ── 2. Comandos de verdade, com o servidor em inglês ──
-const roles = new Map([["R1", { name: "VIP", rank: 5 }], ["RBOT", { name: "Judy", rank: 1 }]]);
+const roles = new Map([["R1", { name: "VIP", rank: 5 }], ["RBOT", { name: "Bot", rank: 1 }]]);
 const env = [];
 const canal = { id: "C1", serverId: "S1", name: "general", type: "TextChannel", sendMessage: async (p) => { env.push(p); return { id: "M" + env.length, react: async () => {}, edit: async () => {}, delete: async () => {} }; }, fetchMessages: async () => [], setPermissions: async () => {} };
 const membro = { id: { server: "S1", user: "U1" }, roles: [], hasPermission: () => true, edit: async () => {} };
@@ -7184,7 +7191,7 @@ ok(/`&ban/.test(await help(["proteger"], { nivel: "staff" })), "  → e o &ban n
 ok(/Não há ajuda/.test(await help(["servidores"], { nivel: "staff" })), "  → o &servidores segue invisível para a staff");
 
 console.log("\n── dono ──");
-// (P4, 2 nov 2026) antes: num servidor (sid "S_IA") o dono via o grupo dele. agora: só na DM com a Judy (sid null),
+// (P4, 2 nov 2026) antes: num servidor (sid "S_IA") o dono via o grupo dele. agora: só na DM com o bot (sid null),
 // onde os comandos dele rodam; num servidor ele vê a ajuda da staff
 t = await help([], { nivel: "dono", sid: null });
 ok(/Dono do bot/.test(t) && /`&servidores`/.test(t), "★ o dono vê tudo, com o grupo dele (na DM)");
@@ -7327,7 +7334,7 @@ const ok = (cond, msg, extra = "") => { cond ? pass++ : fail++; console.log(`${c
 
 // servidor que valida como o Stoat: cargo adicionado precisa existir
 function servidorDeVerdade({ cargoNovoAtrasa = 0 } = {}) {
-  const roles = new Map([["RBOT", { name: "Judy", rank: 1 }], ["RVIP", { name: "VIP", rank: 5 }]]);
+  const roles = new Map([["RBOT", { name: "Bot", rank: 1 }], ["RVIP", { name: "VIP", rank: 5 }]]);
   const pendentes = new Map();
   const edicoes = [];
   const membro = (uid, noBanco, noCache) => {
@@ -7435,7 +7442,7 @@ process.exit(fail ? 1 : 0);
 // ════════════════════════════════════════════════════════════════════════════
 // O que passou, e por quê:
 //  • "@Judy" + ~170 emojis + ofensa racial, repetido em #RSS e #Comando: a
-//    menção à Judy PULAVA o automod inteiro (a IA era chamada antes); e nenhum
+//    menção ao bot PULAVA o automod inteiro (a IA era chamada antes); e nenhum
 //    filtro olhava emoji nem ódio;
 //  • uma conta de 2 minutos repostando a mesma bandeira em vários canais: o
 //    anti-duplicata só comparava texto, e o modelo de visão engasgou (74 "fila
@@ -7457,7 +7464,7 @@ ok(r.acharOdio("seu otário", ["otario"]) === "otario", "  → termos que a staf
 const img = (id, size = 34567) => ({ attachments: [{ id, size, metadata: { type: "Image", width: 1200, height: 800 } }] });
 ok(r.digitalMidia(img("A1")) === r.digitalMidia(img("B2")) && r.digitalMidia(img("A1")) !== r.digitalMidia(img("C3", 999)), "★ a mesma imagem repostada tem a mesma digital (o id muda, o arquivo não)");
 
-console.log("\n── no bot de verdade (menção à Judy não pula mais a moderação) ──");
+console.log("\n── no bot de verdade (menção ao bot não pula mais a moderação) ──");
 process.env.BOT_TOKEN = "tok"; process.env.DB_PATH = "/tmp/ataque.db"; process.env.CONFIG_PATH = "/tmp/ataque.json";
 process.env.SUPER_ADMINS = "DONO"; process.env.LLM_URL = "http://llm.teste";
 for (const f of ["/tmp/ataque.db", "/tmp/ataque.db-wal", "/tmp/ataque.db-shm", "/tmp/ataque.json", "/tmp/blocklist-cache.bin"]) fs.rmSync(f, { force: true });
@@ -7486,7 +7493,7 @@ const manda = async (content, extra = {}) => {
 };
 await manda("oi");   // a primeira cria a config
 let m = await manda(TROLL.replace("<@01KHBPN31QT1THM1A0CEM8JA91>", "<@BOT>"));
-ok(apagadas.includes(m.id), "★ \"@Judy\" + emoji + ofensa: apagada pelo automod");
+ok(apagadas.includes(m.id), "★ \"@el bot\" + emoji + ofensa: apagada pelo automod");
 ok(chamadasLLM === 0, "  → e a IA nem é chamada (antes a menção levava direto ao modelo)");
 apagadas.length = 0;
 m = await manda("<@BOT> seu nigga");
@@ -7748,7 +7755,7 @@ const __m1 = await import("node:fs"); const fs = __m1.default;
 //    rank MAIOR que o dele (abaixo dele) → senão NotElevated;
 //  - member_edit.rs: o bot só edita membro abaixo dele, e só dá cargo abaixo dele.
 // Antes da correção: só os cargos do &acesso entravam, e o erro dos cargos
-// acima da Judy era engolido — a staff ficava fora sem ninguém saber.
+// acima do bot era engolido — a staff ficava fora sem ninguém saber.
 
 process.env.DB_PATH = "/tmp/teste-tickets-staff.db"; process.env.CONFIG_PATH = "/tmp/teste-tickets-staff.json";
 process.env.AUTUMN_URL = "http://autumn.teste"; process.env.STOAT_API = "http://api.teste";
@@ -7776,8 +7783,8 @@ const V = 1 << 20, L = 1 << 21, E = 1 << 22;
 function mundo() {
   let seq = 0;
   const cargos = new Map([
-    ["RBOT", { name: "Judy", rank: 5, permissions: { a: 0, d: 0 } }],
-    ["RADM", { name: "Admin", rank: 1, permissions: { a: 0, d: 0 } }],          // acima da Judy, marcado no &acesso
+    ["RBOT", { name: "Bot", rank: 5, permissions: { a: 0, d: 0 } }],
+    ["RADM", { name: "Admin", rank: 1, permissions: { a: 0, d: 0 } }],          // acima do bot, marcado no &acesso
     ["RVIP", { name: "Sênior", rank: 2, permissions: { a: V | L | E, d: 0 } }],  // acima, mas vê sozinho
     ["RMOD", { name: "Mod", rank: 10, permissions: { a: 0, d: 0 } }],           // abaixo, marcado no &acesso
     ["RGER", { name: "Gerente", rank: 12, permissions: { a: 1, d: 0 } }],       // abaixo, só Gerenciar canais
@@ -7835,8 +7842,8 @@ function mundo() {
 const w = mundo();
 const avisosNoLog = () => w.log.mensagens.filter((m) => /staff ficou de fora/.test(m.embed?.title ?? ""));
 
-console.log("── quem é staff e o que a Judy alcança ──");
-await t("★ classificação: abaixo da Judy entra; acima fica de fora; acima com permissão própria vê sozinho", async () => {
+console.log("── quem é staff e o que o bot alcança ──");
+await t("★ classificação: abaixo do bot entra; acima fica de fora; acima com permissão própria vê sozinho", async () => {
   const c = tickets.classificarStaff(w.server, w.config, w.membros.get("BOT"));
   assert.deepEqual(c.entram.sort(), ["RGER", "RMOD"]);
   assert.deepEqual(c.acima, ["RADM"]);
@@ -7849,7 +7856,7 @@ await t("★ o cargo com Gerenciar canais conta como staff mesmo fora do &acesso
 
 console.log("\n── abrir um ticket ──");
 let r1;
-await t("★ o ticket abre mesmo com staff acima da Judy, e os cargos que ela alcança entram no canal", async () => {
+await t("★ o ticket abre mesmo com staff acima do bot, e os cargos que ela alcança entram no canal", async () => {
   r1 = await quieto(() => tickets.abrirTicket({ ctx: w.ctx, server: w.server, userId: "ANA" }));
   assert.ok(r1.ok, JSON.stringify(r1));
   const canal = w.canais.get(r1.canal.id);
@@ -7871,7 +7878,7 @@ await t("o aviso não vira enxurrada: o 2º ticket seguido não repete", async (
 
 console.log("\n── a Equipe de tickets ──");
 let eq;
-await t("★ &ticket equipe cria o cargo, dá a quem a Judy alcança e diz a quem um admin precisa dar", async () => {
+await t("★ &ticket equipe cria o cargo, dá a quem o bot alcança e diz a quem um admin precisa dar", async () => {
   await quieto(() => tickets.cmdTicket({ channel: w.geral, channelId: "C_GERAL", authorId: "MOD1", member: w.membros.get("MOD1") }, ["equipe"], w.ctx));
   eq = w.config.tickets.cargoEquipe;
   assert.ok(eq && w.cargos.has(eq), "o cargo da equipe existe");
@@ -7879,7 +7886,7 @@ await t("★ &ticket equipe cria o cargo, dá a quem a Judy alcança e diz a que
   assert.ok(w.membros.get("GER1").roles.includes(eq), "Gerente (abaixo) ganhou o cargo");
   assert.ok(!w.membros.get("ANA").roles.includes(eq), "quem não é staff não ganha");
   const resp = w.geral.mensagens.at(-1).embed.description;
-  assert.match(resp, /<@ADM1>/, "o admin acima da Judy aparece como 'dar à mão'");
+  assert.match(resp, /<@ADM1>/, "o admin acima do bot aparece como 'dar à mão'");
   assert.match(resp, /<@VIP1>/, "o Sênior também (o cargo da equipe vale para quem tem cargo de staff)");
 });
 await t("★ os tickets já abertos passam a aceitar a equipe", async () => {
@@ -7909,7 +7916,7 @@ await t("★ &ticket painel mostra quem entra nos tickets", async () => {
   const resp = w2.geral.mensagens.at(-1).embed.description;
   assert.match(resp, /Staff nos tickets/);
   assert.match(resp, /<%RMOD>/);
-  assert.ok(w2.config.tickets.cargoEquipe, "com staff acima da Judy, o painel já prepara a equipe");
+  assert.ok(w2.config.tickets.cargoEquipe, "com staff acima do bot, o painel já prepara a equipe");
 });
 await t("servidor sem cargo de staff nenhum: o painel diz como marcar", async () => {
   const w3 = mundo();
@@ -8052,7 +8059,7 @@ SUITES["banglobal-add"] = async () => {
 const __m0 = await import("node:assert"); const assert = __m0.default;
 const __m1 = await import("node:fs"); const fs = __m1.default;
 // Pedido de Ghieh: adicionar pessoas ao ban global mesmo que não estejam em
-// nenhum servidor da Judy, pelo ID. Antes a lista só se alimentava de bans
+// nenhum servidor do bot, pelo ID. Antes a lista só se alimentava de bans
 // feitos dentro dos servidores — quem nunca entrou não tinha como ser listado.
 for (const f of ["/tmp/bg-add.db", "/tmp/bg-add.db-wal", "/tmp/bg-add.db-shm"]) { try { fs.unlinkSync(f); } catch {} }
 process.env.DB_PATH = "/tmp/bg-add.db";
@@ -8142,7 +8149,7 @@ await t("o histórico mostra de onde veio, legível", async () => {
   assert.match(e.description, /adicionado pelo dono do bot/);
 });
 
-console.log("\n── quem já está num servidor da Judy sente na hora ──");
+console.log("\n── quem já está num servidor do bot sente na hora ──");
 await t("★ banido onde o modo é banir, aviso à staff onde é avisar, nada onde é off", async () => {
   banidos.length = 0; logs.length = 0;
   const e = await rodar(DONO, "add", NA_CALL);
@@ -8164,7 +8171,7 @@ await t("bot não entra (a lista não vale para bot)", async () => {
   assert.match(e.description, /é um bot/);
   assert.equal(db.historicoBans(ROBO).length, 0);
 });
-await t("nem a própria Judy, nem o dono", async () => {
+await t("nem a próprio bot, nem o dono", async () => {
   const e = await rodar(DONO, "add", BOT, DONO);
   assert.match(e.description, /sou eu/); assert.match(e.description, /é o dono do bot/);
 });
@@ -8538,7 +8545,7 @@ const __m3 = await import("node:path"); const path = __m3.default;
 // A auditoria achou: (1) o RSS buscava pelo rss-parser, por FORA da trava
 // anti-SSRF; (2) a fonte da lista de bloqueio era um fetch cru e a lista é
 // GLOBAL — qualquer admin de qualquer servidor a apagava ou fazia o bot baixar
-// o que quisesse; (3) dava para mandar a Judy publicar em canal de OUTRO
+// o que quisesse; (3) dava para mandar o bot publicar em canal de OUTRO
 // servidor (&embed canal:, &webhook canal, &cor painel); (4) a trava conferia
 // o DNS e a conexão resolvia de novo (DNS rebinding); (5) a música aceitava
 // qualquer link no yt-dlp; (6) o receptor de webhook não tinha teto global.
@@ -8634,7 +8641,7 @@ ok(/golpe\.exemplo/.test(ult()), "  → ver a lista continua livre");
 await diz("ADM", "&automod debug off");
 // (12 nov 2026, P7 — comandos C6, decisão do dono de 2 nov) antes: /Só o dono do bot/; agora: comando desconhecido, sem falar do dono — e o debug não muda
 ok(/Comando desconhecido/.test(ult()) && !RE_FALA_DE_DONO.test(ult()) && store.getGlobal().debug !== true, "  → o debug (global) também é só do dono");
-// (P4, 2 nov 2026) mudar a blocklist é do dono do bot, só na DM com a Judy (antes: no servidor)
+// (P4, 2 nov 2026) mudar a blocklist é do dono do bot, só na DM com o bot (antes: no servidor)
 await c.emitAll("messageCreate", { authorId: "DONO", content: `&automod blocklist add ${INTERNO}/lista.txt`, channel: C1, channelId: C1ID,
   mentionIds: [], createdAt: new Date(), author: { username: "DONO" } });
 await espera(300);
@@ -8699,7 +8706,7 @@ process.exit(fail ? 1 : 0);
 SUITES["musica-versao"] = async () => {
 const __m0 = await import("node:events"); const { EventEmitter } = __m0;
 const __m1 = await import("node:stream"); const { PassThrough } = __m1;
-// O caso real (log de 12/10): "&musica play fnf - shucks" → a Judy respondeu
+// O caso real (log de 12/10): "&musica play fnf - shucks" → o bot respondeu
 // "▶ Tocando FNF: Jeffy's Infinite Irida! - Shucks (FC)", mas o yt-dlp morreu
 // com "Sign in to confirm your age" (vídeo com restrição de idade) e ela pulou
 // CALADA — a call ficou muda e ninguém soube por quê. Agora: espera o áudio
@@ -8904,7 +8911,7 @@ process.exit(fail ? 1 : 0);
 // ════════════════════════════════════════════════════════════════════════════
 SUITES["servidor-github-12out"] = async () => {
 const __m0 = await import("node:fs"); const fs = __m0.default;
-// O print de 12/10: a Judy não sabia nada do servidor (staff, regras, canais).
+// O print de 12/10: o bot não sabia nada do servidor (staff, regras, canais).
 // (P4, 2 nov 2026) O chat IA saiu, e com ele a leitura do GitHub e o material do
 // servidor no prompt: ficam o levantamento, o &servidor e o &staff.
 process.env.DB_PATH = "/tmp/srv-gh-12out.db";
@@ -8920,10 +8927,10 @@ const BAN = 2 ** 7, APAGAR = 2 ** 23;
 const roles = new Map([
   ["R_ADM", { name: "Administração", rank: 0, permissions: { a: BAN + APAGAR, d: 0 } }],
   ["R_MOD", { name: "Moderador", rank: 1, permissions: { a: APAGAR, d: 0 } }],
-  ["R_BOT", { name: "Judy", rank: 2, permissions: { a: BAN, d: 0 } }],
+  ["R_BOT", { name: "Bot", rank: 2, permissions: { a: BAN, d: 0 } }],
   ["R_VIP", { name: "VIP", rank: 3, permissions: { a: 0, d: 0 } }],
 ]);
-const usuarios = new Map([["U_DONO", { username: "Ghiso" }], ["U_ANA", { username: "Ana" }], ["U_BIA", { username: "Bia" }], ["U_CAIO", { username: "Caio" }], ["U_JUDY", { username: "Judy", bot: { owner: "U_DONO" } }]]);
+const usuarios = new Map([["U_DONO", { username: "Ghiso" }], ["U_ANA", { username: "Ana" }], ["U_BIA", { username: "Bia" }], ["U_CAIO", { username: "Caio" }], ["U_JUDY", { username: "Bot", bot: { owner: "U_DONO" } }]]);
 const membros = [
   { id: { user: "U_DONO" }, roles: ["R_ADM"] }, { id: { user: "U_ANA" }, roles: ["R_MOD"] }, { id: { user: "U_BIA" }, roles: ["R_MOD", "R_VIP"] },
   { id: { user: "U_CAIO" }, roles: ["R_VIP"] }, { id: { user: "U_JUDY" }, roles: ["R_BOT"] },
@@ -8951,7 +8958,7 @@ const e = await si.equipe(server, config, { client });
 const nomes = (b) => (b?.pessoas ?? []).map((p) => p.nome).join(",");
 ok(e.dono === "Ghiso" && e.blocos[0]?.nome === "Administração" && e.blocos[0]?.origem === "acesso", "★ equipe: o dono e, primeiro, os cargos marcados no &acesso/&staff");
 ok(e.blocos.some((b) => b.nome === "Moderador" && b.origem === "permissao" && nomes(b) === "Ana,Bia"), "★ + os cargos que podem moderar (apagar mensagens), com quem tem cada um");
-ok(!e.blocos.some((b) => b.nome === "Judy") && !e.blocos.some((b) => b.nome === "VIP"), "  → cargo só de bot e cargo sem permissão de moderar ficam fora");
+ok(!e.blocos.some((b) => b.nome === "El bot") && !e.blocos.some((b) => b.nome === "VIP"), "  → cargo só de bot e cargo sem permissão de moderar ficam fora");
 let r = await si.regras(server, config);
 ok(r.fonte === "canal" && /^📜 Regras\n1\. Respeite[\s\S]*2\. Sem NSFW[\s\S]*3\. Nada de spam/.test(r.texto), "★ regras lidas do canal \"regras\" sozinhas, na ordem em que foram escritas (embeds também)");
 config.servidorInfo = { regrasTexto: "Regra única: seja gente boa." };
@@ -9118,7 +9125,7 @@ SUITES["prioridade-13out"] = async () => {
 const __m0 = await import("node:fs"); const fs = __m0.default;
 const __m1 = await import("node:events"); const { EventEmitter } = __m1;
 const __m2 = await import("node:stream"); const { PassThrough } = __m2;
-// Pedido de Ghieh: com a Judy em vários servidores, quando ela estiver no
+// Pedido de Ghieh: com o bot em vários servidores, quando ela estiver no
 // limite, o dono do bot e o servidor dele vêm primeiro — na música. (P4, 2 nov
 // 2026: o chat IA saiu, e com ele a fila das respostas da IA.)
 process.env.SUPER_ADMINS = "DONO"; delete process.env.PRIORIDADE_SERVIDORES; delete process.env.RELATORIO_SERVIDOR;
@@ -9579,7 +9586,7 @@ process.exit(fail ? 1 : 0);
 // uns 10 min, mesmo sem ninguém lá"
 // ════════════════════════════════════════════════════════════════════════════
 SUITES["voz-volta-13out"] = async () => {
-// Trocar de call no mesmo servidor tirava a Judy da call velha, mas a música
+// Trocar de call no mesmo servidor tirava o bot da call velha, mas a música
 // de lá continuava viva: quando a faixa acabava, o "próxima da fila" pedia um
 // player na call velha, o criarPlayerExtra ENTRAVA de novo nela e, pela regra
 // de uma call por servidor, saía da call nova.
@@ -9773,7 +9780,7 @@ function achar(txt) {
   return r;
 }
 
-const roles = new Map([["R1", { name: "VIP", rank: 5 }], ["RBOT", { name: "Judy", rank: 1 }]]);
+const roles = new Map([["R1", { name: "VIP", rank: 5 }], ["RBOT", { name: "Bot", rank: 1 }]]);
 const env = [];
 let nmsg = 0;
 const canal = { id: "C1", serverId: "S1", name: "general", type: "TextChannel", sendMessage: async (p) => { env.push(p); const id = "M" + (++nmsg); env[env.length - 1].__id = id; return { id, react: async () => {}, edit: async () => {}, delete: async () => {} }; }, fetchMessages: async () => [], setPermissions: async () => {} };
@@ -9993,13 +10000,13 @@ process.exit(fail ? 1 : 0);
 };
 
 // ════════════════════════════════════════════════════════════════════════════
-// tickets-13out — o cargo da Judy lá embaixo e o log de cargos ilegível
+// tickets-13out — o cargo do bot lá embaixo e o log de cargos ilegível
 // ════════════════════════════════════════════════════════════════════════════
-// O print de Ghieh (13 out 2026): o cargo "bots" da Judy era o ÚLTIMO da
+// O print de Ghieh (13 out 2026): o cargo "bots" do bot era o ÚLTIMO da
 // lista, então dono e mod ficavam acima dela e fora de todo ticket — e o aviso
 // só oferecia `&ticket equipe`, que também não chega a quem está acima. O log
 // de cargos mostrava IDs crus ("Cargo `01M4VJX4…` foi criado ou modificado")
-// e registrava a própria Judy recebendo o cargo `ticket-0005`.
+// e registrava a próprio bot recebendo o cargo `ticket-0005`.
 SUITES["tickets-13out"] = async () => {
 const __m0 = await import("node:assert"); const assert = __m0.default;
 const __m1 = await import("node:fs"); const fs = __m1.default;
@@ -10025,7 +10032,7 @@ const t = async (nome, fn) => {
 const quieto = async (fn) => { const o = [console.log, console.error]; console.log = console.error = () => {}; try { return await fn(); } finally { [console.log, console.error] = o; } };
 const NAO_ELEVADO = JSON.stringify({ type: "NotElevated", location: "teste" });
 
-// ── o servidor do print: o cargo da Judy é o último ──
+// ── o servidor do print: o cargo do bot é o último ──
 let seq = 0;
 const cargos = new Map([
   ["RDONO", { name: "dono", rank: 1, permissions: { a: 0, d: 0 } }],
@@ -10076,12 +10083,12 @@ const ctx = { client: c, config, serverId: "STK", PREFIXO: "&", COR: { info: 1, 
   getServer: async () => server, membroTemPermissao: () => true };
 
 console.log("── o aviso de staff de fora ──");
-await t("★ o cargo mais alto da Judy é achado (é ele que precisa subir)", async () => {
+await t("★ o cargo mais alto do bot é achado (é ele que precisa subir)", async () => {
   membros.get("BOT").roles.push("RAJU");   // um cargo mais baixo junto não confunde
   assert.equal(tickets.cargoMaisAltoDoBot(server, membros.get("BOT")), "RBOT");
   membros.get("BOT").roles = ["RBOT"];
 });
-await t("★ as saídas, PT e EN: subir o cargo da Judy, permissões do servidor, e só então &ticket equipe", async () => {
+await t("★ as saídas, PT e EN: subir o cargo do bot, permissões do servidor, e só então &ticket equipe", async () => {
   const pt = tickets.saidasParaAcima({ acima: ["RMOD"], cargoBot: "RBOT", P: "&" }).join("\n");
   assert.match(pt, /arraste <%RBOT> para \*\*cima\*\* de <%RMOD>/);
   assert.match(pt, /permissões do servidor/);
@@ -10093,19 +10100,19 @@ await t("★ as saídas, PT e EN: subir o cargo da Judy, permissões do servidor
   assert.match(en, /View channel/);
 });
 let r1;
-await t("★ abrir o ticket com dono/mod acima: o aviso nomeia o cargo da Judy e diz para subi-lo", async () => {
+await t("★ abrir o ticket com dono/mod acima: o aviso nomeia o cargo do bot e diz para subi-lo", async () => {
   r1 = await quieto(() => tickets.abrirTicket({ ctx, server, userId: "ANA" }));
   assert.ok(r1.ok, JSON.stringify(r1));
   assert.deepEqual(r1.staffFora.sort(), ["RDONO", "RMOD"]);
   const aviso = logT.mensagens.find((m) => /staff ficou de fora/.test(m.embed?.title ?? ""));
   assert.ok(aviso, "o aviso foi ao log dos tickets");
   const d = aviso.embed.description;
-  assert.match(d, /o cargo dela é <%RBOT>/);
+  assert.match(d, /o cargo dele é <%RBOT>/);
   assert.match(d, /arraste <%RBOT>/);
   assert.match(d, /Ver canal/);
   assert.ok(d.indexOf("arraste") < d.indexOf("&ticket equipe"), "subir o cargo vem antes do &ticket equipe");
 });
-await t("o cargo de staff ABAIXO da Judy entrou no ticket", async () => {
+await t("o cargo de staff ABAIXO do bot entrou no ticket", async () => {
   assert.ok(canais.get(r1.canal.id).perms.RAJU?.allow > 0);
 });
 
@@ -10117,9 +10124,9 @@ await t("★ outro bot com cargo de staff não ganha o cargo da equipe", async (
   assert.ok(membros.get("AJU1").roles.includes(eq), "o ajudante (gente) ganhou");
   assert.ok(!membros.get("ROBO").roles.includes(eq), "o outro bot não");
 });
-await t("★ a resposta lembra de subir o cargo da Judy para ela mesma dar o cargo", async () => {
+await t("★ a resposta lembra de subir o cargo do bot para ela mesma dar o cargo", async () => {
   const resp = geral.mensagens.at(-1).embed.description;
-  assert.match(resp, /<@MOD1>/, "o mod acima da Judy aparece como 'dar à mão'");
+  assert.match(resp, /<@MOD1>/, "o mod acima do bot aparece como 'dar à mão'");
   assert.match(resp, /suba <%RBOT> acima/);
 });
 
@@ -10154,7 +10161,7 @@ await t("★ os cargos ticket-NNNN não entram no log (nem criados, nem apagados
   await quieto(() => c.emitAll("serverRoleDelete", srvL, "R_TK", { name: "ticket-0005" }));
   assert.equal(registros().length, antes);
 });
-await t("★ a Judy (ou quem abriu) recebendo só o cargo do ticket não vira registro", async () => {
+await t("★ o bot (ou quem abriu) recebendo só o cargo do ticket não vira registro", async () => {
   const antes = registros().length;
   await quieto(() => c.emitAll("serverMemberUpdate", { id: { server: SL, user: "BOT" }, roles: ["R_TK"] }, { roles: [] }));
   await quieto(() => c.emitAll("serverMemberUpdate", { id: { server: SL, user: "ANA" }, roles: ["R_TK"] }, { roles: [] }));
@@ -10861,10 +10868,10 @@ process.exit(falhou ? 1 : 0);
 // ════════════════════════════════════════════════════════════════════════════
 // canal-sem-cache-15out — "garanti a permissão e ela não responde"
 // ════════════════════════════════════════════════════════════════════════════
-// Ghieh mexeu nos canais de teste e deu a permissão à Judy: o Stoat passou a
+// Ghieh mexeu nos canais de teste e deu a permissão ao bot: o Stoat passou a
 // mandar as mensagens, mas não o canal (o servidor de eventos só manda o
 // "canal novo" em alguns casos). A stoat.js entrega a mensagem com
-// `channel`/`server` vazios, e a Judy ficava muda ali; o `&debug #canal`
+// `channel`/`server` vazios, e o bot ficava muda ali; o `&debug #canal`
 // respondia "Não achei". Agora o canal é buscado na API.
 SUITES["canal-sem-cache-15out"] = async () => {
 const __m0 = await import("node:assert"); const assert = __m0.default;
@@ -10893,7 +10900,7 @@ const server = { id: "SCSC", ownerId: "DONO", name: "Teste", roles: new Map(), c
 c.servers.set("SCSC", server);
 const cfg = store.configDoServidor("SCSC"); cfg.language = "pt";
 const canalNovo = { id: CNOVO, name: "bot test", serverId: "SCSC", server, sendMessage: async (p) => { enviados.push(p); return { id: "R" }; } };
-// a "API": o canal novo existe e a Judy o vê; o fechado, não
+// a "API": o canal novo existe e o bot o vê; o fechado, não
 let buscas = 0;
 c.channels.fetch = async (id) => {
   buscas++;
@@ -10904,11 +10911,11 @@ const msg = (content) => ({ id: "M" + idTeste(), authorId: "01PESSOA000000000000
   get channel() { return c.channels.get(CNOVO); }, get server() { return this.channel?.server; },
   author: { username: "Ghiso", bot: false }, member: { roles: [] }, attachments: [], createdAt: new Date() });
 
-await t("★ mensagem num canal que a Judy não tinha em cache: ela busca o canal e responde", async () => {
+await t("★ mensagem num canal que o bot não tinha em cache: ela busca o canal e responde", async () => {
   assert.equal(c.channels.get(CNOVO), undefined);
   await c.emitAll("messageCreate", msg("&ping"));
   assert.ok(c.channels.get(CNOVO), "o canal entrou no cache");
-  assert.ok(enviados.length >= 1, "a Judy respondeu no canal");
+  assert.ok(enviados.length >= 1, "o bot respondeu no canal");
 });
 await t("e só busca uma vez (o canal fica no cache)", async () => {
   const antes = buscas;
@@ -10923,7 +10930,7 @@ await t("★ &debug #canal acha o canal fora do cache pela API", async () => {
     PREFIXO: "&", config: cfg, serverId: "SCSC", client: c, ehSuperAdmin: () => true });
   assert.doesNotMatch(saidas.at(-1).title, /Não achei/);
 });
-await t("★ canal que a Judy não consegue ver: o &debug diz por quê (em vez de \"Não achei\")", async () => {
+await t("★ canal que o bot não consegue ver: o &debug diz por quê (em vez de \"Não achei\")", async () => {
   const saidas = [];
   await debugCmd.cmdDebug({ authorId: "DONO", channel: canalNovo, mentionIds: [] }, [`<#${CFECHADO}>`], {
     sendEmbed: async (_c, e) => saidas.push(e), COR: {}, getServer: async () => server, membroTemPermissao: () => true,
@@ -11010,9 +11017,9 @@ await t("★ `&chat` responde que não existe (comando desconhecido)", async () 
   enviados.length = 0;
   await silencio(() => c.emitAll("messageCreate", msg("&chat oi judy")));
   assert.match(titulos(), /Comando desconhecido|Unknown command/);
-  assert.doesNotMatch(titulos(), /Judy|desligada/);
+  assert.doesNotMatch(titulos(), /(?:Judy|o bot|the bot|el bot)|desligada/);
 });
-await t("★ mencionar a Judy não dispara conversa", async () => {
+await t("★ mencionar o bot não dispara conversa", async () => {
   enviados.length = 0;
   await silencio(() => c.emitAll("messageCreate", msg("<@BOT> oi, tudo bem?", ["BOT"])));
   assert.equal(enviados.length, 0, titulos());
@@ -11206,7 +11213,7 @@ await t("outro servidor: o `&tutorial ia` vira só a moderação por IA", async 
   // (31 out 2026, P2) o &modia saiu: a moderação por IA é a dos temas do sentinela — a página dela, e nada da conversa
   assert.match(s, /📖 Ajuda — &automod › sentinela › assuntos/);
   assert.match(s, /a IA lê o fio/);
-  assert.doesNotMatch(s, /chat livre|&config ia|ela conversa|Judy/);
+  assert.doesNotMatch(s, /chat livre|&config ia|ela conversa|(?:Judy|o bot|the bot|el bot)/);
 });
 
 console.log(`\nIA SÓ NA CASA (16 out): ${ok} ok, ${falhou} falha(s)`);
@@ -11431,7 +11438,7 @@ const t = async (nome, fn) => {
 
 const GOOBY = "01KH9SJYWVD7XAHJ28TP0YP4Q1";
 const roles = new Map([[GOOBY, { name: "Le Gooby", rank: 9 }], ["01KH9SJYWVD7XAHJ28TP0YP4Q2", { name: "Controle", rank: 9 }],
-  ["01KH9SJYWVD7XAHJ28TP0YP4Q3", { name: "VIP", rank: 9 }], ["01KH9SJYWVD7XAHJ28TP0YP4Q4", { name: "VIP Gold", rank: 9 }], ["RBOT", { name: "Judy", rank: 1 }]]);
+  ["01KH9SJYWVD7XAHJ28TP0YP4Q3", { name: "VIP", rank: 9 }], ["01KH9SJYWVD7XAHJ28TP0YP4Q4", { name: "VIP Gold", rank: 9 }], ["RBOT", { name: "Bot", rank: 1 }]]);
 const env = [];
 const silencio = async (fn) => { const o = [console.log, console.info, console.warn, console.error]; console.log = console.info = console.warn = console.error = () => {}; try { return await fn(); } finally { [console.log, console.info, console.warn, console.error] = o; } };
 await silencio(() => import("./main.js"));
@@ -11543,7 +11550,7 @@ const cores = await import("./modulos/core/cores.js");
 const db = await import("./modulos/core/db.js");
 const c = globalThis.__client;
 await silencio(() => c.emitAll("ready"));
-const tirados = [];   // reações que a Judy tirou: "canal/mensagem/emoji/quem"
+const tirados = [];   // reações que o bot tirou: "canal/mensagem/emoji/quem"
 c.api.delete = async (rota, corpo) => { tirados.push(`${decodeURIComponent(rota)}|${corpo?.user_id}`); return {}; };
 
 let ok = 0, falhou = 0;
@@ -11790,7 +11797,7 @@ const quieto = async (fn) => { const o = [console.log, console.info, console.war
 await quieto(() => import("./main.js"));
 const jogos = await import("./modulos/ferramentas/jogos.js");
 const c = globalThis.__client;
-c.user.id = "01KJGJ0DY00000000000000000";   // um ID de verdade (dá para marcar a Judy)
+c.user.id = "01KJGJ0DY00000000000000000";   // um ID de verdade (dá para marcar o bot)
 await quieto(() => c.emitAll("ready"));
 // IDs no alfabeto do ULID (sem I, L, O, U) e com 26 caracteres: a menção só vale assim
 const id26 = (x) => ("01KJG" + x).padEnd(26, "0");
@@ -11872,11 +11879,11 @@ await t("sem nível é o médio; nível desconhecido ensina o uso; em inglês, `
 });
 
 console.log("\n── jogo da velha ──");
-await t("a Judy fecha a linha dela, senão fecha a sua, senão pega o meio", () => {
+await t("o bot fecha a linha dela, senão fecha a sua, senão pega o meio", () => {
   const X = 0, O = 1, _ = null;
-  assert.equal(jogos.jogadaDaJudy([O, O, _, X, X, _, _, _, _], O), 2, "ganha");
-  assert.equal(jogos.jogadaDaJudy([X, X, _, _, O, _, _, _, _], O), 2, "bloqueia");
-  assert.equal(jogos.jogadaDaJudy([X, _, _, _, _, _, _, _, _], O), 4, "meio");
+  assert.equal(jogos.jogadaDoBot([O, O, _, X, X, _, _, _, _], O), 2, "ganha");
+  assert.equal(jogos.jogadaDoBot([X, X, _, _, O, _, _, _, _], O), 2, "bloqueia");
+  assert.equal(jogos.jogadaDoBot([X, _, _, _, _, _, _, _, _], O), 4, "meio");
   assert.equal(jogos.resultado([X, X, X, O, O, _, _, _, _]), X);
   assert.equal(jogos.resultado([X, O, X, X, O, O, O, X, X]), "empate");
   assert.equal(jogos.resultado([X, O, _, _, _, _, _, _, _]), null);
@@ -11911,18 +11918,18 @@ await t("a vitória aparece no tabuleiro", async () => {
   await reagir(m, "6️⃣", ANA); await reagir(m, "6️⃣", BIA);
   assert.equal(m.edicoes.length, fim, "depois da vitória, casa livre também não vale");
 });
-await t("contra a Judy (sem ninguém): ela responde na hora, e bloqueia", async () => {
+await t("contra o bot (sem ninguém): ela responde na hora, e bloqueia", async () => {
   const [m] = await diz(ANA, "&entretenimento velha");
-  assert.match(m.desc, /\*\*Ana\*\* ❌ × ⭕ \*\*Judy\*\*/);
+  assert.match(m.desc, /\*\*Ana\*\* ❌ × ⭕ \*\*Bot\*\*/);
   await reagir(m, "1️⃣", ANA);
-  assert.equal(linhasDoTab(m), "❌2️⃣3️⃣\n4️⃣⭕6️⃣\n7️⃣8️⃣9️⃣", "a Judy pegou o meio");
+  assert.equal(linhasDoTab(m), "❌2️⃣3️⃣\n4️⃣⭕6️⃣\n7️⃣8️⃣9️⃣", "o bot pegou o meio");
   assert.match(tela(m).desc, /Vez de \*\*Ana\*\*/);
   await reagir(m, "2️⃣", ANA);
   assert.equal(linhasDoTab(m), "❌❌⭕\n4️⃣⭕6️⃣\n7️⃣8️⃣9️⃣", "bloqueou o 3");
 });
-await t("marcar a Judy também é jogar contra ela; contra si mesmo, não", async () => {
+await t("marcar o bot também é jogar contra ela; contra si mesmo, não", async () => {
   let [m] = await diz(ANA, `&entretenimento velha <@${c.user.id}>`);
-  assert.match(m.desc, /× ⭕ \*\*Judy\*\*/);
+  assert.match(m.desc, /× ⭕ \*\*Bot\*\*/);
   [m] = await diz(ANA, `&entretenimento velha <@${ANA}>`);
   assert.match(m.desc, /Contra você mesmo não dá/);
   assert.equal(m.reacoes.length, 0);
@@ -11931,7 +11938,7 @@ await t("em inglês e em espanhol: `tictactoe`, `tateti`, `buscaminas`; e `&velh
   let [m] = await diz(ANA, `&fun tictactoe <@${BIA}>`);
   assert.match(m.titulo, /Jogo da velha/);
   [m] = await diz(ANA, "&entretenimiento tateti");
-  assert.match(m.desc, /× ⭕ \*\*Judy\*\*/);
+  assert.match(m.desc, /× ⭕ \*\*Bot\*\*/);
   [m] = await diz(ANA, "&entretenimiento buscaminas facil");
   assert.match(m.conteudo, /6×6/);
   const r = tudo(await diz(ANA, "&campominado"));
@@ -11981,7 +11988,7 @@ process.exit(falhou ? 1 : 0);
 // Cada bloco trava um erro que aconteceu (ou quase) ao fazer a privacidade, as
 // novidades, as cores e os jogos — para não voltar num pacote futuro:
 //   1. o banco que já existe: as migrações só apagam a memória antiga da IA, uma vez
-//   2. a limpeza de servidor que saiu nunca apaga um servidor em que a Judy está
+//   2. a limpeza de servidor que saiu nunca apaga um servidor em que o bot está
 //   3. config salva antes do P1 (sem os campos novos): tudo desligado, nada quebra
 //   4. o exclusivo das cores tira a reação antiga mesmo quando o evento não traz o canal
 //   5. as telas novas em inglês e espanhol sem palavra em português
@@ -12099,7 +12106,7 @@ await t("★ e as próximas subidas não mexem em nada (a migração do P4 é id
 
 console.log("\n── 2. servidor que saiu ──");
 const SAIU = "01KRGSRVSA1V00000000000000", VOLTOU = "01KRGSRVV0TA00000000000000", FICA = "01KRGSRVF1CA00000000000000";
-await t("★ a limpeza de 30 dias apaga só o servidor que saiu — o marcado em que a Judy ESTÁ não perde nada, e a marca sai", () => {
+await t("★ a limpeza de 30 dias apaga só o servidor que saiu — o marcado em que o bot ESTÁ não perde nada, e a marca sai", () => {
   const d = db.getDb();
   for (const s of [SAIU, VOLTOU, FICA]) ajuda.preencher(d, s);
   const antes = ajuda.contar(d);
@@ -12119,7 +12126,7 @@ await t("★ a limpeza de 30 dias apaga só o servidor que saiu — o marcado em
     if (!d.prepare(`PRAGMA table_info(${tab})`).all().some((x) => x.name === "serverId") && !["servidores_saida", "rss_vistos"].includes(tab)) assert.equal(depois[tab], n, tab);
   }
 });
-await t("e a subida passa ao limpador os servidores em que a Judy está", () => {
+await t("e a subida passa ao limpador os servidores em que o bot está", () => {
   const src = fs.readFileSync("main.js", "utf8");
   assert.match(src, /limparServidoresQueSairam\(Date\.now\(\), retencao\.DIAS_APOS_SAIDA, presentes\)/);
   assert.match(src, /const presentes = client\.servers\?\.size \? \[\.\.\.client\.servers\.keys\(\)\] : null;/);
@@ -12187,7 +12194,7 @@ await t("e as telas novas abrem nele sem erro", async () => {
   assert.doesNotMatch(r, /atualizacoes/); assert.match(r, /🔴 \*\*relatorio\*\*/);
   assert.match(tudo(await diz(ANA, "&xp sair")), /XP/);
   const priv = tudo(await diz(ANA, "&privacidade"));
-  assert.match(priv, /Sua privacidade com a Judy/); assert.doesNotMatch(priv, /Memória da conversa/, "(P4) a memória do chat saiu");
+  assert.match(priv, /Sua privacidade com o bot/); assert.doesNotMatch(priv, /Memória da conversa/, "(P4) a memória do chat saiu");
 });
 await t("e o `&acesso livre` funciona nele (a lista nasce na hora)", async () => {
   assert.match(tudo(await diz(ANA, "&entretenimento sorte", CB)), /Aqui não/);
@@ -12397,7 +12404,7 @@ function servidor(sid) {
   const pessoa = (uid, nome, staff) => ({ id: { server: sid, user: uid }, roles: [], hasPermission: () => staff, user: { id: uid, username: nome }, nickname: nome, joinedAt: new Date(0), edit: async () => {}, kick: async () => {} });
   const dono = pessoa(U1, "Dono", true), fulano = pessoa(U2, "Fulano", false), ana = pessoa(U3, "Ana", false);
   const cargo = (n, rank) => ({ name: n, rank, permissions: { a: 0, d: 0 } });
-  const roles = new Map([[ROLE_BOT, cargo("Judy", 1)], [ROLE_VIP, cargo("VIP", 9)],
+  const roles = new Map([[ROLE_BOT, cargo("Bot", 1)], [ROLE_VIP, cargo("VIP", 9)],
     ...["Moderador", "Moderator", "Membro", "Member", "Le Gooby", "Jogos", "Games", "Staff"].map((n, i) => [ulid("cargo-" + n), cargo(n, 10 + i)])]);
   const server = { id: sid, ownerId: U1, name: "Teste", roles, channels: [canal, ...extras], channelIds: new Set([canal.id, ...extras.map((x) => x.id)]),
     member: { roles: [ROLE_BOT] }, havePermission: () => true,
@@ -12698,7 +12705,7 @@ for (const [k, onde] of exemplos) {
 }
 // (21 out 2026, etapa 4b) os mesmos exemplos do português, num servidor em espanhol: o
 // comando é o mesmo (o nome interno vale em qualquer servidor) e a resposta é o que quem
-// usa a Judy em espanhol vê. É daqui que sai a medida do que ainda responde em inglês.
+// usa o bot em espanhol vê. É daqui que sai a medida do que ainda responde em inglês.
 const execucoesEs = [];
 for (const x of execucoes.filter((e) => e.lang === "pt")) {
   const sid = await servidorNovo("es");
@@ -13515,7 +13522,7 @@ await t(`servidor em espanhol: as ${ajudaReg.COMANDOS_COM_AJUDA.length} páginas
   // (31 out 2026, P2) a página do log (agora `&config › log`) traz os eventos na própria página, em
   // espanhol, em vez de um subtema à parte — e diz que as novidades vão sempre ao log
   assert.match(logEs, /\*\*Eventos:\*\* `sanciones` · `miembros` \(entradas\/salidas\) · `mensajes` \(borrados\/editados\) · `roles` · `comandos`/);
-  assert.match(logEs, /Las \*\*novedades de Judy\*\* van siempre a este canal\./);
+  assert.match(logEs, /Las \*\*novedades del bot\*\* van siempre a este canal\./);
 });
 await t("a marca de \"texto pronto\" nunca chega à tela, em idioma nenhum", () => {
   for (const l of ["pt", "en", "es"]) assert.equal(aliasesMod.exibir(aliasesMod.marcarTraduzido("`&limpar tudo` aqui"), l), "`&limpar tudo` aqui", l);
@@ -13704,7 +13711,7 @@ process.exit(falhou ? 1 : 0);
 // privacidade-20out — a memória da IA com consentimento (P1, 20 out 2026)
 // ════════════════════════════════════════════════════════════════════════════
 // As regras do Stoat proíbem juntar dado pessoal sem consentimento, e as
-// políticas novas para bots pedem opt-in. A Judy observava TODA mensagem e
+// políticas novas para bots pedem opt-in. O bot observava TODA mensagem e
 // guardava fatos de todo mundo; qualquer um mapeava e lia o perfil de outra
 // pessoa. Cada bloco falha com o código de antes.
 SUITES["privacidade-20out"] = async () => {
@@ -13790,7 +13797,7 @@ await t("`&privacidade apagar` pede código; com o código certo apaga XP e sald
   void eco;
 });
 
-console.log("\n── P2: o servidor de onde a Judy saiu ──");
+console.log("\n── P2: o servidor de onde o bot saiu ──");
 await t("saiu (serverLeave): conta 30 dias; voltou (serverCreate) antes: nada é apagado", async () => {
   const OUT = "01KPRIV000000000000000OUT1";
   db.gravarConfig(OUT, { language: "pt" });
@@ -13822,7 +13829,7 @@ await t("depois de 30 dias, TUDO do servidor some (config, XP, punições, ticke
   assert.equal(B.prepare("SELECT COUNT(*) n FROM rss_vistos WHERE feedId = ?").get(feedOut).n, 0, "as notícias vistas do feed apagado");
   assert.equal(reten.saidaDe(OUT), null);
 });
-await t("na subida: servidor com config onde a Judy não está entra na contagem; o que está, sai dela", () => {
+await t("na subida: servidor com config onde o bot não está entra na contagem; o que está, sai dela", () => {
   const LONGE = "01KPRIV000000000000000LONG";
   db.gravarConfig(LONGE, { language: "pt" });
   reten.marcarSaida(SID);
@@ -13859,7 +13866,7 @@ await t("o ID do Stoat sai no log como pseudônimo estável (o conteúdo fica) �
   // (31 out 2026, P1) o painel do dono só abre na DM ou no servidor do relatório
   // (P4, 2 nov 2026) antes: num servidor qualquer, "Aqui não"; no servidor do relatório, abria. agora: em servidor
   // nenhum — só a linha da DM (o main.js barra) —, e o pseudônimo sai na DM
-  const LINHA_DM = /^🔒 (Use na DM com a Judy|Use it in your DM with Judy)\.$/m;
+  const LINHA_DM = /^🔒 (Use na DM com o bot|Use it in your DM with the bot)\.$/m;
   assert.match(await diz("DONO", `&servidores pseudonimo ${ID1}`), LINHA_DM);
   const relAntes = process.env.RELATORIO_SERVIDOR;
   process.env.RELATORIO_SERVIDOR = SID;
@@ -13944,7 +13951,7 @@ await t("`&log relatorio on|off`: começa desligado; ligado, o servidor entra no
   assert.equal(storeP.configDoServidor(SID).relatorioDono, false);
 });
 
-console.log("\n── P5: as novidades da Judy no canal de log ──");
+console.log("\n── P5: as novidades do bot no canal de log ──");
 await t("a lista de novidades: ids únicos, a mais nova primeiro, cada uma nos três idiomas", async () => {
   const nov = await import("./modulos/ferramentas/novidades.js");
   const ids = nov.NOVIDADES.map((n) => n.id);
@@ -13988,7 +13995,7 @@ await t("na subida: a 1ª vez só grava a marca; depois, anuncia o que é novo n
   const r = await nov.anunciar(base);
   assert.deepEqual(r, { enviados: 2, novas: 2 });
   assert.deepEqual(enviados.map((x) => x[0]), ["CA", "CB"], "o canal de outro servidor (CC) nunca");
-  assert.match(enviados[0][1].title, /Novedades de Judy/);
+  assert.match(enviados[0][1].title, /Novedades del bot/);
   assert.match(enviados[0][1].description, /tercera es[\s\S]*segunda es/);
   assert.doesNotMatch(enviados[0][1].description, /actualizaciones off/, "sem o rodapé de desligar (não há mais opção)");
   assert.match(enviados[1][1].description, /terceira pt[\s\S]*segunda pt/);
@@ -14002,7 +14009,7 @@ await t("`&log atualizacoes`: sai da tela do &log e não muda nada — as novida
   const storeP = await import("./modulos/core/config-store.js");
   assert.doesNotMatch(await diz("DONO", "&log"), /atualizacoes/);
   const antes = JSON.stringify(storeP.configDoServidor(SID).log);
-  assert.match(await diz("DONO", "&log atualizacoes off"), /As novidades da Judy vão sempre ao canal de log/);
+  assert.match(await diz("DONO", "&log atualizacoes off"), /As novidades do bot vão sempre ao canal de log/);
   assert.equal(JSON.stringify(storeP.configDoServidor(SID).log), antes, "nada foi gravado");
 });
 
@@ -14179,7 +14186,7 @@ await t("`confirmar` cria cargos, canais e categorias — e reaproveita o que j�
   assert.ok(!A.chamadas.some(([k]) => /^apagou/.test(k)), "nada pode ser apagado quando dá certo");
   assert.match(A.tudo(), /Servidor montado/);
 });
-await t("as permissões: regras só a staff escreve; registro só a staff (e a Judy, pelo cargo Bots) vê", async () => {
+await t("as permissões: regras só a staff escreve; registro só a staff (e o bot, pelo cargo Bots) vê", async () => {
   const staff = A.cargoPorNome("Moderação"), bots = A.cargoPorNome("Bots");
   const regras = A.canalPorNome("regras"), registro = A.canalPorNome("registro"), geral = A.canalPorNome("off-topic");
   assert.equal(BigInt(regras.perms.default.deny), PERM.SendMessage);
@@ -14189,7 +14196,7 @@ await t("as permissões: regras só a staff escreve; registro só a staff (e a J
   assert.ok(BigInt(registro.perms[bots].allow) & PERM.ViewChannel);
   assert.ok(BigInt(registro.perms[staff].allow) & PERM.ViewChannel);
   assert.deepEqual(geral.perms, {}, "canal comum não ganha permissão nenhuma");
-  assert.ok(A.bot.roles.includes(bots), "a Judy ganhou o cargo Bots");
+  assert.ok(A.bot.roles.includes(bots), "o bot ganhou o cargo Bots");
 });
 await t("o cargo da staff ganha as permissões de moderação no servidor", () => {
   const p = A.chamadas.find(([k, n]) => k === "perm-cargo" && n === "Moderação")[2];
@@ -14384,7 +14391,7 @@ if (falhou) process.exitCode = 1;
 //     sem escolha, desligados — menos os da casa (pelo id em SERVIDOR)
 //   • cada pessoa pode pedir silêncio (`&chat sair`)
 //   • a porta anti-abuso antes do modelo (ritmo, repetição, conteúdo)
-//   • a Judy responde na língua de quem escreveu
+//   • o bot responde na língua de quem escreveu
 // ══════════════════════════════════════════════════════════════════════════════
 SUITES["ia-por-servidor-21out"] = async () => {
 const fs = (await import("node:fs")).default;
@@ -14466,7 +14473,7 @@ await t("★ &help: a privacidade no começo; o whitelist cita os canais; nada d
   assert.match(await ver(PT, "DONO", "&help"), /🚀 \*\*Começar\*\* — [^\n]*`&privacidade`/);
   assert.match(await ver(EN, "DONO", "&help"), /`&privacy`/);
   assert.match(await ver(ESS, "DONO", "&help"), /`&privacidad`/);
-  assert.match(await ver(PT, "DONO", "&help comecar"), /`&privacidade`[^\n]*o que a Judy guarda sobre você/);
+  assert.match(await ver(PT, "DONO", "&help comecar"), /`&privacidade`[^\n]*o que o bot guarda sobre você/);
   assert.match(await ver(PT, "DONO", "&help automod"), /whitelist/);
   const ajudaDe = async (S, autor) => { let s = await ver(S, autor, "&help privacidade"); for (const g of ["comecar", "proteger", "personalizar", "diversao", "diagnostico"]) s += await ver(S, autor, `&help ${g}`); return s; };
   for (const S of [PT, EN, ESS]) {
@@ -14482,14 +14489,14 @@ await t("★ &help: sem voz liberada, o cabeçalho \"Voz\" não fica sozinho (pt
     assert.doesNotMatch(r, /`&(entrar|musica)/);
   }
 });
-await t("★ &tutorial: o guia não diz mais que a Judy conversa; permissões e canais com o wizard; nada do `&chat`", async () => {
+await t("★ &tutorial: o guia não diz mais que o bot conversa; permissões e canais com o wizard; nada do `&chat`", async () => {
   const guia = await ver(PT, "DONO", "&tutorial");
-  assert.doesNotMatch(guia, /Judy conversa|Judy chats/);
+  assert.doesNotMatch(guia, /(?:Judy|o bot|the bot|el bot) conversa|(?:Judy|o bot|the bot|el bot) chats/);
   assert.match(guia, /`&assistente` — configuração guiada/);
   assert.match(await ver(PT, "DONO", "&tutorial permissoes"), /`ManagePermissions` — mexer nas permissões de canais e cargos \(`&assistente servidor`\)/);
   assert.match(await ver(PT, "DONO", "&tutorial canais"), /Servidor novo\? `&assistente servidor` cria cargos e canais já nos 3 tipos/);
-  assert.doesNotMatch(await ver(EN, "DONO", "&tutorial"), /Judy chats/);
-  assert.doesNotMatch(await ver(ESS, "DONO", "&tutorial"), /Judy conversa/);
+  assert.doesNotMatch(await ver(EN, "DONO", "&tutorial"), /(?:Judy|o bot|the bot|el bot) chats/);
+  assert.doesNotMatch(await ver(ESS, "DONO", "&tutorial"), /el bot conversa/);
   assert.match(await ver(ESS, "DONO", "&tutorial canais"), /¿Servidor nuevo\? `&asistente servidor` crea roles y canales/);
   for (const [S, cmd] of [[PT, "&tutorial"], [EN, "&tutorial"], [ESS, "&tutorial"], [PT, "&tutorial permissoes"]]) assert.doesNotMatch(await ver(S, "DONO", cmd), /`&chat[ `]/);
   // `&tutorial ia`: a IA que sobrou é a dos temas do sentinela
@@ -14520,7 +14527,7 @@ await t("★ &sobre (o &info): a IA da moderação, nos três idiomas — nada d
     assert.match(await ver(PT, "DONO", "&sobre"), /🟢 \*\*IA da moderação\*\* — confirma os temas proibidos · olha imagens e fotos de perfil/);
     assert.match(await ver(EN, "DONO", "&info"), /🟢 \*\*Moderation AI\*\* — confirms banned topics · looks at images and profile pictures/);
     assert.match(await ver(ESS, "DONO", "&sobre"), /🟢 \*\*IA de la moderación\*\* — confirma los temas prohibidos · mira imágenes y fotos de perfil/);
-    for (const S of [PT, EN, ESS]) assert.doesNotMatch(await ver(S, "DONO", "&sobre"), /IA \(Judy\)|AI \(Judy\)|conversa|chat,|web search|busca na web/);
+    for (const S of [PT, EN, ESS]) assert.doesNotMatch(await ver(S, "DONO", "&sobre"), /IA \((?:Judy|o bot|the bot|el bot)\)|AI \((?:Judy|o bot|the bot|el bot)\)|conversa|chat,|web search|busca na web/);
   } finally { delete process.env.LLM_MODEL_VISAO; }
 });
 await t("★ guarda: nenhum texto em inglês de um tr/T(pt, en, es) chama ajudante pedindo \"es\"", async () => {
@@ -16339,8 +16346,8 @@ await t("★ `&privacidade status`: ninguém vê endereço, modelo nem SearXNG n
     saidas.length = 0;
     await quieto(() => priv.cmdPrivacidade(msgDe(quem, "&privacidade status"), ["status"], ctxDe()));
     const txt = saidas.join("\n");
-    assert.match(txt, /Sua privacidade com a Judy[\s\S]*O que ela guarda sobre você/, quem);
-    assert.doesNotMatch(txt, /Conversa com a Judy|Memória da conversa|llm\.p1|modelo-secreto|SearXNG|Servidor:\*\*|LLM_|IA_MODO/, quem);
+    assert.match(txt, /Sua privacidade com o bot[\s\S]*O que ele guarda sobre você/, quem);
+    assert.doesNotMatch(txt, /Conversa com o bot|Memória da conversa|llm\.p1|modelo-secreto|SearXNG|Servidor:\*\*|LLM_|IA_MODO/, quem);
   }
 });
 await t("★ voz e música: o erro na tela não tem nome de variável (antes: VOZ_ATIVA, TTS_SERVIDORES, SPOTIFY_ID, MUSICA_COOKIES…)", async () => {
@@ -16675,13 +16682,13 @@ await t("★ assuntosEmAlta: o mesmo assunto em 3 fontes diferentes; 2 fontes ou
 await t("separarUrgentes: CVE crítica e termo saem na hora; 3 fontes puxam também o que já esperava na fila; o resto espera", () => {
   const novos = [
     { feedId: 1, titulo: "CVE-2026-0001 critical bug" },
-    { feedId: 2, titulo: "Lançamento do Judy 2.0" },
+    { feedId: 2, titulo: "Lançamento do Zebra 2.0" },
     { feedId: 3, titulo: "Apagão deixa Madrid sem energia" },
     { feedId: 4, titulo: "Receita de bolo" },
   ];
   const fila = [{ _id: 10, feedId: 5, titulo: "Madrid sofre apagão de energia" }, { _id: 11, feedId: 6, titulo: "Energia volta após apagão em Madrid" }];
-  const r = rss.separarUrgentes(novos, fila, ["judy"]);
-  assert.deepEqual(r.urgentes.map((x) => x.motivo).sort(), ["cve", "fontes", "fontes", "fontes", "termo:judy"]);
+  const r = rss.separarUrgentes(novos, fila, ["zebra"]);
+  assert.deepEqual(r.urgentes.map((x) => x.motivo).sort(), ["cve", "fontes", "fontes", "fontes", "termo:zebra"]);
   assert.deepEqual(r.comuns.map((x) => x.titulo), ["Receita de bolo"]);
   assert.deepEqual(r.tirarDaFila.sort(), [10, 11]);
 });
@@ -16806,9 +16813,9 @@ await t("★ `&rss horario 13:00 Madrid`: a hora é a de Madrid (antes valia o f
   delete cfgR.rss.fuso; cfgR.rss.horario = "20:00";
 });
 await t("`&rss urgente <termo>` liga e desliga o termo (literal, até 40 caracteres, teto de 20)", async () => {
-  await rss.cmdRss(msgR, ["urgente", "Judy"], ctxR);
-  assert.deepEqual(cfgR.rss.urgentes, ["Judy"]);
-  await rss.cmdRss(msgR, ["urgente", "judy"], ctxR);
+  await rss.cmdRss(msgR, ["urgente", "Zebra"], ctxR);
+  assert.deepEqual(cfgR.rss.urgentes, ["Zebra"]);
+  await rss.cmdRss(msgR, ["urgente", "zebra"], ctxR);
   assert.deepEqual(cfgR.rss.urgentes, []);
   await rss.cmdRss(msgR, ["urgente", "x".repeat(41)], ctxR);
   assert.match(textoDe(telaR.at(-1)), /^❌ Termo de até 40 caracteres\./);
@@ -17572,7 +17579,7 @@ await t("`&log atualizacoes` não liga nem desliga nada: diz que as novidades v�
 });
 await t("★ `&config` sozinho: a tela inteira (com o que faltava), só para quem tem ManagePermissions", async () => {
   const r = await dizTudo(OUTRO, "&config");
-  assert.doesNotMatch(r, /IA \(Judy\)|Conversa com a Judy|Comentário espontâneo/, "(P4) a seção do chat IA saiu");
+  assert.doesNotMatch(r, /IA \(el bot\)|Conversa com o bot|Comentário espontâneo/, "(P4) a seção do chat IA saiu");
   for (const x of ["Relatório anônimo de ataques", "canal lido em voz", "livres em qualquer canal", "staff ignora a restrição", "Regras e FAQ", "staff isenta", "todas as contas"]) assert.ok(r.includes(x), x);
   assert.match(await diz(ANA, "&config"), /ManagePermissions/);
 });
@@ -17582,7 +17589,7 @@ await t("★ `&help xp` / `&help automod`: a página do comando (antes: o grupo)
   const idx = await diz(OUTRO, "&help");
   assert.match(idx, /📋 Ajuda/); assert.match(idx, /`&config`/); assert.doesNotMatch(idx, /`&servidores`/, "o grupo do dono só para o dono");
   // (2 nov 2026, P4) antes: o `&help` do dono num servidor listava `&servidores`. agora: num servidor o dono vê a ajuda
-  // da staff (sem os comandos só dele); o grupo dele aparece só na DM com a Judy, onde esses comandos rodam
+  // da staff (sem os comandos só dele); o grupo dele aparece só na DM com o bot, onde esses comandos rodam
   const idxDonoSrv = await diz(DONO, "&help");
   assert.match(idxDonoSrv, /📋 Ajuda/); assert.match(idxDonoSrv, /`&config`/);
   assert.doesNotMatch(idxDonoSrv, /`&servidores`|`&caso`/, "num servidor o dono vê a ajuda da staff");
@@ -17621,7 +17628,7 @@ await t("★ `&servidores palavras` e `&servidores aviso`: só o dono; prévia, 
   try {
     // (12 nov 2026, P7 — comandos C6, decisão do dono de 2 nov) antes: /Só o dono do bot/; agora: comando desconhecido, sem falar do dono
     { const r = await diz(OUTRO, "&servidores palavras"); assert.match(r, RE_DESCONHECIDO); assert.doesNotMatch(r, RE_FALA_DE_DONO); }
-    // (P4, 2 nov 2026) antes: o dono usava no servidor do relatório. agora: só na DM com a Judy — no servidor, até no
+    // (P4, 2 nov 2026) antes: o dono usava no servidor do relatório. agora: só na DM com o bot — no servidor, até no
     // do relatório, só a linha da DM
     const dmP4 = { ...canal(U(990)), serverId: undefined, type: "DirectMessage" };
     const dizDM = async (autor, conteudo) => {
@@ -17630,11 +17637,11 @@ await t("★ `&servidores palavras` e `&servidores aviso`: só o dono; prévia, 
         mentionIds: [], createdAt: new Date(), author: { id: autor, username: autor, bot: false }, replyIds: [], attachments: [] }), new Promise((r) => setTimeout(r, 6000))]));
       return saidas.join("\n");
     };
-    assert.match(await diz(DONO, "&servidores palavras"), /^🔒 (Use na DM com a Judy|Use it in your DM with Judy)\.$/m);
+    assert.match(await diz(DONO, "&servidores palavras"), /^🔒 (Use na DM com o bot|Use it in your DM with the bot)\.$/m);
     assert.match(await dizDM(DONO, "&servidores palavras"), /Tentadas e inexistentes[\s\S]*Nunca usados/);
     const sp = await import("./modulos/moderacao/servidores.js");
     const previa = await dizDM(DONO, "&servidores aviso Manutenção às 22h @everyone");
-    assert.match(previa, /Aviso do dono da Judy/); assert.match(previa, /Manutenção às 22h/);
+    assert.match(previa, /Aviso do dono do bot/); assert.match(previa, /Manutenção às 22h/);
     const [msgId] = [...sp._avisosPendentes.keys()].slice(-1);
     logc.enviados.length = 0;
     assert.equal(await sp.aoReagirAviso(msgId, OUTRO, "✅", { client: c, criarContexto: () => ({ sendEmbed: async () => {} }) }), true);
@@ -17651,7 +17658,7 @@ await t("★ (P4) `&assistente ia`, `&setup ai`, `&chat off` e `&config ia chat 
   try {
     for (const cmd of ["&assistente ia off", "&setup ai on", "&chat off", "&config ia chat on"]) {
       const r = await diz(OUTRO, cmd);
-      assert.doesNotMatch(r, /Conversa com a Judy/, cmd);
+      assert.doesNotMatch(r, /Conversa com o bot/, cmd);
       assert.equal(store.configDoServidor(SID).ia, undefined, cmd);
     }
     assert.match(await diz(OUTRO, "&chat off"), /Comando desconhecido/);
@@ -17843,7 +17850,7 @@ await t("★ de ponta a ponta: `&chat sair` e `&personalidade` são comando desc
   for (const cmd of ["&chat sair", "&chat oi judy", "&ia status", "&personalidade", "&personality set x"]) {
     const r = await S.diz("ANA", cmd);
     assert.match(r, /Comando desconhecido/, cmd);
-    assert.doesNotMatch(r, /Judy não conversa|desligada|personalidade/, cmd);
+    assert.doesNotMatch(r, /(?:Judy|o bot|the bot|el bot) não conversa|desligada|personalidade/, cmd);
   }
   assert.match(await S.diz("ANA", "&xp sair"), /🚪 Fora do XP neste servidor/);
   assert.equal(db.xpFora(S.sid, "ANA"), true);
@@ -17858,8 +17865,8 @@ const P = (autor, args, sid = U(11), extra = {}) => { embeds.length = 0; return 
 await t("★ status: o que é guardado (as mesmas contas do apagar), sem dica de comando sobrando nem endereço/modelo — e nada da conversa", async () => {
   await P("ANA", []);
   const s = ultimo();
-  assert.match(s, /Sua privacidade com a Judy[\s\S]*XP neste servidor: \*\*0\*\*[\s\S]*O que ela guarda sobre você[\s\S]*XP e nível: \*\*0\*\*[\s\S]*Política de privacidade/);
-  assert.doesNotMatch(s, /`&privacidade|`&xp|llm\.p2|LLM_|SEARXNG|Memória da conversa|Conversa com a Judy|Fio da conversa|Gentileza|memória da IA/);
+  assert.match(s, /Sua privacidade com o bot[\s\S]*XP neste servidor: \*\*0\*\*[\s\S]*O que ele guarda sobre você[\s\S]*XP e nível: \*\*0\*\*[\s\S]*Política de privacidade/);
+  assert.doesNotMatch(s, /`&privacidade|`&xp|llm\.p2|LLM_|SEARXNG|Memória da conversa|Conversa com o bot|Fio da conversa|Gentileza|memória da IA/);
   await P("ANA", ["status"]);
   assert.equal(ultimo(), s, "`status` é a mesma tela");
 });
@@ -20071,13 +20078,13 @@ await t("★ PRIVACIDADE.md (staff): casos duvidosos com a staff (14 dias; julga
   // (24 nov 2026, P8) antes: "exceto os casos duvidosos com a staff, a amostra do dono e a segunda análise". agora: só os da staff e o silêncio
   for (const re of [/Nada disso vai para o banco, exceto os casos duvidosos com a staff \(ver a linha acima\) e o silêncio por causa do perfil/, /None of it goes to the database, except the doubtful cases with the staff \(see the row above\) and the timeout because of the profile/, /Nada de esto va a la base de datos, salvo los casos dudosos con el staff \(ver la fila de arriba\) y el silencio por el perfil/,
     // os comandos só do dono do bot só funcionam na DM (P8: sem o `&caso`, que saiu)
-    /Os comandos do dono do bot \(`&servidores`, `&bateria`, `&frase`, os dele no `&banglobal` e na lista de bloqueio\) só funcionam na DM com a Judy/,
-    /The bot owner's commands \(`&servers`, `&testset`, `&phrase`, their `&globalban` and blocklist ones\) only work in the DM with Judy/,
-    /Los comandos del dueño del bot \(`&servidores`, `&bateria`, `&frase`, los suyos en `&banglobal` y en la lista de bloqueo\) solo funcionan por DM con Judy/,
+    /Os comandos do dono do bot \(`&servidores`, `&bateria`, `&frase`, os dele no `&banglobal` e na lista de bloqueio\) só funcionam na DM com o bot/,
+    /The bot owner's commands \(`&servers`, `&testset`, `&phrase`, their `&globalban` and blocklist ones\) only work in the DM with the bot/,
+    /Los comandos del dueño del bot \(`&servidores`, `&bateria`, `&frase`, los suyos en `&banglobal` y en la lista de bloqueo\) solo funcionan por DM con el bot/,
     // o que a staff decide fica no servidor e não treina; o dono recebe só a contagem
-    /O que a staff decide ensina a Judy \*\*só naquele servidor\*\* \(casos parecidos e o limiar dali\) e não treina modelo nenhum; um ban aplicado pelo ✅ entra na lista global de bans, como qualquer ban/,
-    /What the staff decides teaches Judy \*\*only on that server\*\* \(similar cases and its threshold\) and trains no model; a ban applied by the ✅ enters the global ban list, like any ban/,
-    /Lo que decide el staff le enseña a Judy \*\*solo en ese servidor\*\* \(casos parecidos y su umbral\) y no entrena ningún modelo; un ban aplicado por el ✅ entra en la lista global de bans, como cualquier ban/,
+    /O que a staff decide ensina o bot \*\*só naquele servidor\*\* \(casos parecidos e o limiar dali\) e não treina modelo nenhum; um ban aplicado pelo ✅ entra na lista global de bans, como qualquer ban/,
+    /What the staff decides teaches the bot \*\*only on that server\*\* \(similar cases and its threshold\) and trains no model; a ban applied by the ✅ enters the global ban list, like any ban/,
+    /Lo que decide el staff le enseña al bot \*\*solo en ese servidor\*\* \(casos parecidos y su umbral\) y no entrena ningún modelo; un ban aplicado por el ✅ entra en la lista global de bans, como cualquier ban/,
     /Do ✅\/❌ e da punição desfeita, o dono do bot recebe só a contagem/, /Of the ✅\/❌ and of an undone punishment, the bot owner only gets the count/, /Del ✅\/❌ y del castigo deshecho, el dueño del bot solo recibe el conteo/,
     /As punições manuais da staff não vão para o dono do bot/, /The staff's manual punishments don't go to the bot owner/, /Los castigos manuales del staff no van al dueño del bot/]) assert.match(uma, re);
   // (24 nov 2026, P8) o princípio, em destaque (um bloco de citação): nada de conteúdo ao dono, só números; nenhum conteúdo treina
@@ -20109,11 +20116,11 @@ await t("NOVIDADES: a entrada do P3a está lá, nos 3 idiomas, e o topo concorda
   // (2 nov 2026, P4) antes: o tópico do RPG ("~40% das missões") nos 3 idiomas. agora: o RPG saiu (decisão do dono), e o
   // tópico dele saiu da entrada; o resto da entrada fica
   for (const l of ["pt", "en", "es"]) { assert.doesNotMatch(p3a[l], /RPG|40%/, l); assert.equal(p3a[l].split("\n").length, 3, l); }
-  // (31 out 2026, P3a, staff) o primeiro item: o caso duvidoso vai à staff com ✅/❌ e ajusta a Judy NAQUELE servidor; nada
+  // (31 out 2026, P3a, staff) o primeiro item: o caso duvidoso vai à staff com ✅/❌ e ajusta o bot NAQUELE servidor; nada
   // da revisão do dono nem do sinal da staff
-  for (const [l, re] of [["pt", /staff do servidor recebe um alerta com ✅\/❌, e o que ela decide vale e ajusta a Judy \*\*neste servidor\*\*/],
-    ["en", /server's staff gets an alert with ✅\/❌, and what it decides counts and tunes Judy \*\*on this server\*\*/],
-    ["es", /staff del servidor recibe una alerta con ✅\/❌, y lo que decide vale y ajusta a Judy \*\*en este servidor\*\*/]]) {
+  for (const [l, re] of [["pt", /staff do servidor recebe um alerta com ✅\/❌, e o que ela decide vale e ajusta o bot \*\*neste servidor\*\*/],
+    ["en", /server's staff gets an alert with ✅\/❌, and what it decides counts and tunes the bot \*\*on this server\*\*/],
+    ["es", /staff del servidor recibe una alerta con ✅\/❌, y lo que decide vale y ajusta o bot \*\*en este servidor\*\*/]]) {
     assert.match(p3a[l].split("\n")[0], re, l);
     assert.doesNotMatch(p3a[l], /dono do bot|bot owner|dueño del bot|sinal|signal|señal/, l);
   }
@@ -21063,7 +21070,7 @@ const visao = await import("./modulos/moderacao/visao.js");
 const dono = await import("./modulos/core/dono.js");
 const rel = await import("./modulos/ferramentas/relatorio.js");
 const { REGISTRO } = await import("./modulos/comandos/index.js");
-const LINHA = /^🔒 (Use na DM com a Judy|Use it in your DM with Judy|Úsalo por DM con Judy)\.$/;
+const LINHA = /^🔒 (Use na DM com o bot|Use it in your DM with the bot|Úsalo por DM con el bot)\.$/;
 
 console.log("── 1. o inventário: o que é só do dono do bot ──");
 // (24 nov 2026, P8) antes: também o `&caso` (a amostra do dono), que saiu; no lugar dele na lista, o `&bateria` e o `&frase`
@@ -21087,12 +21094,12 @@ await t("★ todo comando do grupo \"dono\" do registro é só do dono (o MAPA e
   for (const id of doGrupo) assert.equal(visao.soDoDono(id, []), true, id);
 });
 await t("a linha da DM nos 3 idiomas, e só ela", () => {
-  for (const [language, re] of [["pt", /^🔒 Use na DM com a Judy\.$/], ["en", /^🔒 Use it in your DM with Judy\.$/], ["es", /Úsalo por DM con Judy\./]]) {
+  for (const [language, re] of [["pt", /^🔒 Use na DM com o bot\.$/], ["en", /^🔒 Use it in your DM with the bot\.$/], ["es", /Úsalo por DM con el bot\./]]) {
     const e = dono.pedirDM({ config: { language }, COR: { info: "#1" } });
     assert.match(e.description, re, language); assert.equal(e.colour, "#1"); assert.equal(e.title, undefined);
   }
 });
-await t("servidorDoArgumento: só o ID de um servidor onde a Judy está (menção, pessoa e lixo não contam)", () => {
+await t("servidorDoArgumento: só o ID de um servidor onde o bot está (menção, pessoa e lixo não contam)", () => {
   const client = { servers: new Map([[SID, { id: SID }]]) };
   assert.deepEqual(dono.servidorDoArgumento(["confirmar", SID], client), { sid: SID, server: { id: SID }, resto: ["confirmar"] });
   assert.equal(dono.servidorDoArgumento([ANA, "x", `<@${SID2}>`], client), null);
@@ -21288,7 +21295,7 @@ await t("★ na DM: os subcomandos de dono do &banglobal — os da lista sem ser
   assert.doesNotMatch(await diz(DONO, `&banglobal revisar ${SID2}`), /Qual servidor|Which server|LINHA/);
   assert.match(await diz(DONO, "&banglobal desfazer"), /Qual servidor|Which server/);
   assert.match(await diz(DONO, `&banglobal desfazer ${SID2}`), /A lista não baniu ninguém|The list banned nobody/);
-  // servidor onde a Judy não está (ou ID de pessoa): a pergunta, nada muda
+  // servidor onde o bot não está (ou ID de pessoa): a pergunta, nada muda
   assert.match(await diz(DONO, `&banglobal off ${ANA}`), /Qual servidor|Which server/);
   assert.equal(store.configDoServidor(SID2).banGlobal.modo, "imediato");
   await diz(DONO, `&banglobal esquecer ${ALVO}`);
@@ -21304,7 +21311,7 @@ await t("★ &help: na DM o dono vê o grupo dele; num servidor, não (nem as pa
   assert.doesNotMatch(await diz(DONO, "&help servidores"), /Não há ajuda|There's no help/);
   const bgSrv = await diz(DONO, "&help banglobal", "srv"), bgDM = await diz(DONO, "&help banglobal");
   assert.doesNotMatch(bgSrv, /off\|avisar\|imediato/); assert.match(bgDM, /off\|avisar\|imediato\|consenso ‹servidor›/);
-  assert.match(bgDM, /só na DM com a Judy/);
+  assert.match(bgDM, /só na DM com o bot/);
 });
 await t("★ &servidores relatorio: on/off/vazias na DM; o `canal` saiu (não grava canal nenhum); `agora` vai à DM", async () => {
   gl().relatorio = { canalId: CG, ativo: true, pularVazias: false };   // a config antiga, com o canal salvo
@@ -21352,7 +21359,7 @@ await t("★ na DM, comando que precisa de servidor responde só \"Use num servi
     assert.equal(foto(), antes, "nada mudou");
   }
   for (const [quem, cmd, re] of [[OUTRO, "&help", /📋/], [OUTRO, "&ping", /Pong/], [OUTRO, "&privacidade", /privacidade|privacy/i], [OUTRO, "&tutorial ids", /IDs/],
-    [OUTRO, "&rolar 1d6", /🎲/], [OUTRO, "&entretenimento sorte", /🥠/], [OUTRO, "&userinfo", /👤/], [OUTRO, "&sobre", /Judy/],
+    [OUTRO, "&rolar 1d6", /🎲/], [OUTRO, "&entretenimento sorte", /🥠/], [OUTRO, "&userinfo", /👤/], [OUTRO, "&sobre", /🤖 Bot/],
     // (12 nov 2026, P7 — comandos C6, decisão do dono de 2 nov) antes: /Só o dono do bot/ e /🚫/ (permissão); agora: os dois são comando desconhecido para quem não é o dono
     [OUTRO, "&servidores", RE_DESCONHECIDO], [OUTRO, "&automod debug on", RE_DESCONHECIDO],
     [DONO, "&servidores", /🌐/], [DONO, "&frase", /🧪/], [DONO, "&caso", RE_DESCONHECIDO], [DONO, "&banglobal lista", /🌐/], [DONO, "&banglobal imediato", /Qual servidor/]]) {
@@ -21693,7 +21700,7 @@ await t("★ config salva com as chaves do chat (servidor e global) abre sem ela
     const o = [console.log, console.info, console.warn]; console.log = console.info = console.warn = () => {};
     const db = await import(${JSON.stringify(process.cwd() + "/modulos/core/db.js")});
     db.abrirBanco(${JSON.stringify(ARQ)});
-    db.gravarConfig("__global__", { persona: "Você é a Judy, pirata", debug: false, debugRevisto31out: true });
+    db.gravarConfig("__global__", { persona: "Você é o bot, pirata", debug: false, debugRevisto31out: true });
     db.gravarConfig("__default__", { language: "pt" });
     db.gravarConfig("S1", { language: "pt", ia: { chat: true, imagem: true }, chatLivre: { canais: ["C1"] }, comentarioEspontaneo: { ligado: true },
       comandosDesativados: ["chat", "ping", "personalidade", "ia"], xp: { enabled: true } });
@@ -21749,19 +21756,19 @@ await t("★ &chat, &ia e &personalidade (e os nomes em inglês e espanhol) são
   }
   assert.equal(store.getGlobal().persona, undefined);
 });
-await t("★ mencionar a Judy ou responder a ela é uma mensagem como outra qualquer: ela não conversa", async () => {
-  assert.equal(await diz(ANA, `<@${BOT}> oi Judy, tudo bem? me conta uma piada`), "");
-  assert.equal(await diz(ANA, "Judy, qual é a capital da França?"), "");
+await t("★ mencionar o bot ou responder a ela é uma mensagem como outra qualquer: ela não conversa", async () => {
+  assert.equal(await diz(ANA, `<@${BOT}> oi el bot, tudo bem? me conta uma piada`), "");
+  assert.equal(await diz(ANA, "El bot, qual é a capital da França?"), "");
 });
 await t("★ `&config ia`, `&assistente ia|imagem` e `&privacidade memoria|chat|esquecer|mapear` não existem mais", async () => {
   for (const cmd of ["&config ia", "&config ia chat on"]) {
     const r = await diz(OUTRO, cmd);
-    assert.doesNotMatch(r, /Conversa com a Judy|chat livre|IA \(Judy\)/, cmd);
+    assert.doesNotMatch(r, /Conversa com o bot|chat livre|IA \((?:Judy|o bot|the bot|el bot)\)/, cmd);
     assert.equal(store.configDoServidor(SID).ia, undefined, cmd);
   }
   for (const cmd of ["&assistente ia on", "&assistente imagem on"]) {
     const r = await diz(OUTRO, cmd);
-    assert.doesNotMatch(r, /Conversa com a Judy|Geração de imagem/i, cmd);
+    assert.doesNotMatch(r, /Conversa com o bot|Geração de imagem/i, cmd);
     assert.equal(store.configDoServidor(SID).ia, undefined, cmd);
   }
   for (const cmd of ["&privacidade memoria", "&privacidade chat sair", "&privacidade esquecer tudo", "&privacidade mapear"]) {
@@ -21770,23 +21777,23 @@ await t("★ `&config ia`, `&assistente ia|imagem` e `&privacidade memoria|chat|
 });
 await t("★ o &privacidade que fica: a tela (sem memória da IA), o `&xp sair|voltar` e o apagar", async () => {
   const tela = await diz(ANA, "&privacidade");
-  assert.match(tela, /Sua privacidade com a Judy/);
-  assert.doesNotMatch(tela, /Memória|memória da IA|consentimento|perfil que a Judy|conversa/i);
+  assert.match(tela, /Sua privacidade com o bot/);
+  assert.doesNotMatch(tela, /Memória|memória da IA|consentimento|perfil que o bot|conversa/i);
   assert.match(await diz(ANA, "&xp sair"), /XP/);
   assert.match(await diz(ANA, "&xp voltar"), /XP/);
   assert.match(await diz(ANA, "&privacidade apagar"), /confirmar/);
 });
 await t("★ &help, &tutorial, &info e &debug: nada do chat; a IA aparece como a da moderação", async () => {
   const idx = await diz(OUTRO, "&help");
-  assert.doesNotMatch(idx, /`&chat|`&personalidade|`&ia\b|mencione a Judy|Conversa com a Judy/);
+  assert.doesNotMatch(idx, /`&chat|`&personalidade|`&ia\b|mencione o bot|Conversa com o bot/);
   assert.match(await diz(OUTRO, "&help chat"), /Não há ajuda para `chat`/);
   const tut = await diz(OUTRO, "&tutorial");
-  assert.doesNotMatch(tut, /a Judy conversa|`&chat|👀 da Judy|mencione/);
+  assert.doesNotMatch(tut, /o bot conversa|`&chat|👀 do bot|mencione/);
   const info = await diz(OUTRO, "&info");
   assert.match(info, /IA da moderação/); assert.doesNotMatch(info, /geração de imagens|conversa/i);
   const dbg = await diz(OUTRO, "&debug");
   assert.match(dbg, /IA da moderação/);
-  assert.doesNotMatch(dbg, /Conversa com a Judy|busca na web|geração de imagem|comentário espontâneo|SEARXNG|CHAT_SERVIDORES/i);
+  assert.doesNotMatch(dbg, /Conversa com o bot|busca na web|geração de imagem|comentário espontâneo|SEARXNG|CHAT_SERVIDORES/i);
 });
 
 console.log(`\nP4 IA: ${ok} ok, ${falhou} falha(s)`);
@@ -21842,9 +21849,9 @@ await t("★ a entrada do P4: o RPG e a conversa saíram com os dados, a IA só 
   const n = nov.NOVIDADES.find((x) => x.id === "2026-11-02-p4");
   assert.ok(n, "a entrada do P4 continua na lista");
   const RE = {
-    pt: [/O RPG e a conversa com a Judy saíram\*\*, e os dados deles foram apagados/, /A IA ficou só na moderação/, /não responde mais a menções/],
-    en: [/The RPG and chatting with Judy are gone\*\*, and their data was erased/, /AI stays only in moderation/, /no longer answers mentions/],
-    es: [/El RPG y la conversación con Judy salieron\*\*, y sus datos se borraron/, /La IA quedó solo en la moderación/, /Ya no responde a menciones/],
+    pt: [/O RPG e a conversa com o bot saíram\*\*, e os dados deles foram apagados/, /A IA ficou só na moderação/, /não responde mais a menções/],
+    en: [/The RPG and chatting with the bot are gone\*\*, and their data was erased/, /AI stays only in moderation/, /no longer answers mentions/],
+    es: [/El RPG y la conversación con el bot salieron\*\*, y sus datos se borraron/, /La IA quedó solo en la moderación/, /Ya no responde a menciones/],
   };
   for (const l of ["pt", "en", "es"]) {
     for (const re of RE[l]) assert.match(n[l], re, l);
@@ -21858,7 +21865,7 @@ await t("★ nenhuma novidade cita comando que saiu; as antigas perderam o tópi
   for (const n of nov.NOVIDADES) for (const l of ["pt", "en", "es"]) {
     assert.doesNotMatch(n[l], /\{&(game|juego|rpg|chat|ia|personalidade|personality|config\.ia|servidores\.relatorio\.(canal|aqui|assuntos))\b/, `${n.id}/${l}`);
     if (n.id === "2026-11-02-p4") continue;
-    assert.doesNotMatch(n[l], /RPG|memória da IA|AI memory|memoria de la IA|falar com a Judy|talk to Judy|hablar con Judy|sair da conversa|leave the chat|salir de la conversación/, `${n.id}/${l}`);
+    assert.doesNotMatch(n[l], /RPG|memória da IA|AI memory|memoria de la IA|falar com o bot|talk to el bot|hablar con el bot|sair da conversa|leave the chat|salir de la conversación/, `${n.id}/${l}`);
   }
   const p2 = nov.NOVIDADES.find((x) => x.id === "2026-10-31-p2"), seg = nov.NOVIDADES.find((x) => x.id === "2026-10-31-seguranca");
   for (const l of ["pt", "en", "es"]) {
@@ -21873,12 +21880,12 @@ await t("★ última atualização 2 nov 2026; o que saiu não aparece mais (cha
   // (24 nov 2026, P8) antes: 3 nov 2026; agora: 24 nov (a amostra do dono, a segunda análise e a impressão de treino saíram)
   assert.match(POL, /^_Última atualização \/ Last updated \/ Última actualización: 24 nov 2026\._$/m);
   for (const [l, s] of Object.entries(SEC)) {
-    assert.doesNotMatch(s.replace(/\n\n(Em|On|El) 2 (nov|Nov) 2026[^\n]*(\n[^\n]+)*/, ""), /SearXNG|GitHub(?! ,| Crafty|, Crafty)|&game|&privac\w+ (memor|chat|esquecer|forget|olvidar|mapear|map)|&config ia|personalidade da Judy|single personality|sola personalidad|era v4|duelo|duel|teto diário de imagens|image cap|tope diario|Pedido de silêncio|Silence request|Petición de silencio|Histórico da conversa|conversation history|Historial de la conversación|Para frear spam|To curb spam|Para frenar el spam|busca na web|web search|búsqueda en la web/, l);
+    assert.doesNotMatch(s.replace(/\n\n(Em|On|El) 2 (nov|Nov) 2026[^\n]*(\n[^\n]+)*/, ""), /SearXNG|GitHub(?! ,| Crafty|, Crafty)|&game|&privac\w+ (memor|chat|esquecer|forget|olvidar|mapear|map)|&config ia|personalidade do bot|single personality|sola personalidad|era v4|duelo|duel|teto diário de imagens|image cap|tope diario|Pedido de silêncio|Silence request|Petición de silencio|Histórico da conversa|conversation history|Historial de la conversación|Para frear spam|To curb spam|Para frenar el spam|busca na web|web search|búsqueda en la web/, l);
     assert.doesNotMatch(s, /RPG(?! saíram| were removed| salieron|, de todas| character, item|, from every| de todas)/, `${l}: RPG só no parágrafo do que foi apagado`);
   }
 });
 await t("★ o que foi apagado em 2 nov 2026 (conversa e RPG), e as cópias de segurança no prazo delas — nos 3 idiomas, e são as tabelas que a migração derruba", async () => {
-  for (const re of [/Em 2 nov 2026 a conversa com a Judy e o RPG saíram, e os dados deles foram apagados do banco nessa atualização/, /On 2 Nov 2026 chatting with Judy and the RPG were removed, and their data was deleted from the database in that update/, /El 2 nov 2026 la conversación con Judy y el RPG salieron, y sus datos se borraron de la base de datos en esa actualización/,
+  for (const re of [/Em 2 nov 2026 a conversa com o bot e o RPG saíram, e os dados deles foram apagados do banco nessa atualização/, /On 2 Nov 2026 chatting with the bot and the RPG were removed, and their data was deleted from the database in that update/, /El 2 nov 2026 la conversación con el bot y el RPG salieron, y sus datos se borraron de la base de datos en esa actualización/,
     /As cópias de segurança de antes saem no prazo delas \(30 dias\)/, /The backups from before go after their usual period \(30 days\)/, /Las copias de seguridad de antes salen en su plazo \(30 días\)/,
     // (P4, revisão) e o arquivo do teto de imagens geradas, que a subida apaga (db.js)
     /A contagem do teto de imagens geradas \(um arquivo ao lado do banco\) é apagada na primeira subida\./, /The generated-image cap count \(a file next to the database\) is deleted on the first start\./,
@@ -21895,21 +21902,21 @@ await t("★ mensagens: o fio dos temas proibidos (até 12, 15 min, 300 caracter
   assert.match(src, /export function fioDoCanal\(canalId, \{ excluirId = null, limite = 8, autor = null \} = \{\}\)/);
   assert.match(src, /String\.fromCharCode\(65 \+ i\)/);
   assert.match(ler("modulos/moderacao/automod-engine.js"), /if \(!soConteudo && assuntos\.temasAtivos\(am\?\.antiAssuntos\)\.length\) \{\n\s+assuntos\.anotar\(/, "o fio só existe com os temas ligados");
-  for (const re of [/Com os temas proibidos ligados, a Judy guarda as últimas mensagens de cada canal \(até 12, dos últimos 15 minutos, até 300 caracteres cada\) só na memória do processo; quando a nota de uma mensagem passa do limiar, o juiz \(o modelo local\) lê a mensagem e até 8 dessas anteriores, com quem escreveu trocado por uma letra \(A, B…\)\. Nada vai ao banco\./,
-    /With banned topics on, Judy keeps each channel's latest messages \(up to 12, from the last 15 minutes, up to 300 characters each\) only in the process memory; when a message's score passes the threshold, the judge \(the local model\) reads the message and up to 8 of those before it, with whoever wrote each one replaced by a letter \(A, B…\)\. Nothing goes to the database\./,
-    /Con los temas prohibidos activados, Judy guarda los últimos mensajes de cada canal \(hasta 12, de los últimos 15 minutos, hasta 300 caracteres cada uno\) solo en la memoria del proceso; cuando la nota de un mensaje pasa del umbral, el juez \(el modelo local\) lee el mensaje y hasta 8 de esos anteriores, con quien escribió cambiado por una letra \(A, B…\)\. Nada va a la base de datos\./]) assert.match(UMA, re);
+  for (const re of [/Com os temas proibidos ligados, o bot guarda as últimas mensagens de cada canal \(até 12, dos últimos 15 minutos, até 300 caracteres cada\) só na memória do processo; quando a nota de uma mensagem passa do limiar, o juiz \(o modelo local\) lê a mensagem e até 8 dessas anteriores, com quem escreveu trocado por uma letra \(A, B…\)\. Nada vai ao banco\./,
+    /With banned topics on, the bot keeps each channel's latest messages \(up to 12, from the last 15 minutes, up to 300 characters each\) only in the process memory; when a message's score passes the threshold, the judge \(the local model\) reads the message and up to 8 of those before it, with whoever wrote each one replaced by a letter \(A, B…\)\. Nothing goes to the database\./,
+    /Con los temas prohibidos activados, el bot guarda los últimos mensajes de cada canal \(hasta 12, de los últimos 15 minutos, hasta 300 caracteres cada uno\) solo en la memoria del proceso; cuando la nota de un mensaje pasa del umbral, el juez \(el modelo local\) lee el mensaje y hasta 8 de esos anteriores, con quien escribió cambiado por una letra \(A, B…\)\. Nada va a la base de datos\./]) assert.match(UMA, re);
 });
-await t("★ a IA só na moderação e local; a Judy lê só os feeds RSS (nada de GitHub nem busca) — nos 3 idiomas", () => {
+await t("★ a IA só na moderação e local; o bot lê só os feeds RSS (nada de GitHub nem busca) — nos 3 idiomas", () => {
   for (const re of [/A IA da instância oficial \(só na moderação: o juiz dos temas proibidos e a visão das imagens e do perfil\) roda \*\*na máquina do operador\*\* \(modelo local\); nada vai a empresas ou serviços de IA de fora\./,
     /The official instance's AI \(only in moderation: the banned-topics judge and the vision for images and profiles\) runs \*\*on the operator's machine\*\* \(local model\); nothing goes to outside AI companies or services\./,
     /La IA de la instancia oficial \(solo en la moderación: el juez de los temas prohibidos y la visión de imágenes y perfiles\) corre \*\*en la máquina del operador\*\* \(modelo local\); nada va a empresas ni servicios de IA de fuera\./,
-    /- A Judy lê os feeds RSS que o servidor cadastrou \(`&rss`\)\./, /- Judy reads the RSS feeds the server added \(`&rss`\)\./, /- Judy lee los feeds RSS que el servidor registró \(`&rss`\)\./]) assert.match(UMA, re);
+    /- O bot lê os feeds RSS que o servidor cadastrou \(`&rss`\)\./, /- The bot reads the RSS feeds the server added \(`&rss`\)\./, /- El bot lee los feeds RSS que el servidor registró \(`&rss`\)\./]) assert.match(UMA, re);
   assert.ok(!fs.existsSync("modulos/ai") && !fs.existsSync("ia-servico/ferramentas/ler-codigo.js") && !fs.existsSync("ia-servico/ferramentas/buscar-web.js"), "o código que lia o GitHub e buscava na web saiu");
 });
 await t("★ o relatório: sai do código e chega por DM ao operador, nunca num canal — e é o que o relatorio.js faz", () => {
-  for (const re of [/Sai do código \(sem modelo de IA nem trecho de conversa\) e chega ao operador por \*\*mensagem privada com a Judy\*\*, nunca num canal \| 48 horas \|/,
-    /It comes from the code \(no AI model, no conversation excerpts\) and reaches the operator by \*\*direct message with Judy\*\*, never in a channel \| 48 hours \|/,
-    /Sale del código \(sin modelo de IA ni fragmentos de conversación\) y llega al operador por \*\*mensaje privado con Judy\*\*, nunca en un canal \| 48 horas \|/]) assert.match(POL, re);
+  for (const re of [/Sai do código \(sem modelo de IA nem trecho de conversa\) e chega ao operador por \*\*mensagem privada com o bot\*\*, nunca num canal \| 48 horas \|/,
+    /It comes from the code \(no AI model, no conversation excerpts\) and reaches the operator by \*\*direct message with the bot\*\*, never in a channel \| 48 hours \|/,
+    /Sale del código \(sin modelo de IA ni fragmentos de conversación\) y llega al operador por \*\*mensaje privado con el bot\*\*, nunca en un canal \| 48 horas \|/]) assert.match(POL, re);
   const src = ler("modulos/ferramentas/relatorio.js");
   assert.match(src, /export async function entregar\(rel, \{ client, enviar \}\) \{\n\s+const dm = await dmDoDono\(client\);/);
   assert.match(src, /db\.podarRelatorio\(ate - 48 \* HORA\)/);
@@ -21919,9 +21926,9 @@ await t("★ o relatório: sai do código e chega por DM ao operador, nunca num 
 await t("★ os comandos do dono: os só dele só na DM; no servidor alheio, o log de lá — a lista da política é a do visao.soDoDono", async () => {
   // (2 nov 2026, P4.3) antes: a lista da política sem as imagens de teste; agora: com elas (e o `&bateria` no soDoDono)
   // (14 nov 2026, P7) antes: a lista acabava em "imagens de teste"; agora: e as frases de exemplo (o `&frase`, também no soDoDono)
-  for (const re of [/\| Comandos do dono do bot num servidor que não é dele \| quando ele usa um comando ali, ou age nele pela DM com a Judy \(os comandos só dele — painel, lista global, lista de bloqueio, imagens de teste, frases de exemplo — só funcionam na DM; os que mexem num servidor recebem o ID dele\) \| vão para o \*\*canal de log daquele servidor\*\*/,
-    /\| The bot owner's commands on a server that isn't theirs \| when they use a command there, or act on it from their DM with Judy \(their own commands — panel, global list, blocklist, test images, example phrases — only work in that DM; the ones that change a server take its ID\) \| go to \*\*that server's log channel\*\*/,
-    /\| Comandos del dueño del bot en un servidor que no es suyo \| cuando usa un comando allí, o actúa en él desde su DM con Judy \(sus propios comandos — panel, lista global, lista de bloqueo, imágenes de prueba, frases de ejemplo — solo funcionan en ese DM; los que cambian un servidor reciben su ID\) \| van al \*\*canal de log de ese servidor\*\*/]) assert.match(POL, re);
+  for (const re of [/\| Comandos do dono do bot num servidor que não é dele \| quando ele usa um comando ali, ou age nele pela DM com o bot \(os comandos só dele — painel, lista global, lista de bloqueio, imagens de teste, frases de exemplo — só funcionam na DM; os que mexem num servidor recebem o ID dele\) \| vão para o \*\*canal de log daquele servidor\*\*/,
+    /\| The bot owner's commands on a server that isn't theirs \| when they use a command there, or act on it from their DM with the bot \(their own commands — panel, global list, blocklist, test images, example phrases — only work in that DM; the ones that change a server take its ID\) \| go to \*\*that server's log channel\*\*/,
+    /\| Comandos del dueño del bot en un servidor que no es suyo \| cuando usa un comando allí, o actúa en él desde su DM con el bot \(sus propios comandos — panel, lista global, lista de bloqueo, imágenes de prueba, frases de ejemplo — solo funcionan en ese DM; los que cambian un servidor reciben su ID\) \| van al \*\*canal de log de ese servidor\*\*/]) assert.match(POL, re);
   const { soDoDono } = await import("./modulos/moderacao/visao.js");
   // painel, lista global, lista de bloqueio — (2 nov 2026, P4.3) e as imagens de teste (`&bateria`); (P8) a amostra (`&caso`) saiu
   assert.equal(soDoDono("caso", []), false, "P8: o `&caso` não existe mais");
@@ -21946,7 +21953,7 @@ await t("★ o log técnico: NENHUM texto de mensagem nem de comando, nem com a 
   assert.doesNotMatch(main, /console\.log\(`\[MSG\][^\n]*(resumo|JSON\.stringify|slice)/, "nenhum trecho da mensagem no log");
   assert.match(main, /if \(cfgGlobal\.debug === true\) console\.log\(`\[CMD\] Executando "\$\{command\}" \(\$\{args\.length\} argumento\(s\)\)`\);/, "o comando sem o texto dos argumentos");
   assert.match(ler("modulos/core/config-store.js"), /cfgGlobal\.debug = false;/, "a depuração nasce desligada");
-  assert.doesNotMatch(POL, /mensagens dirigidas à Judy|messages addressed to Judy|mensajes dirigidos a Judy/);
+  assert.doesNotMatch(POL, /mensagens dirigidas ao bot|messages addressed to the bot|mensajes dirigidos al bot/);
 });
 await t("★ `&privacidade`: status, `xp sair|voltar` e `apagar` (XP e saldo) — o que o retencao.js apaga", async () => {
   for (const re of [/- `&privacidade xp sair` — o seu XP neste servidor é apagado e para de contar \(`&privacidade xp voltar` volta a contar, do zero\)\./,
@@ -22395,7 +22402,7 @@ const quieto = async (fn) => { const o = [console.log, console.info, console.war
 const mudo = async (fn) => { const o = [process.stdout.write, process.stderr.write]; process.stdout.write = process.stderr.write = () => true; try { return await fn(); } finally { [process.stdout.write, process.stderr.write] = o; } };
 
 const bat = await import("./modulos/moderacao/bateria.js");
-const LINHA = /^🔒 (Use na DM com a Judy|Use it in your DM with Judy|Úsalo por DM con Judy)\.$/;
+const LINHA = /^🔒 (Use na DM com o bot|Use it in your DM with the bot|Úsalo por DM con el bot)\.$/;
 const CDN = "https://cdn.stoatusercontent.com/attachments/";
 
 console.log("── 1. o motor (sem o bot) ──");
@@ -22659,14 +22666,14 @@ await t("★ nível \"dono\" no MAPA e no &help: na DM o dono vê `&bateria`; nu
   assert.doesNotMatch(await diz(DONO, "&help", { onde: "srv" }), /&bateria|&testset/);
   assert.doesNotMatch(await diz(OUTRO, "&help"), /&bateria|&testset/);
   const pag = await diz(DONO, "&help bateria");
-  assert.match(pag, /Só o dono do bot, só na DM com a Judy/); assert.match(pag, /nunca baixa nem copia a imagem/);
+  assert.match(pag, /Só o dono do bot, só na DM com o bot/); assert.match(pag, /nunca baixa nem copia a imagem/);
   assert.match(await diz(DONO, "&help bateria", { onde: "srv" }), /Não há ajuda|There's no help/);
 });
 await t("PRIVACIDADE.md: as imagens de teste do dono (só o link, a categoria e os metadados; nunca a imagem; até ele remover) nos 3 idiomas", () => {
   const p = fs.readFileSync("PRIVACIDADE.md", "utf8");
-  assert.match(p, /\| Imagens de teste que o dono do bot envia na DM com a Judy \(`&bateria`\): só o link do anexo no Stoat, a categoria que ele dá e os metadados do anexo .*\*\*nunca a imagem\*\*.*\| até o dono remover/);
-  assert.match(p, /\| Test images the bot owner sends in their DM with Judy \(`&testset`\): only the attachment's Stoat link, the category they give and the attachment's metadata .*\*\*never the image\*\*.*\| until the owner removes them/);
-  assert.match(p, /\| Imágenes de prueba que el dueño del bot envía por DM a Judy \(`&bateria`\): solo el enlace del adjunto en Stoat, la categoría que él da y los metadatos del adjunto .*\*\*nunca la imagen\*\*.*\| hasta que el dueño las quite/);
+  assert.match(p, /\| Imagens de teste que o dono do bot envia na DM com o bot \(`&bateria`\): só o link do anexo no Stoat, a categoria que ele dá e os metadados do anexo .*\*\*nunca a imagem\*\*.*\| até o dono remover/);
+  assert.match(p, /\| Test images the bot owner sends in their DM with the bot \(`&testset`\): only the attachment's Stoat link, the category they give and the attachment's metadata .*\*\*never the image\*\*.*\| until the owner removes them/);
+  assert.match(p, /\| Imágenes de prueba que el dueño del bot envía por DM al bot \(`&bateria`\): solo el enlace del adjunto en Stoat, la categoría que él da y los metadatos del adjunto .*\*\*nunca la imagen\*\*.*\| hasta que el dueño las quite/);
 });
 
 console.log(`\nP4.3 BATERIA: ${ok} ok, ${falhou} falha(s)`);
@@ -23017,7 +23024,7 @@ await t("★ padrão ligado: a config global sem a chave conta como ligado", asy
 await t("★ num servidor `&bateria avisos` (até do dono) dá SÓ a linha da DM e não muda nada; quem não é dono, a recusa", async () => {
   for (const cmd of ["&bateria avisos off", "&bateria avisos", "&testset alerts off"]) {
     const out = await diz(DONO, cmd, { onde: "srv" });
-    assert.match(out, /^🔒 Use na DM com a Judy\.$/, `${cmd} → ${out}`);
+    assert.match(out, /^🔒 Use na DM com o bot\.$/, `${cmd} → ${out}`);
     assert.equal(saidas.length, 1);
   }
   // (12 nov 2026, P7 — comandos C6, decisão do dono de 2 nov) antes: /^🚫 Só o dono do bot\.$/; agora: comando desconhecido, sem falar do dono (e a config não muda, abaixo)
@@ -24198,7 +24205,7 @@ await t("★ PRIVACIDADE (pt/en/es): o classificador roda na máquina do operado
   };
   for (const [titulo, res] of Object.entries(RE)) {
     const sec = secao(titulo);
-    const leNaoGuarda = sec.slice(sec.search(/### (O que a Judy lê e não guarda|What Judy reads and doesn't keep|Lo que Judy lee y no guarda)/));
+    const leNaoGuarda = sec.slice(sec.search(/### (O que o bot lê e não guarda|What the bot reads and doesn't keep|Lo que el bot lee y no guarda)/));
     assert.ok(leNaoGuarda.length < sec.length, `${titulo}: a seção "lê e não guarda"`);
     for (const re of res) assert.match(leNaoGuarda.split("\n### ")[0], re, titulo);
   }
@@ -25197,7 +25204,7 @@ const tickets = await import("./modulos/ferramentas/tickets.js");
 const hier = await import("./modulos/core/hierarquia.js");
 function mundo(sid, { atrasoMs = 5 } = {}) {
   let seq = 0;
-  const cargos = new Map([["RBOT", { name: "Judy", rank: 5, permissions: { a: 0, d: 0 } }], ["RMOD", { name: "Mod", rank: 10, permissions: { a: 0, d: 0 } }], ["RMEM", { name: "Membro", rank: 20, permissions: { a: 0, d: 0 } }]]);
+  const cargos = new Map([["RBOT", { name: "Bot", rank: 5, permissions: { a: 0, d: 0 } }], ["RMOD", { name: "Mod", rank: 10, permissions: { a: 0, d: 0 } }], ["RMEM", { name: "Membro", rank: 20, permissions: { a: 0, d: 0 } }]]);
   const membros = new Map();
   const membro = (uid, roles = []) => { const m = { id: { server: sid, user: uid }, roles: [...roles], hasPermission: () => uid.startsWith("MOD"), edit: async ({ roles: novos }) => { await dormir(atrasoMs); m.roles = novos; } }; membros.set(uid, m); return m; };
   membro("BOT", ["RBOT"]); membro("MOD1", ["RMOD"]); membro("MOD2", ["RMOD"]);
@@ -25288,7 +25295,7 @@ await t("★ editarCargos: duas edições do mesmo membro ao mesmo tempo não se
   assert.deepEqual([rapido.roles, lento.roles], [["RB"], []], "o rápido terminou com o lento ainda no PATCH");
   await pl; await dormir(0); assert.equal(hier._filasAbertas(), 0);
 });
-await t("★ editarCargos: o cache da stoat.js só muda quando o evento chega — até lá vale a lista que a Judy acabou de mandar; se o cache mudou, vale o cache", async () => {
+await t("★ editarCargos: o cache da stoat.js só muda quando o evento chega — até lá vale a lista que o bot acabou de mandar; se o cache mudou, vale o cache", async () => {
   const srv = { id: "SCG2", roles: new Map([["RA", { rank: 5 }], ["RB", { rank: 5 }], ["RX", { rank: 5 }], ["R0", { rank: 9 }]]) };
   // como a lib de verdade: o `edit` só manda o PATCH; `roles` continua a lista velha até o evento
   const enviados = [];
@@ -25332,7 +25339,7 @@ await t("★ cargo por reação: 🔔 e 🎉 em seguida dão os DOIS cargos; rea
 await t("★ `&economia comprar` duas vezes ao mesmo tempo debita UMA vez (antes: duas, por um cargo só)", async () => {
   const eco = await import("./modulos/ferramentas/economia.js");
   const sid = "SECO1";
-  const roles = new Map([["RBOT", { name: "Judy", rank: 3 }], ["RVIP", { name: "VIP", rank: 5 }]]);
+  const roles = new Map([["RBOT", { name: "Bot", rank: 3 }], ["RVIP", { name: "VIP", rank: 5 }]]);
   const membros = {};
   const membro = (uid) => (membros[uid] ??= { id: { server: sid, user: uid }, roles: [], edit: async ({ roles: r }) => { await dormir(30); membros[uid].roles = r; } });
   const server = { id: sid, ownerId: "Z", roles, channels: [], member: { roles: ["RBOT"] }, fetchMember: async (uid) => membro(uid) };
@@ -25370,7 +25377,7 @@ function minipc(cenario, extra = {}) {
     '  "run "*) f="$(echo "$*" | grep -oE "stoat-data-[0-9-]+\\.tgz" | sort -u | tail -n 1)"; mkdir -p "$B/tmp"; : > "$B/tmp/stoat.db"; tar czf "$B/bk/$f" -C "$B/tmp" stoat.db ;;',
     '  "compose build") if [ "$CENARIO" = build ]; then echo "ERROR: failed to solve: sha256sum -c" >&2; exit 17; fi ;;',
     '  "compose up") if [ "$CENARIO" = up ] && [ ! -f "$B/jafalhou" ]; then : > "$B/jafalhou"; echo "Error response from daemon" >&2; exit 9; fi; echo running > "$B/estado" ;;',
-    '  "logs "*) if [ "$CENARIO" = ok ]; then echo "[DB] Banco aberto"; echo "Logged in as Judy"; fi ;;',
+    '  "logs "*) if [ "$CENARIO" = ok ]; then echo "[DB] Banco aberto"; echo "Logged in as Bot"; fi ;;',
     "esac", "exit 0", ""].join("\n"), { mode: 0o755 });
   fs.writeFileSync(path.join(bin, "git"), ["#!/usr/bin/env bash",
     `echo "git $*" >> ${JSON.stringify(log)}`,
@@ -25413,7 +25420,7 @@ await t("★ atualizar-minipc: sem \"Logged in\" no prazo = erro, nunca \"no ar\
   assert.ok(!sem.chamadas.some((c) => c.startsWith("start ")), "a versão nova já subiu e pode ter migrado o banco: não religa a antiga sozinho");
   const bom = minipc("ok");
   assert.equal(bom.r.status, 0, bom.saida);
-  assert.match(bom.saida, /✓ no ar:/); assert.match(bom.saida, /Logged in as Judy/);
+  assert.match(bom.saida, /✓ no ar:/); assert.match(bom.saida, /Logged in as Bot/);
   assert.equal(bom.estado, "running");
 });
 await t("★ atualizar-minipc restaurar: nome de arquivo com caractere de shell é recusado antes de qualquer coisa", () => {
@@ -25541,7 +25548,7 @@ await t("★ `&privacidade` mostra o que o apagar não apaga, com a contagem, no
   for (const l of ["pt", "en", "es"]) { const s = await tela(PES, l); for (const re of RE[l]) assert.match(s, re, l); }
   const limpa = await tela("01HNINGUEM0000000000000000", "pt");
   assert.doesNotMatch(limpa, /não apaga/, "sem nada que fique, sem a seção (R2)");
-  assert.match(limpa, /O que ela guarda sobre você/);
+  assert.match(limpa, /O que ele guarda sobre você/);
   // (13 nov 2026, P7b) antes: "os seus tickets; e a marca…" (o apagar não tocava neles). agora: fica o REGISTRO do ticket, sem o motivo
   for (const [l, re] of [["pt", /o registro dos seus tickets, para a staff \(sem o motivo que você escreveu, que sai\); e a marca de que você saiu do XP/], ["en", /the record of your tickets, for the staff \(without the reason you wrote, which is erased\); and the mark that you left XP/],
     ["es", /el registro de tus tickets, para el staff \(sin el motivo que escribiste, que se borra\); y la marca de que saliste del XP/]]) {
@@ -25554,10 +25561,10 @@ await t("★ PRIVACIDADE.md (pt/en/es) declara o que fica: os tickets fora do ap
     /\| A marca de que você saiu do XP \(o servidor e a sua conta, sem mais nada\) \| quando você usa `&privacidade xp sair` \|/, /\| The mark that you left XP \(the server and your account, nothing else\) \| when you use `&privacy xp leave` \|/, /\| La marca de que saliste del XP \(el servidor y tu cuenta, nada más\) \| cuando usas `&privacidad xp salir` \|/,
     /\| Lista de quem o ban global deve ignorar \(ID, nome, motivo e quem pôs\) \|/, /\| List of people the global ban must ignore \(ID, name, reason and who added them\) \|/, /\| Lista de quienes el ban global debe ignorar \(ID, nombre, motivo y quién lo puso\) \|/,
     // (13 nov 2026, P7b — decisão do dono) antes: "(o `&privacidade apagar` não os apaga: fale com a staff…)". agora: o apagar tira
-    // o motivo escrito; o registro fica para a staff; o que está no canal do servidor a Judy não apaga (os detalhes: suíte p7-amostra)
-    /enquanto o servidor tiver a Judy\. O `&privacidade apagar` apaga do banco da Judy o \*\*motivo\*\* que você escreveu ao abrir; o registro do ticket \(quem abriu, quando, a categoria, a situação e quem fechou\) fica para a staff, sem o texto\.[^|]*fale com a staff do servidor ou com o operador \|/,
-    /while the server has Judy\. `&privacy delete` erases from Judy's database the \*\*reason\*\* you wrote when opening; the ticket record \(who opened, when, the category, the status and who closed\) stays for the staff, without the text\.[^|]*talk to the server's staff or to the operator \|/,
-    /mientras el servidor tenga a Judy\. `&privacidad borrar` borra de la base de datos de Judy el \*\*motivo\*\* que escribiste al abrir; el registro del ticket \(quién abrió, cuándo, la categoría, el estado y quién cerró\) queda para el staff, sin el texto\.[^|]*habla con el staff del servidor o con el operador \|/,
+    // o motivo escrito; o registro fica para a staff; o que está no canal do servidor o bot não apaga (os detalhes: suíte p7-amostra)
+    /enquanto o servidor tiver o bot\. O `&privacidade apagar` apaga do banco do bot o \*\*motivo\*\* que você escreveu ao abrir; o registro do ticket \(quem abriu, quando, a categoria, a situação e quem fechou\) fica para a staff, sem o texto\.[^|]*fale com a staff do servidor ou com o operador \|/,
+    /while the server has the bot\. `&privacy delete` erases from the bot's database the \*\*reason\*\* you wrote when opening; the ticket record \(who opened, when, the category, the status and who closed\) stays for the staff, without the text\.[^|]*talk to the server's staff or to the operator \|/,
+    /mientras el servidor tenga al bot\. `&privacidad borrar` borra de la base de datos del bot el \*\*motivo\*\* que escribiste al abrir; el registro del ticket \(quién abrió, cuándo, la categoría, el estado y quién cerró\) queda para el staff, sin el texto\.[^|]*habla con el staff del servidor o con el operador \|/,
     /\| O texto das respostas em páginas \(as listas com ◀ ▶[^|]*\| quando uma resposta tem mais de uma página \| \*\*7 dias\*\*; as que você abriu saem com o `&privacidade apagar` \|/, /\| The text of paged replies \(the lists with ◀ ▶[^|]*\| when a reply has more than one page \| \*\*7 days\*\*; the ones you opened are removed by `&privacy delete` \|/, /\| El texto de las respuestas en páginas \(las listas con ◀ ▶[^|]*\| cuando una respuesta tiene más de una página \| \*\*7 días\*\*; las que abriste salen con `&privacidad borrar` \|/,
     /\*\*Ficam\*\*: os registros de moderação dos servidores \(avisos, punições, o silêncio por causa do perfil, a lista global de bans e a de quem ela deve ignorar\), o registro dos seus tickets \(quem abriu, quando e quem fechou — sem o motivo que você escreveu\) e a marca de que você saiu do XP; o `&privacidade` mostra quantos há de cada\./,
     /\*\*What stays\*\*: the servers' moderation records \(warnings, punishments, profile timeouts, the global ban list and the list of people it must ignore\), the record of your tickets \(who opened, when and who closed — without the reason you wrote\) and the mark that you left XP; `&privacy` shows how many there are of each\./,
@@ -25728,13 +25735,13 @@ await t("★ banco antigo sem a tabela de tickets: o `&privacidade` não quebra 
     assert.doesNotMatch(await tela(ANA, "pt"), /você abriu \*\*|ticket/i);
   } finally { cru.exec("ALTER TABLE tickets_guardada RENAME TO tickets"); }
 });
-await t("★ PRIVACIDADE.md, a ajuda do `&privacidade` e a tela dizem o mesmo sobre os tickets, nos 3 idiomas (R12): o motivo sai, o registro fica, e o que está no canal do servidor a Judy não apaga", () => {
+await t("★ PRIVACIDADE.md, a ajuda do `&privacidade` e a tela dizem o mesmo sobre os tickets, nos 3 idiomas (R12): o motivo sai, o registro fica, e o que está no canal do servidor o bot não apaga", () => {
   const p = ler("PRIVACIDADE.md").replace(/\n  /g, " ");
   for (const re of [
-    /O `&privacidade apagar` apaga do banco da Judy o \*\*motivo\*\* que você escreveu ao abrir; o registro do ticket \(quem abriu, quando, a categoria, a situação e quem fechou\) fica para a staff, sem o texto\. A descrição e a mensagem de abertura do canal do ticket e a transcrição já enviada ao canal de log são do servidor: a Judy não as apaga/,
-    /`&privacy delete` erases from Judy's database the \*\*reason\*\* you wrote when opening; the ticket record \(who opened, when, the category, the status and who closed\) stays for the staff, without the text\. The ticket channel's description and opening message and the transcript already sent to the log channel belong to the server: Judy doesn't delete them/,
-    /`&privacidad borrar` borra de la base de datos de Judy el \*\*motivo\*\* que escribiste al abrir; el registro del ticket \(quién abrió, cuándo, la categoría, el estado y quién cerró\) queda para el staff, sin el texto\. La descripción y el mensaje de apertura del canal del ticket y la transcripción ya enviada al canal de log son del servidor: Judy no los borra/,
-    /`&privacidade` — o que a Judy guarda sobre você \(inclusive quantos tickets você abriu, e de quando\)/, /`&privacy` — what Judy keeps about you \(including how many tickets you opened, and when\)/, /`&privacidad` — lo que Judy guarda sobre ti \(incluso cuántos tickets abriste, y de cuándo\)/,
+    /O `&privacidade apagar` apaga do banco do bot o \*\*motivo\*\* que você escreveu ao abrir; o registro do ticket \(quem abriu, quando, a categoria, a situação e quem fechou\) fica para a staff, sem o texto\. A descrição e a mensagem de abertura do canal do ticket e a transcrição já enviada ao canal de log são do servidor: o bot não as apaga/,
+    /`&privacy delete` erases from the bot's database the \*\*reason\*\* you wrote when opening; the ticket record \(who opened, when, the category, the status and who closed\) stays for the staff, without the text\. The ticket channel's description and opening message and the transcript already sent to the log channel belong to the server: The bot doesn't delete them/,
+    /`&privacidad borrar` borra de la base de datos del bot el \*\*motivo\*\* que escribiste al abrir; el registro del ticket \(quién abrió, cuándo, la categoría, el estado y quién cerró\) queda para el staff, sin el texto\. La descripción y el mensaje de apertura del canal del ticket y la transcripción ya enviada al canal de log son del servidor: El bot no los borra/,
+    /`&privacidade` — o que o bot guarda sobre você \(inclusive quantos tickets você abriu, e de quando\)/, /`&privacy` — what the bot keeps about you \(including how many tickets you opened, and when\)/, /`&privacidad` — lo que el bot guarda sobre ti \(incluso cuántos tickets abriste, y de cuándo\)/,
     /as respostas em páginas que você abriu e o motivo que você escreveu ao abrir tickets\./, /the paged replies you opened and the reason you wrote when opening tickets\./, /las respuestas en páginas que abriste y el motivo que escribiste al abrir tickets\./,
   ]) assert.match(p, re);
   assert.doesNotMatch(p, /não os apaga: fale com a staff|doesn't erase them: talk to|no los borra: habla con el staff/, "a frase antiga (o apagar não toca nos tickets) saiu");
@@ -25871,7 +25878,7 @@ function minipcCI(ci, { args = [], cenario = "ok", env = {} } = {}) {
     '  "start "*) echo running > "$B/estado" ;;',
     '  "run "*) f="$(echo "$*" | grep -oE "stoat-data-[0-9-]+\\.tgz" | sort -u | tail -n 1)"; mkdir -p "$B/tmp"; : > "$B/tmp/stoat.db"; tar czf "$B/bk/$f" -C "$B/tmp" stoat.db ;;',
     '  "compose up") echo running > "$B/estado" ;;',
-    '  "logs "*) if [ "$CENARIO" = ok ]; then echo "[DB] Banco aberto"; echo "Logged in as Judy"; fi ;;',
+    '  "logs "*) if [ "$CENARIO" = ok ]; then echo "[DB] Banco aberto"; echo "Logged in as Bot"; fi ;;',
     "esac", "exit 0", ""].join("\n"), { mode: 0o755 });
   fs.writeFileSync(path.join(bin, "git"), ["#!/usr/bin/env bash",
     `echo "git $*" >> ${JSON.stringify(log)}`,
@@ -25905,7 +25912,7 @@ await t("★ atualizar-minipc: CI verde para o commit que vai subir → atualiza
   // "skipped" e "neutral" não são vermelho; e o texto DENTRO de um campo da resposta não confunde a leitura
   const p = minipcCI("pulado");
   assert.equal(p.r.status, 0, p.saida); assert.match(p.saida, /CI verde: 3 checagem\(ns\)/);
-  // outro repositório (quem roda a própria Judy)
+  // outro repositório (quem roda a próprio bot)
   const o = minipcCI("verde", { env: { CI_REPO: "outra-pessoa/minha-judy" } });
   assert.ok(o.curls[0].includes("/repos/outra-pessoa/minha-judy/commits/"));
 });
@@ -25976,7 +25983,7 @@ SUITES["p7-frases"] = async () => {
 //      as últimas n × 4; quem já saiu ou foi banido; a resposta diz até onde procurou; as travas de sempre;
 //   2. o nome da plataforma de contato disfarçado ("txlx_grxm") como sinal do sentinela — e o que NÃO é disfarce;
 //   3. `&frase` (só o dono, só na DM): o arquivo `bateria-frases.jsonl` ao lado do banco (o contrato com a
-//      bateria), o que a Judy faz hoje com a frase, e a R13 — só grava o exemplo, não age sobre ninguém.
+//      bateria), o que o bot faz hoje com a frase, e a R13 — só grava o exemplo, não age sobre ninguém.
 // As frases são sintéticas e brandas: bastam as palavras que os detectores procuram.
 const assert = (await import("node:assert")).default;
 const fs = (await import("node:fs")).default;
@@ -26443,7 +26450,7 @@ async function diz(autor, conteudo, { onde = "dm" } = {}) {
 await diz(OUTRO, "&config idioma pt", { onde: "srv" });
 zerarFrases(); classificador.descarregar();
 
-await t("★ `&frase golpe <a frase do caso real>` na DM do dono: guarda a frase e mostra o que a Judy faz HOJE — nota, sinais, conta nova e sensibilidade média", async () => {
+await t("★ `&frase golpe <a frase do caso real>` na DM do dono: guarda a frase e mostra o que o bot faz HOJE — nota, sinais, conta nova e sensibilidade média", async () => {
   const out = await diz(DONO, `&frase golpe ${CASO_REAL}`);
   assert.equal(out, "📥 `F1` em `golpe` · 1 no total\nHoje: nota **5,5** · `contato_disfarcado` `cta` `afirmacao`\n🛑 conta nova (3,5): **pune** · ✅ sensibilidade média (6,5): **passa** · sem classificador instalado");
   const l = linhas();
@@ -26459,7 +26466,7 @@ await t("★ o texto vai ao arquivo como o dono mandou, com as quebras de linha 
   assert.match(await diz(DONO, "&  frase   ok   terceira frase, com o prefixo solto"), /^📥 `F3` em `ok` · 3 no total\n/);
   assert.equal(linhas()[2].texto, "terceira frase, com o prefixo solto");
   assert.equal(await diz(DONO, "&frase remover ultima"), "🗑️ `F3` (`ok`) removida · 2 no total");
-  // a frase que a Judy pune hoje aparece como punida — é para isso que o `ok` existe
+  // a frase que o bot pune hoje aparece como punida — é para isso que o `ok` existe
   assert.match(await diz(DONO, "&frase ok sei onde você mora"), /^📥 `F3` em `ok` · 3 no total\nHoje: nota \*\*7\*\* · .*`ameaca`.*\n🛑 conta nova \(3,5\): \*\*pune\*\* · 🛑 sensibilidade média \(6,5\): \*\*pune\*\*/);
 });
 await t("★ nome, apelidos e rótulos nos 3 idiomas (R5): `&phrase scam`, `&frase estafa`, `&frases Ameaça`, `&phrases hate`, `&frase impactante` gravam o rótulo do contrato", async () => {
@@ -26504,7 +26511,7 @@ await t("★ só o dono, só na DM: para outra pessoa o comando não existe (na 
   const antes = ler(ARQ);
   for (const cmd of ["&frase golpe uma frase de outra pessoa", "&frase", "&frase lista", "&frase remover ultima", "&phrase scam x y z"]) {
     for (const onde of ["dm", "srv"]) { const out = await diz(OUTRO, cmd, { onde }); assert.match(out, RE_DESCONHECIDO, `${cmd} (${onde})`); assert.doesNotMatch(out, RE_FALA_DE_DONO, cmd); assert.doesNotMatch(out, /frase|phrase/i, `${cmd}: nem sugere o nome`); }
-    assert.match(await diz(DONO, cmd, { onde: "srv" }), /^🔒 Use na DM com a Judy\.$/, cmd);
+    assert.match(await diz(DONO, cmd, { onde: "srv" }), /^🔒 Use na DM com o bot\.$/, cmd);
   }
   assert.equal(ler(ARQ), antes);
   const { soDoDono } = await import("./modulos/moderacao/visao.js");
@@ -26514,7 +26521,7 @@ await t("★ só o dono, só na DM: para outra pessoa o comando não existe (na 
   const ctxD = (extra) => ({ COR: {}, PREFIXO: "&", config: { language: "pt" }, sendEmbed: async (_c, e) => { direto.push(semMarca(e.description)); }, ehSuperAdmin: (id) => id === DONO, ...extra });
   await fc.cmdFrase({ authorId: OUTRO, content: "&frase golpe x", channel: dm }, ["golpe", "x"], ctxD({}));
   await fc.cmdFrase({ authorId: DONO, content: "&frase golpe x", channel: geral, serverId: SID }, ["golpe", "x"], ctxD({ serverId: SID }));
-  assert.deepEqual(direto, ["🚫 Só o dono do bot.", "🔒 Use na DM com a Judy."]); assert.equal(ler(ARQ), antes);
+  assert.deepEqual(direto, ["🚫 Só o dono do bot.", "🔒 Use na DM com o bot."]); assert.equal(ler(ARQ), antes);
 });
 await t("★ R13: guardar, listar e remover frases não age sobre ninguém — nenhum ban, kick, silenciamento, mensagem apagada, mensagem em servidor, caso na fila nem pedido de rede", async () => {
   acoes.length = 0; rede.length = 0; geral.enviados.length = 0; logc.enviados.length = 0;
@@ -26563,12 +26570,12 @@ await t("★ R12: a ajuda do `&frase` nos 3 idiomas diz os rótulos, o que a res
   const a = REGISTRO.find((x) => x.id === "frase").ajuda;
   assert.equal(a.grupo, "dono");
   for (const [l, res] of Object.entries({
-    pt: [/\*\*Só o dono do bot, só na DM com a Judy\.\*\*/, /`golpe`, `ameaca`, `odio`, `chocante` \(as classes do classificador\) e `ok` \(frase normal que foi punida por engano\)/, /a nota do sentinela, os sinais, e se puniria uma conta nova e na sensibilidade média/,
-      /\*\*Não age sobre ninguém:\*\* só grava o exemplo/, /o texto que você mandou \(até 2000 caracteres\), o rótulo e a data — sem autor, sem servidor — até você remover/, /\*\*Antes de gravar, menções, IDs e @nomes viram um marcador\*\* \(a resposta diz quantos\)/, /Frase repetida não entra de novo/, /só muda o comportamento da Judy depois do próximo treino da bateria/],
-    en: [/\*\*Bot owner only, only in your DM with Judy\.\*\*/, /`scam`, `threat`, `hate`, `shocking` \(the classifier's classes\) and `ok` \(a normal phrase that was punished by mistake\)/, /the sentinel's score, the signals, and whether it would punish a new account and at medium sensitivity/,
-      /\*\*It acts on no one:\*\* it only stores the example/, /the text you sent \(up to 2000 characters\), the label and the date — no author, no server — until you remove it/, /\*\*Before saving, mentions, IDs and @names become a marker\*\* \(the reply says how many\)/, /A repeated phrase isn't stored twice/, /only changes Judy's behaviour after the test set's next training run/],
-    es: [/\*\*Solo el dueño del bot, solo por DM con Judy\.\*\*/, /`estafa`, `amenaza`, `odio`, `impactante` \(las clases del clasificador\) y `ok` \(frase normal que fue castigada por error\)/, /la nota del centinela, las señales, y si castigaría a una cuenta nueva y en la sensibilidad media/,
-      /\*\*No actúa sobre nadie:\*\* solo guarda el ejemplo/, /el texto que enviaste \(hasta 2000 caracteres\), la etiqueta y la fecha — sin autor, sin servidor — hasta que la quites/, /\*\*Antes de guardar, las menciones, los IDs y los @nombres se cambian por un marcador\*\* \(la respuesta dice cuántos\)/, /Una frase repetida no entra otra vez/, /solo cambia el comportamiento de Judy después del próximo entrenamiento de la batería/] })) {
+    pt: [/\*\*Só o dono do bot, só na DM com o bot\.\*\*/, /`golpe`, `ameaca`, `odio`, `chocante` \(as classes do classificador\) e `ok` \(frase normal que foi punida por engano\)/, /a nota do sentinela, os sinais, e se puniria uma conta nova e na sensibilidade média/,
+      /\*\*Não age sobre ninguém:\*\* só grava o exemplo/, /o texto que você mandou \(até 2000 caracteres\), o rótulo e a data — sem autor, sem servidor — até você remover/, /\*\*Antes de gravar, menções, IDs e @nomes viram um marcador\*\* \(a resposta diz quantos\)/, /Frase repetida não entra de novo/, /só muda o comportamento do bot depois do próximo treino da bateria/],
+    en: [/\*\*Bot owner only, only in your DM with the bot\.\*\*/, /`scam`, `threat`, `hate`, `shocking` \(the classifier's classes\) and `ok` \(a normal phrase that was punished by mistake\)/, /the sentinel's score, the signals, and whether it would punish a new account and at medium sensitivity/,
+      /\*\*It acts on no one:\*\* it only stores the example/, /the text you sent \(up to 2000 characters\), the label and the date — no author, no server — until you remove it/, /\*\*Before saving, mentions, IDs and @names become a marker\*\* \(the reply says how many\)/, /A repeated phrase isn't stored twice/, /only changes the bot's behaviour after the test set's next training run/],
+    es: [/\*\*Solo el dueño del bot, solo por DM con el bot\.\*\*/, /`estafa`, `amenaza`, `odio`, `impactante` \(las clases del clasificador\) y `ok` \(frase normal que fue castigada por error\)/, /la nota del centinela, las señales, y si castigaría a una cuenta nueva y en la sensibilidad media/,
+      /\*\*No actúa sobre nadie:\*\* solo guarda el ejemplo/, /el texto que enviaste \(hasta 2000 caracteres\), la etiqueta y la fecha — sin autor, sin servidor — hasta que la quites/, /\*\*Antes de guardar, las menciones, los IDs y los @nombres se cambian por un marcador\*\* \(la respuesta dice cuántos\)/, /Una frase repetida no entra otra vez/, /solo cambia el comportamiento del bot después del próximo entrenamiento de la batería/] })) {
     for (const re of res) assert.match(a.desc[l], re, `${l}: ${re}`);
     assert.ok(a.uso[l] && a.resumo[l] && a.ex[l] && a.perm[l], l);
   }
@@ -26576,9 +26583,9 @@ await t("★ R12: a ajuda do `&frase` nos 3 idiomas diz os rótulos, o que a res
 await t("★ a PRIVACIDADE diz, nos 3 idiomas, exatamente o que fica: o texto, o rótulo e a data, sem autor, servidor nem canal, até o dono remover — e que o `&privacidade apagar` não alcança", () => {
   const POL = ler("PRIVACIDADE.md");
   for (const re of [
-    /\| Frases de exemplo que o dono do bot escreve na DM com a Judy \(`&frase`\): o texto que ele mandou \(até 2000 caracteres\), o rótulo que ele dá \(golpe, ameaça, ódio, chocante ou ok\) e a data — \*\*sem autor, sem servidor e sem canal\*\*\. \*\*Antes de gravar, toda menção \(pessoa, cargo, canal\), todo ID do Stoat e todo @nome viram um marcador fixo\*\*[^|]*Ficam num arquivo ao lado do banco[^|]*Guardar a frase não age sobre ninguém\.[^|]*[Oo] `&privacidade apagar` não alcança essas frases[^|]*\| só quando o dono do bot manda `&frase` com um rótulo e um texto na DM com a Judy \(no máximo 5000\) \| até o dono remover \(`&frase remover`\) \|/,
-    /\| Example phrases the bot owner writes in their DM with Judy \(`&phrase`\): the text they sent \(up to 2000 characters\), the label they give \(scam, threat, hate, shocking or ok\) and the date — \*\*no author, no server and no channel\*\*\. \*\*Before saving, every mention \(person, role, channel\), every Stoat ID and every @name becomes a fixed marker\*\*[^|]*They stay in a file next to the database[^|]*Storing a phrase acts on no one\.[^|]*`&privacy delete` doesn't reach these phrases[^|]*\| only when the bot owner sends `&phrase` with a label and a text in their DM with Judy \(at most 5000\) \| until the owner removes them \(`&phrase remove`\) \|/,
-    /\| Frases de ejemplo que el dueño del bot escribe por DM a Judy \(`&frase`\): el texto que envió \(hasta 2000 caracteres\), la etiqueta que le da \(estafa, amenaza, odio, impactante u ok\) y la fecha — \*\*sin autor, sin servidor y sin canal\*\*\. \*\*Antes de guardar, toda mención \(persona, rol, canal\), todo ID de Stoat y todo @nombre se cambian por un marcador fijo\*\*[^|]*Quedan en un archivo junto a la base de datos[^|]*Guardar la frase no actúa sobre nadie\.[^|]*`&privacidad borrar` no alcanza estas frases[^|]*\| solo cuando el dueño del bot envía `&frase` con una etiqueta y un texto por DM a Judy \(como máximo 5000\) \| hasta que el dueño las quite \(`&frase quitar`\) \|/,
+    /\| Frases de exemplo que o dono do bot escreve na DM com o bot \(`&frase`\): o texto que ele mandou \(até 2000 caracteres\), o rótulo que ele dá \(golpe, ameaça, ódio, chocante ou ok\) e a data — \*\*sem autor, sem servidor e sem canal\*\*\. \*\*Antes de gravar, toda menção \(pessoa, cargo, canal\), todo ID do Stoat e todo @nome viram um marcador fixo\*\*[^|]*Ficam num arquivo ao lado do banco[^|]*Guardar a frase não age sobre ninguém\.[^|]*[Oo] `&privacidade apagar` não alcança essas frases[^|]*\| só quando o dono do bot manda `&frase` com um rótulo e um texto na DM com o bot \(no máximo 5000\) \| até o dono remover \(`&frase remover`\) \|/,
+    /\| Example phrases the bot owner writes in their DM with the bot \(`&phrase`\): the text they sent \(up to 2000 characters\), the label they give \(scam, threat, hate, shocking or ok\) and the date — \*\*no author, no server and no channel\*\*\. \*\*Before saving, every mention \(person, role, channel\), every Stoat ID and every @name becomes a fixed marker\*\*[^|]*They stay in a file next to the database[^|]*Storing a phrase acts on no one\.[^|]*`&privacy delete` doesn't reach these phrases[^|]*\| only when the bot owner sends `&phrase` with a label and a text in their DM with the bot \(at most 5000\) \| until the owner removes them \(`&phrase remove`\) \|/,
+    /\| Frases de ejemplo que el dueño del bot escribe por DM al bot \(`&frase`\): el texto que envió \(hasta 2000 caracteres\), la etiqueta que le da \(estafa, amenaza, odio, impactante u ok\) y la fecha — \*\*sin autor, sin servidor y sin canal\*\*\. \*\*Antes de guardar, toda mención \(persona, rol, canal\), todo ID de Stoat y todo @nombre se cambian por un marcador fijo\*\*[^|]*Quedan en un archivo junto a la base de datos[^|]*Guardar la frase no actúa sobre nadie\.[^|]*`&privacidad borrar` no alcanza estas frases[^|]*\| solo cuando el dueño del bot envía `&frase` con una etiqueta y un texto por DM al bot \(como máximo 5000\) \| hasta que el dueño las quite \(`&frase quitar`\) \|/,
   ]) assert.match(POL, re);
   // os números da política são os do código
   assert.equal(frases.TETO, 5000); assert.equal(frases.MAX_TEXTO, 2000);
@@ -26686,11 +26693,11 @@ const servidores = new Map();
 function servidor(nome, { dono = `dono-${nome}`, cargos = {}, membros = {}, config = () => {} } = {}) {
   const sid = ulid(`S:${nome}`);
   const roles = new Map(), idCargo = {};
-  for (const [n, rank] of Object.entries({ Judy: 1, ...cargos })) { const id = ulid(`R:${nome}:${n}`); idCargo[n] = id; roles.set(id, { id, name: n, rank, permissions: { a: 0, d: 0 } }); }
+  for (const [n, rank] of Object.entries({ Bot: 1, ...cargos })) { const id = ulid(`R:${nome}:${n}`); idCargo[n] = id; roles.set(id, { id, name: n, rank, permissions: { a: 0, d: 0 } }); }
   const canal = novoCanal(sid, "geral"), log = novoCanal(sid, "logs");
   const pessoas = new Map(), idDe = {}, bans = [];
   const s = { sid, canal, log, idDe, idCargo, pessoas, bans, falharBusca: false };
-  const server = { id: sid, ownerId: null, name: nome, roles, channels: [canal, log], channelIds: new Set([canal.id, log.id]), member: { roles: [idCargo.Judy] }, havePermission: () => true,
+  const server = { id: sid, ownerId: null, name: nome, roles, channels: [canal, log], channelIds: new Set([canal.id, log.id]), member: { roles: [idCargo.Bot] }, havePermission: () => true,
     kickUser: async (u) => { acoes.push({ tipo: "kick", sid, alvo: u }); pessoas.delete(u); },
     banUser: async (u, o) => { acoes.push({ tipo: "ban", sid, alvo: u, motivo: o?.reason }); bans.push({ id: { server: sid, user: u }, reason: o?.reason }); pessoas.delete(u); },
     unbanUser: async (u) => { acoes.push({ tipo: "unban", sid, alvo: u }); const i = bans.findIndex((b) => b.id.user === u); if (i >= 0) bans.splice(i, 1); },
@@ -26971,7 +26978,7 @@ await t("★ forcaNaLista conta DONOS diferentes: 3 servidores de um dono = 1 vo
 const V = servidor("V", { membros: { vitima: {}, comum: {}, modv: { perms: ["ManageMessages"] }, ghiso: { id: DONO_BOT } }, config: (cfg) => { cfg.banGlobal = { modo: "consenso", isentos: [] }; } });
 const [X1, X2, X3] = ["X1", "X2", "X3"].map((n) => servidor(n, { dono: "atacante" }));
 const [Y2, Y3] = ["Y2", "Y3"].map((n) => servidor(n));
-await t("★ consenso, de ponta a ponta: uma pessoa com 3 servidores bane a vítima nos três — a Judy NÃO bane (só avisa); com 3 donos diferentes, bane", async () => {
+await t("★ consenso, de ponta a ponta: uma pessoa com 3 servidores bane a vítima nos três — o bot NÃO bane (só avisa); com 3 donos diferentes, bane", async () => {
   assert.equal(new Set([X1, X2, X3].map((s) => s.server.ownerId)).size, 1);
   const vit = V.idDe.vitima;
   for (const s of [X1, X2, X3]) db.registrarBanGlobal(vit, s.sid, "x", "manual", { nome: "vitima" });
@@ -27043,7 +27050,7 @@ await t("★ o \"você quis dizer\" nunca sugere comando do dono a quem não é 
   assert.match((await diz(A, "ghiso", "&bateri")).canal, /Você quis dizer `&bateria`\?/);
 });
 await t("★ o dono do bot num servidor continua recebendo só a linha da DM; `&help servers` responde com a palavra digitada (antes: o nome interno)", async () => {
-  for (const cmd of ["&servidores", "&frase", "&banglobal lista", "&automod debug on"]) assert.match((await diz(A, "ghiso", cmd)).canal, /^🔒 Use na DM com a Judy\.$/, cmd);
+  for (const cmd of ["&servidores", "&frase", "&banglobal lista", "&automod debug on"]) assert.match((await diz(A, "ghiso", cmd)).canal, /^🔒 Use na DM com o bot\.$/, cmd);
   const h1 = (await diz(A, "adm", "&help servers")).canal;
   assert.match(h1, /Não há ajuda para `servers`/); assert.doesNotMatch(h1, /servidores/);
   const h2 = (await diz(A, "adm", "&help automod debug")).canal;
@@ -28436,7 +28443,7 @@ await t("★ idempotente: a segunda subida não apaga nada, não mexe em config 
   assert.equal(fs.existsSync(M1_TREINO), false, "o arquivo de treino não volta");
   assert.ok(!fs.readdirSync(path.dirname(M1)).some((f) => /treino/.test(f)));
 });
-await t("★ os cartões de caso que ainda mostravam trecho e link na DM do dono são apagados no Stoat depois do login (mensagens da própria Judy); 404 conta como apagado; erro de rede fica para a próxima subida", async () => {
+await t("★ os cartões de caso que ainda mostravam trecho e link na DM do dono são apagados no Stoat depois do login (mensagens da próprio bot); 404 conta como apagado; erro de rede fica para a próxima subida", async () => {
   const limpeza = await import("./modulos/moderacao/limpeza-p8.js");
   assert.deepEqual(db.cartoesDoDono().map((x) => [x.canalId, x.msgId]), [[DMC, DMM]]);
   const apagadas = [];
@@ -28925,26 +28932,26 @@ await t("★ a PRIVACIDADE traz o princípio em destaque, nos 3 idiomas: conteú
     /\*\*3\. No user content feeds model training\.\*\* The text classifier is trained outside the bot, only with generated text, public datasets and the phrases the owner writes himself \(`&phrase`\)\./,
     /\*\*3\. Ningún contenido de usuario alimenta el entrenamiento de un modelo\.\*\* El clasificador de texto se entrena fuera del bot, solo con texto generado, bases públicas y las frases que escribe el propio dueño \(`&frase`\)\./]) assert.match(junto, re);
   // o princípio vem ANTES da tabela, em cada idioma
-  for (const [l, [a, b]] of Object.entries({ pt: ["### O princípio", "### O que a Judy guarda"], en: ["### The principle", "### What Judy keeps"], es: ["### El principio", "### Lo que Judy guarda"] })) assert.ok(SEC[l].indexOf(a) > 0 && SEC[l].indexOf(a) < SEC[l].indexOf(b), l);
+  for (const [l, [a, b]] of Object.entries({ pt: ["### O princípio", "### O que o bot guarda"], en: ["### The principle", "### What the bot keeps"], es: ["### El principio", "### Lo que el bot guarda"] })) assert.ok(SEC[l].indexOf(a) > 0 && SEC[l].indexOf(a) < SEC[l].indexOf(b), l);
 });
 await t("★ a PRIVACIDADE diz, nos 3 idiomas, o que foi apagado, o perfil desligado por padrão, a contagem (30 dias), a lembrança do detector (memória, 7 dias) e as frases sem identificador — e os números são os do código", () => {
   const uma = POL.replace(/\n {2}/g, " ").replace(/\n(?=[^\n|#>-])/g, " ");
   for (const re of [
-    /O que elas tinham guardado foi apagado na mesma atualização: os casos \(com trecho, link, IDs e pseudônimo do servidor\), os limiares calculados com os vereditos do dono, as impressões de treino \(também as dos casos da staff\) e o arquivo de treino ao lado do banco; os cartões de caso que ainda mostravam trecho e link na DM do dono são apagados pela Judy na primeira subida\. As cópias de segurança de antes saem no prazo delas \(30 dias\)\./,
-    /What they had stored was deleted in the same update: the cases \(with excerpt, link, IDs and the server's pseudonym\), the thresholds computed from the owner's verdicts, the training fingerprints \(those of the staff's cases too\) and the training file next to the database; the case cards that still showed an excerpt and a link in the owner's DM are deleted by Judy on the first start\. The backups from before go after their usual period \(30 days\)\./,
-    /Lo que tenían guardado se borró en la misma actualización: los casos \(con fragmento, enlace, IDs y el seudónimo del servidor\), los umbrales calculados con los veredictos del dueño, las huellas de entrenamiento \(también las de los casos del staff\) y el archivo de entrenamiento junto a la base de datos; las tarjetas de caso que aún mostraban fragmento y enlace en el DM del dueño las borra Judy en el primer arranque\. Las copias de seguridad anteriores salen en su plazo \(30 días\)\./,
+    /O que elas tinham guardado foi apagado na mesma atualização: os casos \(com trecho, link, IDs e pseudônimo do servidor\), os limiares calculados com os vereditos do dono, as impressões de treino \(também as dos casos da staff\) e o arquivo de treino ao lado do banco; os cartões de caso que ainda mostravam trecho e link na DM do dono são apagados pelo bot na primeira subida\. As cópias de segurança de antes saem no prazo delas \(30 dias\)\./,
+    /What they had stored was deleted in the same update: the cases \(with excerpt, link, IDs and the server's pseudonym\), the thresholds computed from the owner's verdicts, the training fingerprints \(those of the staff's cases too\) and the training file next to the database; the case cards that still showed an excerpt and a link in the owner's DM are deleted by the bot on the first start\. The backups from before go after their usual period \(30 days\)\./,
+    /Lo que tenían guardado se borró en la misma actualización: los casos \(con fragmento, enlace, IDs y el seudónimo del servidor\), los umbrales calculados con los veredictos del dueño, las huellas de entrenamiento \(también las de los casos del staff\) y el archivo de entrenamiento junto a la base de datos; las tarjetas de caso que aún mostraban fragmento y enlace en el DM del dueño las borra el bot en el primer arranque\. Las copias de seguridad anteriores salen en su plazo \(30 días\)\./,
     /O \*\*verificador de perfil\*\* passou a vir \*\*desligado\*\* e foi desligado em todos os servidores: só lê o perfil de alguém no servidor cuja staff o ligar\./,
     /The \*\*profile checker\*\* now comes \*\*off\*\* and was turned off on every server: it only reads someone's profile on a server whose staff turns it on\./,
     /El \*\*verificador de perfil\*\* ahora viene \*\*desactivado\*\* y se desactivó en todos los servidores: solo lee el perfil de alguien en el servidor cuyo staff lo active\./,
     /\*\*só\*\* nos servidores em que a staff ligou o filtro de perfil \(`&automod sentinela avatar on`; ele vem \*\*desligado\*\*, e o `&automod on` não o liga\)/,
     /\*\*only\*\* on servers whose staff turned the profile filter on \(`&automod sentinel avatar on`; it comes \*\*off\*\*, and `&automod on` doesn't turn it on\)/,
     /\*\*solo\*\* en los servidores cuyo staff activó el filtro de perfil \(`&automod centinela avatar on`; viene \*\*desactivado\*\*, y `&automod on` no lo activa\)/,
-    /\| \*\*Contagem da moderação\*\* \(o que o dono do bot vê\): o dia, o servidor, o detector \(sentinela, anti-ódio, regra fixa, ruído, temas, perfil, imagem\), o desfecho \(punida, alertada, desfeita pela staff, ✅ ou ❌ da staff\) e \*\*um número\*\*[^|]*\|[^|]*\| \*\*30 dias\*\*; sai 30 dias depois de a Judy sair do servidor \|/,
-    /\| \*\*Moderation counts\*\* \(what the bot owner sees\): the day, the server, the detector \(sentinel, anti-hate, fixed rule, noise, topics, profile, image\), the outcome \(punished, alerted, undone by the staff, the staff's ✅ or ❌\) and \*\*a number\*\*[^|]*\|[^|]*\| \*\*30 days\*\*; removed 30 days after Judy leaves the server \|/,
-    /\| \*\*Conteo de la moderación\*\* \(lo que ve el dueño del bot\): el día, el servidor, el detector \(centinela, anti-odio, regla fija, ruido, temas, perfil, imagen\), el resultado \(castigada, alertada, deshecha por el staff, ✅ o ❌ del staff\) y \*\*un número\*\*[^|]*\|[^|]*\| \*\*30 días\*\*; sale 30 días después de que Judy salga del servidor \|/,
-    /\| \*\*Qual detector puniu por último\*\* cada pessoa em cada servidor \(o servidor, a conta e o nome do detector — nenhum conteúdo\), \*\*só na memória do processo\*\* \|[^|]*\| até 7 dias, no máximo 200 pessoas, ou até a Judy reiniciar; o `&privacidade apagar` tira você \|/,
-    /\| \*\*Which detector last punished\*\* each person on each server \(the server, the account and the detector's name — no content\), \*\*only in the process memory\*\* \|[^|]*\| up to 7 days, at most 200 people, or until Judy restarts; `&privacy delete` removes you \|/,
-    /\| \*\*Qué detector castigó por última vez\*\* a cada persona en cada servidor \(el servidor, la cuenta y el nombre del detector — ningún contenido\), \*\*solo en la memoria del proceso\*\* \|[^|]*\| hasta 7 días, como máximo 200 personas, o hasta que Judy se reinicie; `&privacidad borrar` te quita \|/,
+    /\| \*\*Contagem da moderação\*\* \(o que o dono do bot vê\): o dia, o servidor, o detector \(sentinela, anti-ódio, regra fixa, ruído, temas, perfil, imagem\), o desfecho \(punida, alertada, desfeita pela staff, ✅ ou ❌ da staff\) e \*\*um número\*\*[^|]*\|[^|]*\| \*\*30 dias\*\*; sai 30 dias depois de o bot sair do servidor \|/,
+    /\| \*\*Moderation counts\*\* \(what the bot owner sees\): the day, the server, the detector \(sentinel, anti-hate, fixed rule, noise, topics, profile, image\), the outcome \(punished, alerted, undone by the staff, the staff's ✅ or ❌\) and \*\*a number\*\*[^|]*\|[^|]*\| \*\*30 days\*\*; removed 30 days after the bot leaves the server \|/,
+    /\| \*\*Conteo de la moderación\*\* \(lo que ve el dueño del bot\): el día, el servidor, el detector \(centinela, anti-odio, regla fija, ruido, temas, perfil, imagen\), el resultado \(castigada, alertada, deshecha por el staff, ✅ o ❌ del staff\) y \*\*un número\*\*[^|]*\|[^|]*\| \*\*30 días\*\*; sale 30 días después de que el bot salga del servidor \|/,
+    /\| \*\*Qual detector puniu por último\*\* cada pessoa em cada servidor \(o servidor, a conta e o nome do detector — nenhum conteúdo\), \*\*só na memória do processo\*\* \|[^|]*\| até 7 dias, no máximo 200 pessoas, ou até o bot reiniciar; o `&privacidade apagar` tira você \|/,
+    /\| \*\*Which detector last punished\*\* each person on each server \(the server, the account and the detector's name — no content\), \*\*only in the process memory\*\* \|[^|]*\| up to 7 days, at most 200 people, or until the bot restarts; `&privacy delete` removes you \|/,
+    /\| \*\*Qué detector castigó por última vez\*\* a cada persona en cada servidor \(el servidor, la cuenta y el nombre del detector — ningún contenido\), \*\*solo en la memoria del proceso\*\* \|[^|]*\| hasta 7 días, como máximo 200 personas, o hasta que el bot se reinicie; `&privacidad borrar` te quita \|/,
     /e só as palavras tentadas em \*\*2 ou mais servidores\*\*/, /and only the words tried on \*\*2 or more servers\*\*/, /y solo las palabras intentadas en \*\*2 o más servidores\*\*/,
     /Relatório por hora ao operador: o \*\*tipo\*\* de cada evento do log de moderação e quantas vezes aconteceu — nunca a pessoa, o canal, a mensagem nem um trecho/,
     /Hourly report to the operator: the \*\*kind\*\* of each moderation-log event and how many times it happened — never the person, the channel, the message or an excerpt/,
@@ -28957,9 +28964,12 @@ await t("★ a PRIVACIDADE diz, nos 3 idiomas, o que foi apagado, o perfil desli
 await t("★ R12: NOVIDADES (topo `2026-11-24-p8`, nos 3 idiomas, citando o comando do perfil por referência) e o docs/pacote.json; a ajuda diz que o perfil vem desligado e que o `on` geral não o liga", async () => {
   const { NOVIDADES } = await import("./modulos/ferramentas/novidades.js");
   const pac = JSON.parse(ler("docs/pacote.json"));
-  assert.deepEqual([NOVIDADES[0].id, NOVIDADES[0].pacote, NOVIDADES[0].data], ["2026-11-24-p8", "P8", "2026-11-24"]); assert.deepEqual([pac.pacote, pac.data], ["P8", "2026-11-24"]);
-  for (const l of ["pt", "en", "es"]) { assert.match(NOVIDADES[0][l], /\{&automod\.sentinela\.avatar\} on/, l); assert.match(NOVIDADES[0][l], /\{&privacidade\}/, l); assert.doesNotMatch(NOVIDADES[0][l], /`&[a-z]/, `${l}: nenhum comando escrito à mão`); }
-  assert.match(NOVIDADES[0].pt, /desligada\*\* e foi desligada em todos os servidores/); assert.match(NOVIDADES[0].en, /\*\*off\*\* by default and was turned off on every server/); assert.match(NOVIDADES[0].es, /\*\*desactivada\*\* y se desactivó en todos los servidores/);
+  // (26 nov 2026, P9) antes: NOVIDADES[0] e o docs/pacote.json = P8. agora: o topo é o do pacote atual (conferido contra o
+  // pacote.json na p5-integracao); a entrada do P8 é achada pelo id — as mesmas checagens, na mesma entrada
+  const P8N = NOVIDADES.find((n) => n.id === "2026-11-24-p8"); assert.ok(P8N, "a entrada do P8 continua na lista");
+  assert.deepEqual([P8N.id, P8N.pacote, P8N.data], ["2026-11-24-p8", "P8", "2026-11-24"]); assert.deepEqual([NOVIDADES[0].pacote, NOVIDADES[0].data], [pac.pacote, pac.data]); assert.ok(pac.data >= "2026-11-24");
+  for (const l of ["pt", "en", "es"]) { assert.match(P8N[l], /\{&automod\.sentinela\.avatar\} on/, l); assert.match(P8N[l], /\{&privacidade\}/, l); assert.doesNotMatch(P8N[l], /`&[a-z]/, `${l}: nenhum comando escrito à mão`); }
+  assert.match(P8N.pt, /desligada\*\* e foi desligada em todos os servidores/); assert.match(P8N.en, /\*\*off\*\* by default and was turned off on every server/); assert.match(P8N.es, /\*\*desactivada\*\* y se desactivó en todos los servidores/);
   const src = ler("modulos/comandos/automod.js");
   for (const re of [/\*\*Desligado por padrão:\*\* o perfil só é lido no servidor em que a staff ligar/, /\*\*Off by default:\*\* profiles are only read on a server whose staff turns it on/, /\*\*Desactivado por defecto:\*\* el perfil solo se lee en el servidor donde el staff lo active/]) assert.match(src, re);
   const srv = ler("modulos/comandos/servidores.js");
@@ -29494,8 +29504,9 @@ await t("R12: .env.example, PRIVACIDADE (pt/en/es), NOVIDADES e o resumo do &con
     /clasificadores de imagen\s+pequeños \(en la máquina del operador, sin modelo de lenguaje\) dan notas a cada imagen\s+enviada, de cualquier cuenta \(con más rigor para cuentas nuevas\)/, /viene activado; el\s+staff lo desactiva con `&automod centinela imagenes off`/, /ninguna imagen de usuario entrena estos clasificadores/, /nadie es sancionado automáticamente; la que no salta no\s+deja registro \(ni en el log\)/,
     /Hugging Face e npm, versão fixa e\s+hash conferido\); nesse download não vai nenhum dado de usuário/, /no user data goes along with that download/, /en esa descarga no va ningún dato de usuario/]) assert.match(priv, re);
   const { NOVIDADES } = await import("./modulos/ferramentas/novidades.js");
-  assert.equal(NOVIDADES[0].pacote, "P8");
-  assert.match(NOVIDADES[0].pt, /\*\*Imagens sem LLM:\*\*.*de \*\*todas\*\* as contas.*com mais rigor para as novas.*continua sem punir ninguém sozinho/); assert.match(NOVIDADES[0].en, /\*\*Images without an LLM:\*\*.*from \*\*every\*\* account.*stricter for new ones.*still punishes nobody on its own/); assert.match(NOVIDADES[0].es, /\*\*Imágenes sin LLM:\*\*.*de \*\*todas\*\* las cuentas.*con más rigor para las nuevas.*sigue sin sancionar a nadie por sí sola/);
+  // (26 nov 2026, P9) antes: NOVIDADES[0] era a do P8. agora: a do P8 pelo id (o topo é o pacote atual)
+  const P8N = NOVIDADES.find((n) => n.id === "2026-11-24-p8"); assert.equal(P8N?.pacote, "P8");
+  assert.match(P8N.pt, /\*\*Imagens sem LLM:\*\*.*de \*\*todas\*\* as contas.*com mais rigor para as novas.*continua sem punir ninguém sozinho/); assert.match(P8N.en, /\*\*Images without an LLM:\*\*.*from \*\*every\*\* account.*stricter for new ones.*still punishes nobody on its own/); assert.match(P8N.es, /\*\*Imágenes sin LLM:\*\*.*de \*\*todas\*\* las cuentas.*con más rigor para las nuevas.*sigue sin sancionar a nadie por sí sola/);
   const cfg = ler("modulos/moderacao/config-comando.js");
   for (const re of [/classificadores de imagem, com mais rigor para conta nova \(ou pelo modelo de visão, só contas novas\); avisa a staff/, /image classifiers, stricter for new accounts \(or by the vision model, new accounts only\); alerts staff/, /clasificadores de imagen, con más rigor para cuentas nuevas \(o por el modelo de visión, solo cuentas nuevas\); avisa al staff/]) assert.match(cfg, re);
 });
@@ -29510,6 +29521,193 @@ await t("o &debug diz o estado da visão leve nos 3 idiomas (pronta com N alvos,
 await leve._zerar();
 console.log(`\nP8 VISÃO LEVE: ${ok} ok, ${falhou} falha(s)`);
 try { db.getDb().close(); } catch { /* já fechado */ }
+fs.rmSync(DIR, { recursive: true, force: true });
+process.exit(falhou ? 1 : 0);
+};
+
+// ═════════════════════════════════════════════════════════════════════
+// p9-neutro  (P9, 26 nov 2026) — o repositório neutro. Decisão do dono: cada um sobe o próprio bot, então o
+// código, os textos e a documentação não têm nome nem personagem; onde cabe um nome, vale o BOT_NOME.
+// ═════════════════════════════════════════════════════════════════════
+SUITES["p9-neutro"] = async () => {
+const assert = (await import("node:assert")).default;
+const fs = (await import("node:fs")).default;
+const { spawnSync } = await import("node:child_process");
+let ok = 0, falhou = 0;
+const t = async (nome, fn) => { try { await fn(); console.log(`  ✅ ${nome}`); ok++; } catch (e) { console.log(`  ❌ ${nome}\n     ${String(e?.stack ?? e).split("\n").slice(0, 6).join("\n     ")}`); falhou++; } };
+const { nomeDoBot, NOME_PADRAO, NOME_MAX } = await import("./modulos/core/nome.js");
+await t("BOT_NOME: sem ele o nome é \"Bot\"; com ele, o que o operador escreveu, aparado", () => {
+  assert.equal(NOME_PADRAO, "Bot"); assert.equal(NOME_MAX, 32);
+  for (const v of [undefined, "", "   ", "\n\t", "***", "<@>", "``"]) assert.equal(nomeDoBot({ BOT_NOME: v }), "Bot", JSON.stringify(v));
+  assert.equal(nomeDoBot({ BOT_NOME: "  Sentinela  do   Norte " }), "Sentinela do Norte");
+  assert.equal(nomeDoBot({ BOT_NOME: "Ünïcode 名前" }), "Ünïcode 名前");
+  assert.equal(nomeDoBot({ BOT_NOME: "x".repeat(200) }).length, 32);
+});
+await t("BOT_NOME vai para mensagens: sem menção (usuário, cargo, canal), sem markdown, sem link mascarado, sem quebra de linha", () => {
+  for (const [v, esperado] of [["<@01HXYZ> oi", "01HXYZ oi"], ["<%CARGO>", "%CARGO"], ["<#CANAL>", "CANAL"], ["@everyone", "everyone"], ["**Negrito** _it_ ~~x~~ `c`", "Negrito it x c"],
+    ["[clique](https://exemplo.com)", "cliquehttps://exemplo.com"], ["linha1\nlinha2\r\n# título", "linha1 linha2 título"], ["a|b\\c", "abc"], ["nome\u0000\u0007", "nome"]]) {
+    const n = nomeDoBot({ BOT_NOME: v });
+    assert.equal(n, esperado, v); assert.doesNotMatch(n, /[<>@#`*_~|\\[\]()\n\r]/);
+  }
+});
+await t("o jogo da velha contra o bot usa o BOT_NOME (antes: o nome fixo da personagem) — e o nome escolhido também vale como 'contra o bot'", () => {
+  const src = fs.readFileSync("modulos/ferramentas/entretenimento.js", "utf8");
+  assert.match(src, /nomes: \[autor\.nome, rival\?\.nome \?\? nomeDoBot\(\)\]/); assert.match(src, /\["bot", "voce", "você", "you", normalizar\(nomeDoBot\(\)\)\]/);
+  assert.match(fs.readFileSync("modulos/moderacao/info.js", "utf8"), /ctx\.client\?\.user\?\.displayName \|\| nomeDoBot\(\)/);
+  assert.match(fs.readFileSync(".env.example", "utf8"), /^#BOT_NOME=$/m);
+});
+await t("nenhum arquivo do bot, dos serviços ou da documentação tem o nome antigo: código, comentários, textos, política, READMEs, .env.example", () => {
+  const r = spawnSync("git", ["grep", "-n", "-i", "judy", "--", "main.js", "iniciar.js", "modulos", "ia-servico", "voz-servico", "PRIVACIDADE.md", "README.md", "README.pt-BR.md", "README.es.md", ".env.example", "Dockerfile", "docker-compose.yml", "docs", "scripts/diagnostico.sh", "scripts/gerar-readme.js", "scripts/verificar-build.js"], { encoding: "utf8" });
+  assert.equal(r.stdout.trim(), "", r.stdout.split("\n").slice(0, 8).join("\n"));
+});
+await t("os textos dos comandos não tratam o bot como personagem: sem 'she/her' em inglês nem 'a bot' / 'Criada por' em português", async () => {
+  const fontes = spawnSync("git", ["ls-files", "modulos/comandos"], { encoding: "utf8" }).stdout.split("\n").filter((f) => f.endsWith(".js"));
+  assert.ok(fontes.length > 30);
+  for (const f of fontes) {
+    const s = fs.readFileSync(f, "utf8");
+    for (const m of s.matchAll(/\ben: "((?:[^"\\]|\\.)*)"/g)) assert.doesNotMatch(m[1], /\b(she|her|herself)\b/i, `${f}: ${m[1].slice(0, 80)}`);
+    assert.doesNotMatch(s, /\ba bot (fala|lê|guarda|entra|sai)\b|Criada por|Creada por/, f);
+  }
+  for (const f of ["modulos/moderacao/info.js", "modulos/ferramentas/privacidade.js", "modulos/ferramentas/tickets.js", "modulos/moderacao/montar-servidor.js"]) assert.doesNotMatch(fs.readFileSync(f, "utf8"), /Criada por|Creada por|What she keeps|O que ela guarda sobre você/, f);
+});
+await t("NOVIDADES: a entrada do P9 no topo, nos 3 idiomas, e o docs/pacote.json concorda", async () => {
+  const { NOVIDADES } = await import("./modulos/ferramentas/novidades.js");
+  const pac = JSON.parse(fs.readFileSync("docs/pacote.json", "utf8"));
+  const n = NOVIDADES.find((x) => x.id === "2026-11-26-p9");
+  assert.ok(n); assert.equal(n.pacote, "P9"); assert.ok(pac.data >= n.data);
+  assert.match(n.pt, /\*\*Textos neutros:\*\*.*"o bot" em todo lugar/); assert.match(n.en, /\*\*Neutral wording:\*\*.*"the bot" everywhere/); assert.match(n.es, /\*\*Textos neutros:\*\*.*"el bot" en todas partes/);
+  for (const l of ["pt", "en", "es"]) assert.match(n[l], /\{&privacidade\}/, l);
+});
+await t("atualizar-minipc.sh: não conseguir apagar backup antigo vira AVISO e a atualização segue (antes: cancelava tudo e religava a versão anterior)", () => {
+  const s = fs.readFileSync("scripts/atualizar-minipc.sh", "utf8");
+  assert.match(s, /xargs -r rm -f 2>\/dev\/null \\\n\s+\|\| avis "não consegui apagar backups antigos em \$BACKUPS/);
+  assert.equal(spawnSync("bash", ["-n", "scripts/atualizar-minipc.sh"]).status, 0);
+});
+console.log(`\nP9 NEUTRO: ${ok} ok, ${falhou} falha(s)`);
+process.exit(falhou ? 1 : 0);
+};
+
+// ═════════════════════════════════════════════════════════════════════
+// p9-benchmark  (P9, 26 nov 2026) — scripts/benchmark.sh + benchmark.mjs: o que o bot processa, quanto custa
+// e que erros dá, SEM conteúdo de usuário no relatório. O Docker aqui é de mentira (um script no PATH).
+// ═════════════════════════════════════════════════════════════════════
+SUITES["p9-benchmark"] = async () => {
+const assert = (await import("node:assert")).default;
+const fs = (await import("node:fs")).default;
+const os = (await import("node:os")).default;
+const { spawnSync } = await import("node:child_process");
+const DIR = fs.mkdtempSync(path.join(os.tmpdir(), "p9-benchmark-"));
+let ok = 0, falhou = 0;
+const t = async (nome, fn) => { try { await fn(); console.log(`  ✅ ${nome}`); ok++; } catch (e) { console.log(`  ❌ ${nome}\n     ${String(e?.stack ?? e).split("\n").slice(0, 6).join("\n     ")}`); falhou++; } };
+const b = await import("./scripts/benchmark.mjs");
+const ID = "01KZE9V8CGHSBM2XZJ3QX07JSG";
+await t("mascarar: ID, pseudônimo, menção, link, caminho e número somem da linha de erro; o resto fica, cortado em 160", () => {
+  const m = b.mascarar(`[ERRO] [AUTOMOD] falhou com <@${ID}> em ${ID} (~053c0f3001) https://cdn.exemplo.com/a/b?x=1 /data/stoat.db linha 4812 após 37 ms`);
+  assert.equal(m, "[ERRO] [AUTOMOD] falhou com <menção> em <id> (<pseudônimo>) <link> <caminho> linha N após N ms");
+  for (const cru of [ID, "~053c0f3001", "https://", "/data/", "4812", "<@"]) assert.ok(!m.includes(cru), cru);
+  assert.equal(b.mascarar("x".repeat(500)).length, 160);
+  assert.equal(b.mascarar(`<#${ID}> <%${ID}>`), "<menção> <menção>");
+});
+await t("resumirLogs: conta por etiqueta, agrupa os erros JÁ mascarados (duas pessoas diferentes = uma linha), separa aviso de erro, lê a RAM do [VIVO] e as aberturas do banco", () => {
+  const log = ["[DB] Banco aberto em /data/stoat.db", "[VIVO] bot ativo | RAM 194MB | sem eventos há 0min", "[VIVO] bot ativo | RAM 201MB | sem eventos há 0min", "[IMAGEM] nota 5.7 [odio] (leve) → ALERTA",
+    "[RSS] não consegui ler https://a.example/feed: ETIMEDOUT", "[RSS] não consegui ler https://b.example/rss: ETIMEDOUT", `[ERRO] TypeError: x de ${ID}`, `[ERRO] TypeError: x de 01KZE9V8CGHSBM2XZJ3QX07JSH`,
+    `Mensagem de <@${ID}> não consegui apagar`, "", "linha sem etiqueta", "2026-11-26T08:00:00.000000000Z [DB] Banco aberto em /data/stoat.db"].join("\n");
+  const r = b.resumirLogs(log);
+  assert.equal(r.linhas, 11); assert.equal(r.aberturasDoBanco, 2);
+  const tag = Object.fromEntries(r.etiquetas.map((e) => [e.etiqueta, e.linhas]));
+  assert.deepEqual([tag.VIVO, tag.RSS, tag.ERRO, tag.IMAGEM, tag.DB], [2, 2, 2, 1, 2]);
+  assert.deepEqual(r.erros, [{ vezes: 2, texto: "[RSS] não consegui ler <link> ETIMEDOUT" }, { vezes: 2, texto: "[ERRO] TypeError: x de <id>" }]);
+  assert.equal(r.totalErros, 4); assert.deepEqual(r.avisos, [{ vezes: 1, texto: "Mensagem de <menção> não consegui apagar" }]);
+  assert.deepEqual([r.ramDoBotMb.min, r.ramDoBotMb.max, r.ramDoBotMb.n], [194, 201, 2]);
+  assert.ok(!JSON.stringify(r).includes(ID) && !JSON.stringify(r).includes("example"));
+  assert.deepEqual(b.resumirLogs("").erros, []);
+});
+await t("processos: lidos de /proc (sem `ps`), cada um com o papel pelo comando — e a própria medição fica de fora", () => {
+  const proc = path.join(DIR, "proc");
+  const p = (pid, cmd, rssKb, ut, st) => { fs.mkdirSync(path.join(proc, String(pid)), { recursive: true }); fs.writeFileSync(path.join(proc, String(pid), "cmdline"), cmd.split(" ").join("\0") + "\0");
+    fs.writeFileSync(path.join(proc, String(pid), "status"), `Name:\tnode\nVmRSS:\t  ${rssKb} kB\nThreads:\t7\n`); fs.writeFileSync(path.join(proc, String(pid), "stat"), `${pid} (node (x) y) S 1 1 1 0 -1 4194560 100 0 0 0 ${ut} ${st} 0 0 20 0 7 0 1 1 1`); };
+  p(1, "node iniciar.js", 40960, 10, 5); p(20, "node main.js", 204800, 300, 100); p(31, "node servidor.js", 102400, 50, 10); p(40, "/app/bin/llama-server --port 8080", 4194304, 9000, 100);
+  p(50, "node scripts/benchmark.mjs processos", 50000, 1, 1); fs.mkdirSync(path.join(proc, "self")); fs.mkdirSync(path.join(proc, "99")); fs.writeFileSync(path.join(proc, "99", "cmdline"), "");
+  const r = b.lerProcessos(proc);
+  assert.deepEqual(r.processos.map((x) => [x.pid, x.papel, x.rssMb, x.ticks, x.threads]).sort((a, c) => a[0] - c[0]),
+    [[1, "supervisor (iniciar.js)", 40, 15, 7], [20, "bot", 200, 400, 7], [31, "serviço de IA (imagem, hash)", 100, 60, 7], [40, "modelo de linguagem (LLM)", 4096, 9100, 7]]);
+  assert.equal(b.papelDe("node voz-servico/voz.js"), "serviço de voz"); assert.equal(b.papelDe("ffmpeg -i x"), "voz/música (ffmpeg, yt-dlp, piper)"); assert.equal(b.papelDe("sh -c sleep 1"), "outro"); assert.equal(b.papelDe("node scripts/benchmark.mjs logs"), null);
+});
+await t("contadores: os números da moderação somados por detector e desfecho — SEM o ID de nenhum servidor — e o banco aberto só para leitura", async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const arq = path.join(DIR, "c.db"), db = new DatabaseSync(arq);
+  db.exec("CREATE TABLE contadores_moderacao (dia TEXT, serverId TEXT, detector TEXT, evento TEXT, n INTEGER, PRIMARY KEY (dia, serverId, detector, evento)); CREATE TABLE avisos (id INTEGER); INSERT INTO avisos VALUES (1),(2),(3);");
+  const hoje = new Date().toISOString().slice(0, 10), velho = new Date(Date.now() - 20 * 86400e3).toISOString().slice(0, 10);
+  const ins = db.prepare("INSERT INTO contadores_moderacao VALUES (?, ?, ?, ?, ?)");
+  ins.run(hoje, "SRVSECRETOA", "imagem", "alertadas", 4); ins.run(hoje, "SRVSECRETOB", "imagem", "alertadas", 6); ins.run(hoje, "SRVSECRETOA", "sentinela", "punidas", 2); ins.run(velho, "SRVSECRETOA", "sentinela", "punidas", 50);
+  db.close();
+  const antes = fs.statSync(arq).mtimeMs, r = await b.contadores(arq);
+  assert.deepEqual(r.porDetector, [{ detector: "imagem", evento: "alertadas", n: 10, servidores: 2 }, { detector: "sentinela", evento: "punidas", n: 2, servidores: 1 }]);
+  assert.ok(!JSON.stringify(r).includes("SRVSECRETO")); assert.deepEqual(r.maioresTabelas[0], { tabela: "contadores_moderacao", linhas: 4 });
+  assert.equal(fs.statSync(arq).mtimeMs, antes, "nada foi escrito no banco");
+  assert.match((await b.contadores(path.join(DIR, "nao-existe.db"))).erro, /sem o banco/);
+});
+await t("percentil e resumo; disco soma o volume por item; relatório com tudo vazio não quebra", () => {
+  assert.deepEqual(b.resumo([5, 1, 3, NaN, 2, 4]), { n: 5, min: 1, mediana: 3, p95: 5, max: 5, media: 3 }); assert.deepEqual(b.resumo([]), { n: 0 });
+  const vol = path.join(DIR, "vol"); fs.mkdirSync(path.join(vol, "visao-leve", "modelos"), { recursive: true });
+  fs.writeFileSync(path.join(vol, "stoat.db"), Buffer.alloc(1048576)); fs.writeFileSync(path.join(vol, "visao-leve", "modelos", "m.onnx"), Buffer.alloc(3 * 1048576));
+  const d = b.disco(vol);
+  assert.deepEqual(d, { totalMb: 4, itens: [{ nome: "visao-leve", mb: 3 }, { nome: "stoat.db", mb: 1 }] }); assert.match(b.disco(path.join(DIR, "sumiu")).erro, /não consegui/);
+  const vazio = b.relatorio({});
+  for (const titulo of ["## 1. Recursos por processo", "## 2. O que foi processado", "## 3. Erros e avisos", "## 4. Velocidade desta máquina", "## 5. Disco", "## 6. Como ler"]) assert.ok(vazio.includes(titulo), titulo);
+});
+await t("o relatório: RAM e CPU por processo (CPU pela diferença de tempo entre amostras), o LLM apontado como o que mais pesa, e o aviso de 1 GB", () => {
+  const am = (t0, ticksBot, ticksLlm) => ({ t: t0, processos: [{ pid: 20, papel: "bot", rssMb: 200, ticks: ticksBot, threads: 8 }, { pid: 40, papel: "modelo de linguagem (LLM)", rssMb: 4096, ticks: ticksLlm, threads: 12 }] });
+  const md = b.relatorio({ host: { cpu: "Xeon W-2102", nucleos: "4", ramMb: "7800", conteiner: "stoat-bot", desde: "2026-11-26T08:50", reinicios: "0", oom: "sim", minutos: "10" }, minutos: 10,
+    stats: [{ cpu: 50, memMb: 4300 }, { cpu: 150, memMb: 4400 }], amostras: [am(0, 0, 0), am(10_000, 100, 1500), am(20_000, 300, 1500)],
+    logs: b.resumirLogs("[ERRO] Error: boom\n[DB] Banco aberto em x\n[DB] Banco aberto em y"), sint: { maquina: { arquitetura: "x64", node: "v22", carga1min: 0.1, ramLivreMb: 100 }, texto: { porSegundo: 9000, msMediana: 0.08, msP95: 0.3, msMax: 3, cargaMs: 10 }, imagem: { pulado: "sem modelos" } } });
+  assert.match(md, /\| bot \| 1 \| 8 \| 200 \| 200 \| 15 \| 20 \|/, "bot: 100 ticks em 10 s = 10%, 200 em 10 s = 20% → média 15, pico 20");
+  assert.match(md, /\| modelo de linguagem \(LLM\) \| 1 \| 12 \| 4096 \| 4096 \| 75 \| 150 \|/);
+  assert.match(md, /RAM mediana 4300 MB, pico 4400 MB · CPU média 100%, pico 150%/); assert.match(md, /Não cabe numa VPS de 1 GB/); assert.match(md, /LLM\) sozinho usa até 4096 MB/);
+  assert.match(md, /já foi morto por falta de memória/); assert.match(md, /O bot reiniciou durante a janela/); assert.match(md, /Imagem \(visão leve\):\*\* não medida — sem modelos/);
+});
+// o Docker de mentira
+const shim = path.join(DIR, "shim"); fs.mkdirSync(shim);
+fs.writeFileSync(path.join(shim, "docker"), `#!/usr/bin/env bash
+case "$1" in
+  ps) [ -n "$SHIM_PARADO" ] || echo "stoat-bot";;
+  stats) echo '{"CPUPerc":"12.50%","MemUsage":"412.3MiB / 7.6GiB"}';;
+  inspect) case "$3" in *StartedAt*) echo "2026-11-26T08:50:11.123Z";; *RestartCount*) echo 0;; *OOM*) echo "não";; esac;;
+  logs) echo "$@" > "$SHIM_DIR/logs-args"; cat "$SHIM_LOG";;
+  exec) shift; [ "$1" = "-i" ] && shift; shift; cd "$SHIM_RAIZ" && exec "$@";;
+esac
+`, { mode: 0o755 });
+const logFalso = path.join(DIR, "log.txt");
+fs.writeFileSync(logFalso, `[DB] Banco aberto em /data/stoat.db\n[IMAGEM] nota 5.7 [odio] (leve) → ALERTA\n[ERRO] [AUTOMOD] TypeError: x em ${ID} de <@${ID}> ~053c0f3001 https://cdn.exemplo.com/attachments/SEGREDO\n`);
+const rodar = (args, env = {}) => spawnSync("bash", ["scripts/benchmark.sh", ...args], { encoding: "utf8", timeout: 120_000,
+  env: { ...process.env, PATH: `${shim}:${process.env.PATH}`, SHIM_LOG: logFalso, SHIM_RAIZ: process.cwd(), SHIM_DIR: DIR, SAIDA: path.join(DIR, "saida"), SEM_IMAGEM: "1", DB_PATH: path.join(DIR, "c.db"), HOME: DIR, ...env } });
+await t("benchmark.sh de ponta a ponta (duração 0): escreve o relatório com as 6 seções, lê o log de 24 h, mede o texto de verdade — e NADA do log cru (ID, pseudônimo, link) chega ao arquivo", () => {
+  const r = rodar(["0"]);
+  assert.equal(r.status, 0, r.stderr.slice(-400));
+  const arqs = fs.readdirSync(path.join(DIR, "saida")); assert.equal(arqs.length, 1); assert.match(arqs[0], /^benchmark-\d{8}-\d{6}\.md$/);
+  const md = fs.readFileSync(path.join(DIR, "saida", arqs[0]), "utf8");
+  for (const re of [/^# Benchmark do bot/, /\*\*Contêiner:\*\* stoat-bot · no ar desde 2026-11-26T08:50 · reinícios: 0 · morto por falta de memória: não/, /docker stats\):\*\* RAM mediana 412 MB/, /\| `\[IMAGEM\]` \| 1 \|/,
+    /\*\*1 linha\(s\) de erro\*\*/, /\| 1 \| `\[ERRO\] \[AUTOMOD\] TypeError: x em <id> de <menção> <pseudônimo> <link>` \|/, /\*\*Texto \(sentinela\):\*\* \d+ mensagem\(ns\)\/s/, /\| imagem \| alertadas \| 10 \| 2 \|/, /## 6\. Como ler/]) assert.match(md, re);
+  for (const cru of [ID, "053c0f3001", "SEGREDO", "cdn.exemplo", "SRVSECRETO"]) assert.ok(!md.includes(cru), cru);
+  assert.match(fs.readFileSync(path.join(DIR, "logs-args"), "utf8"), /--since 24h stoat-bot/);
+  assert.deepEqual(fs.readdirSync(os.tmpdir()).filter((f) => f.startsWith("tmp.") && fs.existsSync(path.join(os.tmpdir(), f, "proc")) && Date.now() - fs.statSync(path.join(os.tmpdir(), f)).mtimeMs < 5000), [], "a pasta temporária foi apagada");
+});
+await t("entrada torta para com erro claro e sem relatório: duração que não é número, intervalo zero, contêiner parado", () => {
+  for (const [args, env, re] of [[["dez"], {}, /duração inválida/], [["-5"], {}, /duração inválida/], [["1"], { INTERVALO_S: "0" }, /INTERVALO_S inválido/], [["0"], { SHIM_PARADO: "1" }, /não está rodando/]]) {
+    const antes = fs.readdirSync(path.join(DIR, "saida")).length, r = rodar(args, env);
+    assert.notEqual(r.status, 0); assert.match(r.stderr, re); assert.equal(fs.readdirSync(path.join(DIR, "saida")).length, antes);
+  }
+});
+await t("os dois arquivos entram na imagem (scripts/ não é ignorado) e o sintético não mede imagem sem os modelos no volume (nunca baixa nada)", async () => {
+  assert.doesNotMatch(fs.readFileSync(".dockerignore", "utf8"), /^\/?scripts\/?$/m);
+  assert.match(fs.readFileSync("scripts/benchmark.mjs", "utf8"), /process\.env\.VISAO_LEVE_BAIXAR = "0";\s+\/\/ medir nunca baixa nada/);
+  const antes = { d: process.env.VISAO_LEVE_DIR, b: process.env.DB_PATH };
+  process.env.VISAO_LEVE_DIR = path.join(DIR, "sem-modelos"); delete process.env.DB_PATH;
+  const o = [console.log, console.warn]; console.log = console.warn = () => {};
+  try { const s = await b.sintetico({ segundos: 0.3 }); assert.match(s.imagem.pulado, /ainda não estão no volume/); assert.ok(s.texto.porSegundo > 100); assert.ok(s.maquina.nucleos >= 1); }
+  finally { [console.log, console.warn] = o; for (const [k, v] of [["VISAO_LEVE_DIR", antes.d], ["DB_PATH", antes.b]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
+});
+console.log(`\nP9 BENCHMARK: ${ok} ok, ${falhou} falha(s)`);
 fs.rmSync(DIR, { recursive: true, force: true });
 process.exit(falhou ? 1 : 0);
 };

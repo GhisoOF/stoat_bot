@@ -274,7 +274,7 @@ function secaoModeracao(d, T) {
 // (31 out 2026, R6/R10) nome de variável do .env e erro técnico: nunca num canal de servidor. A staff
 // vê o estado e "avise quem hospeda o bot". (P4, revisão) antes o dono do bot via esses detalhes no
 // &debug — num canal de servidor; agora ninguém vê ali: o estado da IA com o detalhe vai ao
-// `&servidores` (só na DM), e a máquina se confere com `bash scripts/judy-diag.sh`.
+// `&servidores` (só na DM), e a máquina se confere com `bash scripts/diagnostico.sh`.
 const avisarHost = (T) => T("avise quem hospeda o bot", "tell whoever hosts the bot", "avisa a quien aloja el bot");
 
 async function secaoVoz(d, T) {
@@ -483,7 +483,7 @@ export async function cmdDebug(message, args, ctx) {
     let canal = canais.find((c) => c?.id === id) ?? canais.find((c) => String(c?.name ?? "").toLowerCase() === alvo)
       ?? canais.find((c) => String(c?.name ?? "").toLowerCase().includes(alvo));
     // Menção/ID de um canal que não está no cache: pergunta à API (15 out
-    // 2026 — o canal ao qual a Judy acabara de ganhar acesso dava "Não achei")
+    // 2026 — o canal ao qual o bot acabara de ganhar acesso dava "Não achei")
     if (!canal && /^[A-Z0-9]{26}$/i.test(id)) {
       const daApi = await client?.channels?.fetch?.(id).catch(() => null);
       const sidDele = daApi?.serverId ?? daApi?.server?.id ?? null;
@@ -492,7 +492,7 @@ export async function cmdDebug(message, args, ctx) {
         return sendEmbed(message.channel, { title: T("🔒 Não vejo esse canal", "🔒 I can't see that channel", "🔒 No veo ese canal"), colour: COR.aviso,
           description: daApi
             ? T("Esse canal é de **outro servidor**.", "That channel belongs to **another server**.", "Ese canal es de **otro servidor**.")
-            : T(`Falta **Ver canal** para o cargo da Judy em <#${id}>.`, `Judy's role is missing **View channel** in <#${id}>.`, `Al rol de Judy le falta **Ver canal** en <#${id}>.`) });
+            : T(`Falta **Ver canal** para o cargo do bot em <#${id}>.`, `the bot's role is missing **View channel** in <#${id}>.`, `Al rol del bot le falta **Ver canal** en <#${id}>.`) });
       }
     }
     if (!canal) {

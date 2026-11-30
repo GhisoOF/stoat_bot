@@ -370,7 +370,7 @@ const nomeCanonico = (nome) => (Object.hasOwn(CANONICO, nome) ? CANONICO[nome] :
 
 // (P7, deteccao B2 — regra do dono: o bot nunca copia imagem que o automod apagou) A mensagem entregue ao
 // automod: igual à original, mas o `delete()` dela anota o ID (core/log.js) — o `messageDelete` que vem em
-// seguida sabe que foi a Judy que apagou e NÃO resgata a mídia. Proxy (e não cópia) pelo mesmo motivo do
+// seguida sabe que foi o bot que apagou e NÃO resgata a mídia. Proxy (e não cópia) pelo mesmo motivo do
 // lote.js: as classes da stoat.js têm campos privados.
 function comMarcaDeApagada(message) {
   return new Proxy(message, {
@@ -413,7 +413,7 @@ client.on("ready", async () => {
   console.info(`Token loaded: ${!!process.env.BOT_TOKEN}`);
   ultimoEvento = Date.now();
 
-  // Privacidade (P2): servidores de onde a Judy saiu enquanto estava desligada (ou DESCONECTADA —
+  // Privacidade (P2): servidores de onde o bot saiu enquanto estava desligada (ou DESCONECTADA —
   // P7: antes só no 1º `ready`, e a saída durante uma queda de conexão só era vista no próximo reinício)
   // entram na contagem de 30 dias; os que ela voltou saem dela. Os que passaram dos 30 dias são
   // apagados (agora e a cada 6 h).
@@ -459,7 +459,7 @@ client.on("ready", async () => {
       const presentes = client.servers?.size ? [...client.servers.keys()] : null;
       for (const x of retencao.limparServidoresQueSairam(Date.now(), retencao.DIAS_APOS_SAIDA, presentes)) {
         store.recarregarServidor(x.serverId);
-        console.info(`[PRIVACIDADE] servidor ${x.serverId}: dados apagados (${x.linhas} registro(s)) — a Judy saiu há mais de ${retencao.DIAS_APOS_SAIDA} dias`);
+        console.info(`[PRIVACIDADE] servidor ${x.serverId}: dados apagados (${x.linhas} registro(s)) — o bot saiu há mais de ${retencao.DIAS_APOS_SAIDA} dias`);
       }
     } catch (e) { console.error("[PRIVACIDADE] limpeza de servidores:", e?.message); }
     // (revisão P2) o que vence sozinho (as palavras tentadas, 30 dias), no mesmo ciclo
@@ -554,7 +554,7 @@ async function buscarCanalDesconhecido(canalId) {
   try { return await client.channels.fetch(canalId); } catch { return null; }
 }
 
-// Depois de mexer em cargo ou canal, os canais do servidor que a Judy ainda
+// Depois de mexer em cargo ou canal, os canais do servidor que o bot ainda
 // não tem em cache são buscados (o &debug #canal e a resolução de nomes
 // dependem do cache). No máximo uma varredura por servidor a cada 30 s.
 const varreuCanais = new Map();   // serverId → ms
@@ -584,11 +584,11 @@ async function tratarMensagem(message) {
     console.log(`[MSG] ${message.authorId} no canal ${message.channelId}: ${String(message.content ?? "").length} caractere(s), ${message.attachments?.length ?? 0} anexo(s)`);
   }
 
-  // ── Canal que a Judy ainda não conhecia (15 out 2026) ──
+  // ── Canal que o bot ainda não conhecia (15 out 2026) ──
   // Quando a staff dá a ela a permissão de ver um canal, o Stoat passa a
   // mandar as mensagens dele — mas nem sempre manda o CANAL junto (o servidor
   // de eventos só avisa "canal novo" em alguns casos). Sem o canal no cache da
-  // stoat.js, a mensagem chega sem canal e sem servidor, e a Judy ficava muda
+  // stoat.js, a mensagem chega sem canal e sem servidor, e o bot ficava muda
   // ali até reiniciar ("garanti a permissão e ela não responde"). Agora ela
   // busca o canal na API na primeira mensagem.
   if (!message.channel && message.channelId) {
@@ -664,7 +664,7 @@ async function tratarMensagem(message) {
     catch (e) { console.error("[ASSISTENTE]", e.message); }
   }
 
-  // (P4, 2 nov 2026) o chat IA saiu: mencionar a Judy é uma mensagem como outra
+  // (P4, 2 nov 2026) o chat IA saiu: mencionar o bot é uma mensagem como outra
   // qualquer (passa pelo automod, conta XP) — ela não responde.
   // (P7) a linha de um lote já passou pelo automod junto com a mensagem inteira (acima)
   if (!handler && !message.__lote) {
@@ -720,7 +720,7 @@ async function tratarMensagem(message) {
       if (certo) resto = `${espaco}${certo}${depois}`;
     }
     // (P7) o resto da mensagem é texto de usuário dentro de um `código` do bot: sem crase (uma crase
-    // fechava o código e o link mascarado saía no embed da Judy) e numa linha só
+    // fechava o código e o link mascarado saía no embed do bot) e numa linha só
     const sugestao = parecido ? paraCodigo(`${PREFIXO}${parecido}${resto}`, 120) : null;
     await sendEmbed(message.channel, tr(ctx, {
       title: "❓ Comando desconhecido",
@@ -746,7 +746,7 @@ async function tratarMensagem(message) {
   const canonico = nomeCanonico(command);
 
   // (P4, 2 nov 2026, decisão do dono) comando ou subcomando só do dono do bot (o MAPA do visao.js):
-  // só na DM com a Judy. Num servidor, o dono recebe uma linha e NADA roda (nem log, nem o handler);
+  // só na DM com o bot. Num servidor, o dono recebe uma linha e NADA roda (nem log, nem o handler);
   // para quem não é o dono nada muda (o handler recusa, como sempre).
   if (serverId && ehSuperAdmin(message.authorId) && soDoDono(canonico, args)) {
     return sendEmbed(message.channel, pedirDM(ctx));
@@ -829,7 +829,7 @@ function ehCanalDeVoz(message) {
   }
 
   // Log de tentativa de uso de comando (categoria "comandos")
-  // (P7, C8) a linha do comando é texto do membro dentro de um `código` da Judy, no canal da staff: sem
+  // (P7, C8) a linha do comando é texto do membro dentro de um `código` do bot, no canal da staff: sem
   // crase (fechava o bloco e punha link mascarado e negrito no log), numa linha só e com 300 caracteres
   // (um `&ping` de 1900 virava entrada paginada, com sessão de 7 dias no banco)
   const linhaDoComando = paraCodigo(`${PREFIXO}${command}${args.length ? " " + args.join(" ") : ""}`, 300);
@@ -1118,7 +1118,7 @@ client.on("serverMemberLeave", async (member, extra) => {
       return;
     }
 
-    // Foi ban? Então vale na hora para os outros servidores da Judy (não
+    // Foi ban? Então vale na hora para os outros servidores do bot (não
     // espera a sincronização de 6h). Em segundo plano: não segura o evento.
     banGlobal.propagarSeFoiBan(serverId, userId, { client, criarContexto })
       .then((r) => { if (r.acoes.length) console.log(`[BANGLOBAL] propagado ${userId}:`, JSON.stringify(r.acoes)); })
@@ -1135,7 +1135,7 @@ client.on("serverMemberLeave", async (member, extra) => {
   } catch (err) { console.error("[EVENTO][LEAVE]", err?.message); }
 });
 
-// A Judy saiu de um servidor (expulsa, ou ele acabou): os dados dele somem em 30 dias
+// O bot saiu de um servidor (expulsa, ou ele acabou): os dados dele somem em 30 dias
 for (const evento of ["serverLeave", "serverDelete"]) {
   client.on(evento, (server) => {
     try { retencao.marcarSaida(server?.id); console.info(`[PRIVACIDADE] saí do servidor ${server?.id} — dados apagados em ${retencao.DIAS_APOS_SAIDA} dias, se eu não voltar`); }
@@ -1168,7 +1168,7 @@ client.on("serverMemberUpdate", async (member, anterior) => {
     if (!ganhou.length && !perdeu.length) return;
 
     const ctx = criarContexto(serverId);
-    // (13 out 2026) os cargos `ticket-NNNN` (o que a Judy dá a si mesma e a
+    // (13 out 2026) os cargos `ticket-NNNN` (o que o bot dá a si mesma e a
     // quem abriu, para enxergarem o canal) não são notícia — o log do ticket já
     // conta quem abriu e quem fechou; e o cargo aparece pelo NOME, não pelo ID
     const srv = member.server ?? client.servers.get?.(serverId);
@@ -1187,7 +1187,7 @@ client.on("serverMemberUpdate", async (member, anterior) => {
   } catch (err) { console.error("[EVENTO][MEMBER_UPDATE]", err?.message); }
 });
 
-// TROCOU A FOTO DO PERFIL (vale em todo servidor da Judy onde a pessoa está).
+// TROCOU A FOTO DO PERFIL (vale em todo servidor do bot onde a pessoa está).
 // A presença (online/offline) também chega por aqui — sem foto nova, nada.
 client.on("userUpdate", (user, anterior) => {
   avatarMod.aoTrocarPerfil(user, anterior, { client, criarContexto })
@@ -1220,10 +1220,10 @@ client.on("messageDelete", async (message) => {
     // um segundo canal de spam. Por autor: no máximo 3 resgates a cada 10 min, e
     // a mesma imagem (tamanho + dimensões) só uma vez.
     // (12 nov 2026, P7 — regra do dono: o bot nunca copia imagem que o AUTOMOD apagou, só diz que havia)
-    //   • a mensagem que a Judy apagou (automod: sentinela, filtros, quarentena, temas) NÃO é baixada nem
+    //   • a mensagem que o bot apagou (automod: sentinela, filtros, quarentena, temas) NÃO é baixada nem
     //     re-enviada: antes, a imagem sexual/gore que o automod acabava de apagar voltava inteira no log;
     //   • servidor sem canal de log (ou com a categoria `mensagens` desligada) não baixa nada: antes a
-    //     Judy baixava e subia a cópia para depois descobrir que não havia onde pôr.
+    //     o bot baixava e subia a cópia para depois descobrir que não havia onde pôr.
     const anexosApagados = message?.attachments ?? [];
     const comLog = log.logLigado(ctx, "mensagens");
     const peloAutomod = log.apagadaPeloBot(message?.id);

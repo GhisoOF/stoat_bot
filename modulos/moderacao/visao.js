@@ -12,7 +12,7 @@ import { idDoNome, normalizarArgs } from "../core/aliases.js";
 
 export const NIVEIS = { membro: 0, staff: 1, dono: 2 };
 
-// (P4, 2 nov 2026) o nível "dono" só na DM com a Judy: os comandos dele só rodam lá (main.js),
+// (P4, 2 nov 2026) o nível "dono" só na DM com o bot: os comandos dele só rodam lá (main.js),
 // e num servidor ele vê a ajuda da staff (é o "controle total" da R9: os comandos de sempre).
 export async function quemVe(message, ctx) {
   let dono = false, staff = false;
@@ -62,13 +62,13 @@ export function nivelDoComando(cmd, sub = "", sub2 = "") {
   return typeof n === "function" ? n(sub2) : n;
 }
 // (P4, 2 nov 2026) o comando (ou subcomando) é só do dono do bot? Então só roda na DM com a
-// Judy: num servidor o main.js responde só a linha da DM (core/dono.js → pedirDM).
+// o bot: num servidor o main.js responde só a linha da DM (core/dono.js → pedirDM).
 export function soDoDono(cmd, args = []) {
   cmd = idDoNome(cmd);
   const [sub = "", sub2 = ""] = MAPA[cmd]?.subs ? normalizarArgs(cmd, (args ?? []).slice(0, 2)).map((s) => String(s ?? "").toLowerCase()) : [];
   return nivelDoComando(cmd, sub, sub2) === "dono";
 }
-// (P4, 2 nov 2026, revisão) Na DM com a Judy não há servidor: o comando que mexe na config, nos
+// (P4, 2 nov 2026, revisão) Na DM com o bot não há servidor: o comando que mexe na config, nos
 // cargos ou nos dados de um servidor respondia sucesso falso ali (gravava na config "sem
 // servidor"). Na DM roda só: o que é só do dono (recebe o ID do servidor quando age num), e as
 // partes de MEMBRO destes comandos, que não dependem de servidor. O resto: a linha "Use num

@@ -15,7 +15,7 @@
 // as frases que o próprio dono digita no `&frase` — nenhum conteúdo de usuário.
 //
 // Puro e determinístico: a mesma mensagem dá o mesmo vetor aqui, na bateria (que importa
-// este arquivo do JUDY_REPO) e daqui a um ano. O que muda o vetor muda a VERSAO_SINAIS, e
+// este arquivo do repositório do bot) e daqui a um ano. O que muda o vetor muda a VERSAO_SINAIS, e
 // modelo ou impressão de outra versão são ignorados.
 //
 // A normalização contra disfarces (leet, letras separadas por ponto ou espaço, cirílico só onde

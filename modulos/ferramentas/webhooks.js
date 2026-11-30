@@ -1,6 +1,6 @@
 // &webhook — receptor universal de webhooks: serviços externos (GitHub,
 // Crafty/Minecraft, Uptime Kuma, Grafana, qualquer coisa) POSTam numa URL
-// secreta e a Judy publica um embed formatado no canal daquele gancho.
+// secreta e o bot publica um embed formatado no canal daquele gancho.
 //
 // O desenho que torna o sistema "universal de verdade":
 // - cada GANCHO tem nome, canal próprio e filtro de eventos — separar GitHub
@@ -444,7 +444,7 @@ export async function cmdWebhook(message, args, ctx) {
   const acharGancho = () => db.listarGanchos(serverId).find((g) => g.nome === nome);
 
   // O canal precisa ser DESTE servidor (antes dava para apontar um gancho para
-  // o canal de outro servidor e publicar lá pela Judy) e quem pede precisa poder
+  // o canal de outro servidor e publicar lá pelo bot) e quem pede precisa poder
   // escrever nele (31 out 2026: senão o gancho virava um jeito de falar onde a
   // pessoa não fala). → { id } ou { erro: "fora" | "mudo" }
   const servidor = await getServer(message).catch(() => null);

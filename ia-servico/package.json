@@ -1,8 +1,8 @@
 {
-  "name": "judy-ia-servico",
+  "name": "stoat-bot-ia-servico",
   "version": "1.0.0",
   "type": "module",
-  "description": "Serviço de IA da Judy: LLM + ferramentas, em container próprio",
+  "description": "Serviço de IA do bot: LLM + ferramentas, em container próprio",
   "main": "servidor.js",
   "scripts": {
     "start": "node servidor.js"

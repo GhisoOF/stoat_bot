@@ -1,6 +1,6 @@
 // &config log (era &log) — o canal de log e os eventos registrados nele.
 // (P2, 31 out 2026) saiu do core/log.js: o core não tem handler de comando. As
-// novidades da Judy vão SEMPRE ao canal de log (saiu o `atualizacoes on|off`).
+// novidades do bot vão SEMPRE ao canal de log (saiu o `atualizacoes on|off`).
 
 import { tr, idiomaDe } from "../core/i18n.js";
 import { citar, subExibido } from "../core/aliases.js";
@@ -32,9 +32,9 @@ export async function cmdLog(message, args, ctx) {
     const canal = config.log.canalId ? `<#${config.log.canalId}>` : tr(ctx, "_(nenhum)_", "_(none)_", "_(ninguno)_");
     const linhas = Object.keys(EVENTOS).map((k) => `${config.log.eventos[k] !== false ? "🟢" : "🔴"} **${nome(k)}** — ${ROTULOS[k]}`);
     linhas.push(`${config.relatorioDono ? "🟢" : "🔴"} **${nome("relatorio")}** — ${tr(ctx,
-      "relatório anônimo de ataques ao dono da Judy",
-      "anonymous attack report to Judy's owner",
-      "informe anónimo de ataques al dueño de Judy")}`);
+      "relatório anônimo de ataques ao dono do bot",
+      "anonymous attack report to the bot's owner",
+      "informe anónimo de ataques al dueño del bot")}`);
     return sendEmbed(message.channel, {
       title: tr(ctx, "📜 Canal de log", "📜 Log channel", "📜 Canal de registro"),
       description: [`${tr(ctx, "**Canal:**", "**Channel:**", "**Canal:**")} ${canal}`, "", ...linhas].join("\n"),
@@ -51,12 +51,12 @@ export async function cmdLog(message, args, ctx) {
   // (P2) as novidades vão sempre ao log: o subcomando antigo só mostra isso
   if (sub === "atualizacoes") {
     return sendEmbed(message.channel, { description: tr(ctx,
-      "🆕 As novidades da Judy vão sempre ao canal de log.",
-      "🆕 Judy's news always goes to the log channel.",
-      "🆕 Las novedades de Judy van siempre al canal de registro."), colour: COR.mod });
+      "🆕 As novidades do bot vão sempre ao canal de log.",
+      "🆕 the bot's news always goes to the log channel.",
+      "🆕 Las novedades del bot van siempre al canal de registro."), colour: COR.mod });
   }
 
-  // relatório anônimo de ataques ao dono da Judy (privacidade P4)
+  // relatório anônimo de ataques ao dono do bot (privacidade P4)
   if (sub === "relatorio") {
     const v = args[1]?.toLowerCase();
     if (v && v !== "on" && v !== "off") return usoErrado("❌ Use `on` ou `off`.", "❌ Use `on` or `off`.", "❌ Usa `on` u `off`.");

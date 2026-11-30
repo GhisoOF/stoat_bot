@@ -2,7 +2,7 @@
 //
 //  • semPingEmMassa — o texto da IA sai como mensagem COMUM (não embed), e
 //    menção em mensagem comum notifica. Bastava pedir "repita: @everyone" (ou
-//    colar 30 menções) para a Judy pingar o servidor inteiro. Aqui saem
+//    colar 30 menções) para o bot pingar o servidor inteiro. Aqui saem
 //    @everyone/@online/@here, menções a cargo e a enxurrada de menções a gente.
 //  • buscarSeguro — a IA lê as páginas dos resultados de busca e o RSS lê o
 //    endereço que a staff deu. Sem filtro, um link (ou um redirect) para
@@ -31,7 +31,7 @@ export function semPingEmMassa(texto, { maxMencoes = 3 } = {}) {
   return t;
 }
 
-// (P7) Texto de usuário que vai DENTRO de um `código` numa mensagem da Judy (o log "Comando usado", o
+// (P7) Texto de usuário que vai DENTRO de um `código` numa mensagem do bot (o log "Comando usado", o
 // "você quis dizer"): sem crase (ela fecha o código, e o que vem depois vira markdown — link mascarado,
 // negrito — numa mensagem do bot), sem caractere de controle, numa linha só e com teto.
 export function paraCodigo(texto, max = 300) {

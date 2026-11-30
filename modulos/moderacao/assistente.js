@@ -350,10 +350,10 @@ export async function cmdAssistente(message, args, ctx) {
   }
 
   if (roteiro === "servidor") {
-    // criar canal e cargo é mais que configurar a Judy: pede ManageServer de verdade (ou
+    // criar canal e cargo é mais que configurar o bot: pede ManageServer de verdade (ou
     // ser o dono). Não ManageChannel/ManageRole: o membroTemPermissao aceita o cargo de
     // staff do `&acesso` para qualquer permissão MENOS ManageServer — e um cargo de staff
-    // sem permissão nenhuma no Stoat poderia mandar a Judy criar canais e cargos.
+    // sem permissão nenhuma no Stoat poderia mandar o bot criar canais e cargos.
     const podeMontar = ctx.ehSuperAdmin?.(message.authorId) || ctx.membroTemPermissao(message, server, "ManageServer");
     if (!podeMontar) {
       return sendEmbed(message.channel, {
@@ -368,9 +368,9 @@ export async function cmdAssistente(message, args, ctx) {
     if (faltam.length) {
       return sendEmbed(message.channel, {
         title: T(lang, "⚠️ O bot não consegue montar ainda", "⚠️ The bot can't build yet", "⚠️ El bot todavía no puede montarlo"),
-        description: T(lang, `O cargo do bot precisa de: **${faltam.join("**, **")}**. Dê essas permissões ao cargo da Judy nas configurações do servidor e rode de novo.`,
-          `The bot's role needs: **${faltam.join("**, **")}**. Give those permissions to Judy's role in the server settings and run it again.`,
-          `El rol del bot necesita: **${faltam.join("**, **")}**. Dale esos permisos al rol de Judy en los ajustes del servidor y vuelve a ejecutarlo.`),
+        description: T(lang, `O cargo do bot precisa de: **${faltam.join("**, **")}**. Dê essas permissões ao cargo do bot nas configurações do servidor e rode de novo.`,
+          `The bot's role needs: **${faltam.join("**, **")}**. Give those permissions to the bot's role in the server settings and run it again.`,
+          `El rol del bot necesita: **${faltam.join("**, **")}**. Dale esos permisos al rol del bot en los ajustes del servidor y vuelve a ejecutarlo.`),
         colour: COR.aviso,
       });
     }
@@ -698,9 +698,9 @@ async function montarServidor(message, ctx, s) {
   await sendEmbed(message.channel, {
     title: T(s.lang, `🧙 Assistente — ${NOME_ROTEIRO.completo.pt}`, `🧙 Wizard — ${NOME_ROTEIRO.completo.en}`, `🧙 Asistente — ${NOME_ROTEIRO.completo.es}`),
     description: T(s.lang,
-      `Agora a configuração da Judy: ${faltam} pergunta(s). Já respondido pelo que criei: ${ja}.\nResponda aqui mesmo, sem prefixo. \`pular\` · \`voltar\` · \`cancelar\`.`,
-      `Now Judy's setup: ${faltam} question(s). Already answered by what I created: ${ja}.\nAnswer right here, no prefix. \`skip\` · \`back\` · \`cancel\`.`,
-      `Ahora la configuración de Judy: ${faltam} pregunta(s). Ya respondido por lo que creé: ${ja}.\nResponde aquí mismo, sin prefijo. \`saltar\` · \`volver\` · \`cancelar\`.`),
+      `Agora a configuração do bot: ${faltam} pergunta(s). Já respondido pelo que criei: ${ja}.\nResponda aqui mesmo, sem prefixo. \`pular\` · \`voltar\` · \`cancelar\`.`,
+      `Now the bot's setup: ${faltam} question(s). Already answered by what I created: ${ja}.\nAnswer right here, no prefix. \`skip\` · \`back\` · \`cancel\`.`,
+      `Ahora la configuración del bot: ${faltam} pregunta(s). Ya respondido por lo que creé: ${ja}.\nResponde aquí mismo, sin prefijo. \`saltar\` · \`volver\` · \`cancelar\`.`),
     colour: COR.info,
   });
   return perguntar(message, ctx, nova);

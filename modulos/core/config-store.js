@@ -69,7 +69,7 @@ export const padraoServidor = {
       mensagens: true,
       cargos:    true,
       comandos:  false,       // ruidoso: começa desligado
-      // (P2) `atualizacoes` saiu: as novidades da Judy vão SEMPRE ao canal de log
+      // (P2) `atualizacoes` saiu: as novidades do bot vão SEMPRE ao canal de log
       // (o valor antigo, se gravado, fica no banco e não é lido)
     },
   },
@@ -87,7 +87,7 @@ export const padraoServidor = {
   },
   // ── Comandos desativados neste servidor (nomes canônicos) ──
   comandosDesativados: [],
-  // ── O servidor manda ao dono da Judy um relatório ANÔNIMO de ataques? (P4) ──
+  // ── O servidor manda ao dono do bot um relatório ANÔNIMO de ataques? (P4) ──
   relatorioDono: false,
   // ── Curadoria RSS ──
   rss: { canalId: null, horario: "21:00", fuso: null, urgentes: [] },   // (P2.3) fuso: a cidade do `&rss horario 13:00 <cidade>`   // (P2, ferramentas) o telejornal: hora local e os termos urgentes
@@ -136,7 +136,7 @@ const cacheConfig    = new Map();   // serverId → config (por servidor)
 
 // Mescla config salva com o template (preenche campos novos de updates)
 // Um servidor que DESLIGOU todos os filtros não ganha filtro novo ligado só
-// porque a Judy foi atualizada (15 out 2026: o antiAvatar nasceu ligado e
+// porque o bot foi atualizada (15 out 2026: o antiAvatar nasceu ligado e
 // silenciava gente em servidor com "automod off" — já tinha acontecido em
 // 2 out com antiOdio/antiEmoji/antiMidia/antiDuplicata/antiImagem).
 function tudoDesligadoNoSalvo(s) {

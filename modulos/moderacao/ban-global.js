@@ -16,7 +16,7 @@ import { lerTexto } from "../core/seguranca.js";
 
 // ── Os modos (15 out 2026, pedido de Ghieh) ─────────────────────────────────
 // Eram três: off · avisar · banir — e no `banir` UM ban em QUALQUER servidor da
-// Judy já derrubava a pessoa em todos os outros. Um servidor mal-intencionado
+// o bot já derrubava a pessoa em todos os outros. Um servidor mal-intencionado
 // (ou um ban por engano) virava ban em toda parte. Agora o ban automático tem
 // dois níveis:
 //   • imediato — um ban em outro servidor basta (era o `banir`)
@@ -83,10 +83,10 @@ export function origemParaGravar(userId, serverId, nova) {
 // Quantos servidores DIFERENTES baniram de verdade (fora o atual, que o
 // chamador já tirou). A lista do dono do bot vale como decisão de confiança.
 // (12 nov 2026, P7 — R9) O consenso conta DONOS de servidor diferentes, não servidores: uma pessoa criava
-// 3 servidores, punha a Judy, bania a vítima por ID nos três e a vítima era banida em todo servidor em
+// 3 servidores, punha o bot, bania a vítima por ID nos três e a vítima era banida em todo servidor em
 // `consenso`. `donoDe(serverId)` diz de quem é o servidor (o `donoDoServidor(client)` abaixo); o servidor
-// de que não se sabe o dono (a Judy saiu dele) cai num grupo só, DONO_DESCONHECIDO — todos juntos valem
-// uma voz: criar servidores, banir e tirar a Judy não soma. Sem `donoDe` (chamada antiga), cada servidor
+// de que não se sabe o dono (o bot saiu dele) cai num grupo só, DONO_DESCONHECIDO — todos juntos valem
+// uma voz: criar servidores, banir e tirar o bot não soma. Sem `donoDe` (chamada antiga), cada servidor
 // é o seu dono.
 export const DONO_DESCONHECIDO = "?";
 export const donoDoServidor = (client) => (serverId) => client?.servers?.get?.(serverId)?.ownerId ?? DONO_DESCONHECIDO;
@@ -108,7 +108,7 @@ export function bastaParaBanir(modo, forca) {
 // (P7 — R9) Quem a lista NUNCA bane sozinha: o dono do bot, o dono do servidor e quem modera ali (cargo
 // de staff ou permissão de moderar). Para eles a lista só ALERTA, em qualquer modo: antes, no `imediato`,
 // um servidor qualquer bania um moderador de outro (membro dos dois), e banir o dono do bot num servidor
-// fazia a Judy bani-lo nos outros. O `&ban` e o `&banglobal add` já recusavam; a propagação não.
+// fazia o bot bani-lo nos outros. O `&ban` e o `&banglobal add` já recusavam; a propagação não.
 const PERMISSOES_DE_STAFF = ["ManageMessages", "KickMembers", "BanMembers", "TimeoutMembers", "ManageServer", "ManagePermissions", "ManageRole"];
 export function protegidoDaLista(member, server, ctx) {
   const userId = member?.id?.user ?? member?.user?.id ?? null;
@@ -855,9 +855,9 @@ export async function cmdBanGlobal(message, args, ctx) {
   return erroUso(`\`${String(args[0]).slice(0, 30).replace(/`/g, "")}\` não existe`, `\`${String(args[0]).slice(0, 30).replace(/`/g, "")}\` doesn't exist`, `\`${String(args[0]).slice(0, 30).replace(/`/g, "")}\` no existe`);
 }
 
-// ─── Propagação: um ban num servidor da Judy vale na hora para os outros ────
+// ─── Propagação: um ban num servidor do bot vale na hora para os outros ────
 //
-// No raid de 27/09 as mesmas contas pularam entre 3 servidores da Judy. O ban
+// No raid de 27/09 as mesmas contas pularam entre 3 servidores do bot. O ban
 // num servidor só chegava aos outros na sincronização de 6h — tarde demais.
 // Agora, quando alguém SAI de um servidor, o bot confere se foi ban; se foi,
 // registra na lista global na hora e aplica o modo de cada OUTRO servidor onde

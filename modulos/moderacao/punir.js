@@ -336,7 +336,7 @@ export async function desfazerBan(ctx, server, alvoId, porId) {
   await registrarNoLog(ctx, ["✅ Ban retirado", "✅ Unbanned", "✅ Ban retirado"], [
     `<@${alvoId}> por <@${porId}>${junta(0)}`, `<@${alvoId}> by <@${porId}>${junta(1)}`, `<@${alvoId}> por <@${porId}>${junta(2)}`]);
   console.log(`[UNBAN] ${porId} -> ${alvoId}${saiuDaLista ? " (saiu da lista global)" : ""}`);
-  contadores.desfeita(serverId, alvoId);   // (P8) era punição automática da Judy? só o número, para o dono (não muda nada aqui)
+  contadores.desfeita(serverId, alvoId);   // (P8) era punição automática do bot? só o número, para o dono (não muda nada aqui)
   return { ok: true, saiuDaLista, isentado };
 }
 
@@ -352,7 +352,7 @@ export async function desfazerTimeout(ctx, server, alvoId, porId) {
   await registrarNoLog(ctx, ["🔊 Silêncio retirado", "🔊 Timeout lifted", "🔊 Silencio retirado"], [
     `<@${alvoId}> por <@${porId}>`, `<@${alvoId}> by <@${porId}>`, `<@${alvoId}> por <@${porId}>`]);
   console.log(`[UNTIMEOUT] ${porId} -> ${alvoId}`);
-  contadores.desfeita(serverId, alvoId);   // (P8) era punição automática da Judy? só o número, para o dono (não muda nada aqui)
+  contadores.desfeita(serverId, alvoId);   // (P8) era punição automática do bot? só o número, para o dono (não muda nada aqui)
   return { ok: true, jaVencido: !!r.jaVencido };
 }
 

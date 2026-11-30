@@ -12,7 +12,7 @@
 //   zoeira    tExTo De ZoEiRa
 //   inverter  o texto de trás para frente
 //   campominado  campo minado em spoilers (P7, 20 out 2026 — ver jogos.js)
-//   velha     jogo da velha por reação, contra alguém ou contra a Judy
+//   velha     jogo da velha por reação, contra alguém ou contra o bot
 //
 // Os subcomandos só existem DENTRO da família (regra da árvore de comandos):
 // `&ship` responde "você quis dizer `&entretenimento ship`?".
@@ -22,6 +22,7 @@
 import { lingua, idiomaDe, tr } from "../core/i18n.js";
 import { citar, citarInterno, trechoPronto } from "../core/aliases.js";
 import * as jogos from "./jogos.js";
+import { nomeDoBot } from "../core/nome.js";
 import { erroDeUso } from "../core/saida.js";
 import * as aleatorio from "../core/aleatorio.js";
 
@@ -603,7 +604,7 @@ export async function cmdEntretenimento(message, args, ctx, { rng = rngPadrao, a
     const autor = await autorComoItem(message, { ctx, server });
     const botId = ctx.client?.user?.id;
     let rival = null;
-    if (resto && !["judy", "bot", "voce", "você", "you"].includes(normalizar(resto))) {
+    if (resto && !["bot", "voce", "você", "you", normalizar(nomeDoBot())].includes(normalizar(resto))) {
       const id = idDaMencao(resto);
       if (!id) return uso(U("velha [@pessoa]  ·  velha (contra mim)", "tictactoe [@user]  ·  tictactoe (against me)"), `${subEs("velha")} [@usuario]  ·  ${subEs("velha")} (contra mí)`);
       if (id !== botId) rival = await item(resto, { ctx, server });
@@ -611,8 +612,8 @@ export async function cmdEntretenimento(message, args, ctx, { rng = rngPadrao, a
     if (rival && rival.id === autor.id) return enviar("🎮", T("Contra você mesmo não dá — chame alguém, ou jogue comigo: " + `\`${raiz} velha\``, "You can't play yourself — call someone, or play me: " + `\`${raiz} velha\``, "Contra ti mismo no se puede — llama a alguien o juega conmigo: " + `\`${subEs("velha")}\``), COR.aviso);
     const r = await jogos.iniciarVelha({
       ctx, canal: message.channel, rng, lang: idiomaDe(ctx),
-      jogadores: [autor.id, rival?.id ?? jogos.JUDY],
-      nomes: [autor.nome, rival?.nome ?? "Judy"],
+      jogadores: [autor.id, rival?.id ?? jogos.BOT],
+      nomes: [autor.nome, rival?.nome ?? nomeDoBot()],
     });
     return r?.partida?.msg;
   }

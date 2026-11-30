@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
 # ══════════════════════════════════════════════════════════
-#  judy-diag.sh — diagnóstico do bot na máquina onde ele roda
+#  diagnostico.sh — diagnóstico do bot na máquina onde ele roda
 #
 #  Hoje é UM container (bot + ia-servico + voz opcional). Quando algo não
 #  funciona, o sintoma costuma ser o mesmo — "o bot não falou" — e este
 #  script diz onde quebrou: container, IA, voz ou configuração.
 #
 #  Uso:
-#    judy-diag.sh              → diagnóstico completo (padrão)
-#    judy-diag.sh logs         → acompanha o log do container ao vivo
-#    judy-diag.sh logs voz     → só as linhas de voz/TTS/música
-#    judy-diag.sh logs ia      → só as linhas da IA da moderação
-#    judy-diag.sh erros        → só as linhas de erro das últimas 24h
-#    judy-diag.sh reiniciar    → reinicia o container
-#    judy-diag.sh falar "oi"   → testa a síntese do Piper direto
+#    diagnostico.sh              → diagnóstico completo (padrão)
+#    diagnostico.sh logs         → acompanha o log do container ao vivo
+#    diagnostico.sh logs voz     → só as linhas de voz/TTS/música
+#    diagnostico.sh logs ia      → só as linhas da IA da moderação
+#    diagnostico.sh erros        → só as linhas de erro das últimas 24h
+#    diagnostico.sh reiniciar    → reinicia o container
+#    diagnostico.sh falar "oi"   → testa a síntese do Piper direto
 #
 #  Variáveis: CONTAINER (padrão stoat-bot), IA_PORTA (8090), VOZ_PORTA (8091).
 #  Os testes de voz (falar/comparar/tom) usam o Piper da MÁQUINA: servem para
@@ -40,7 +40,7 @@ diagnostico() {
 
   # Tudo roda num container só (bot + ia-servico + voz opcional). A versão
   # antiga desta função checava uma cadeia que não existe mais — Ollama nativo,
-  # judy-ia em container e judy-voz por OpenRC — e mandava rodar
+  # serviço de IA em container e voz-servico por OpenRC — e mandava rodar
   # `rc-service ollama start`, conselho errado desde a migração.
   titulo "Container"
   if ! command -v docker >/dev/null 2>&1; then
@@ -115,7 +115,7 @@ diagnostico() {
 
 # ── Logs ao vivo ──────────────────────────────────────────
 # Com tudo num container só, o log é um só: o do docker. Os arquivos
-# /var/log/judy-*.log eram da época dos serviços nativos e não existem mais.
+# os logs antigos em /var/log eram da época dos serviços nativos e não existem mais.
 logs() {
   local filtro=""
   case "${1:-tudo}" in
@@ -146,7 +146,7 @@ reiniciar() {
 }
 
 falar() {
-  local texto="${1:-Teste da voz da Judy.}"
+  local texto="${1:-Teste da voz do bot.}"
   local voz_pedida="${2:-}"
   local efeito="${3:-}"
   local env_file="$VOZ_DIR/.env"
@@ -165,7 +165,7 @@ falar() {
     exit 1; }
 
   printf '%s→ voz: %s%s%s\n' "$C_INFO" "$voz" "${efeito:+  |  efeito: $efeito}" "$C_OFF"
-  echo "$texto" | "$bin" --model "$vozes/$voz.onnx" --output_file /tmp/judy-diag.wav || {
+  echo "$texto" | "$bin" --model "$vozes/$voz.onnx" --output_file /tmp/bot-diag.wav || {
     falha "a síntese falhou"; exit 1; }
 
   # Aplica o mesmo efeito que o bot aplicaria — a cadeia vive no tts.js, e
@@ -189,19 +189,19 @@ falar() {
       local ff node_bin
       node_bin=$(command -v node || echo /usr/bin/node)
       ff=$("$node_bin" -e "try{process.stdout.write(require('$VOZ_DIR/node_modules/ffmpeg-static'))}catch{process.stdout.write('ffmpeg')}" 2>/dev/null || echo ffmpeg)
-      "$ff" -hide_banner -loglevel error -i /tmp/judy-diag.wav -af "$cadeia" \
-        -ar 48000 -ac 1 -y /tmp/judy-diag-fx.wav 2>/dev/null \
-        && mv /tmp/judy-diag-fx.wav /tmp/judy-diag.wav \
+      "$ff" -hide_banner -loglevel error -i /tmp/bot-diag.wav -af "$cadeia" \
+        -ar 48000 -ac 1 -y /tmp/bot-diag-fx.wav 2>/dev/null \
+        && mv /tmp/bot-diag-fx.wav /tmp/bot-diag.wav \
         && ok "efeito aplicado" \
         || aviso "o efeito falhou — ouvindo sem ele"
     else
-      aviso "não consegui obter o efeito '$efeito' (o judy-voz está rodando?) — ouvindo sem ele"
+      aviso "não consegui obter o efeito '$efeito' (o voz-servico está rodando?) — ouvindo sem ele"
     fi
   fi
 
-  ok "gerado /tmp/judy-diag.wav"
-  command -v aplay >/dev/null && aplay -q /tmp/judy-diag.wav && ok "reproduzido" \
-    || aviso "ouça com:  aplay /tmp/judy-diag.wav"
+  ok "gerado /tmp/bot-diag.wav"
+  command -v aplay >/dev/null && aplay -q /tmp/bot-diag.wav && ok "reproduzido" \
+    || aviso "ouça com:  aplay /tmp/bot-diag.wav"
 }
 
 # Toca com um deslocamento de tom, sem efeito de caráter.
@@ -214,18 +214,18 @@ falar_tom() {
   bin="${bin:-$HOME/.local/share/piper/piper}"
   [ -n "$voz" ] || voz=$(grep -s '^PIPER_VOZ=' "$VOZ_DIR/.env" | cut -d= -f2-)
 
-  echo "$texto" | "$bin" --model "$vozes/$voz.onnx" --output_file /tmp/judy-diag.wav 2>/dev/null || {
+  echo "$texto" | "$bin" --model "$vozes/$voz.onnx" --output_file /tmp/bot-diag.wav 2>/dev/null || {
     falha "síntese falhou"; return 1; }
 
   if [ "$t" != "1.00" ] && [ "$t" != "1" ]; then
     local ff node_bin
     node_bin=$(command -v node || echo /usr/bin/node)
     ff=$("$node_bin" -e "try{process.stdout.write(require('$VOZ_DIR/node_modules/ffmpeg-static'))}catch{process.stdout.write('ffmpeg')}" 2>/dev/null || echo ffmpeg)
-    "$ff" -hide_banner -loglevel error -i /tmp/judy-diag.wav \
-      -af "rubberband=pitch=$t:formant=shifted" -ar 48000 -y /tmp/judy-tom.wav 2>/dev/null \
-      && mv /tmp/judy-tom.wav /tmp/judy-diag.wav
+    "$ff" -hide_banner -loglevel error -i /tmp/bot-diag.wav \
+      -af "rubberband=pitch=$t:formant=shifted" -ar 48000 -y /tmp/bot-tom.wav 2>/dev/null \
+      && mv /tmp/bot-tom.wav /tmp/bot-diag.wav
   fi
-  command -v aplay >/dev/null && aplay -q /tmp/judy-diag.wav || aviso "ouça: aplay /tmp/judy-diag.wav"
+  command -v aplay >/dev/null && aplay -q /tmp/bot-diag.wav || aviso "ouça: aplay /tmp/bot-diag.wav"
 }
 
 # Varre valores de TOM com a mesma voz e o mesmo texto.
@@ -252,7 +252,7 @@ tons() {
 
 # Toca o mesmo texto em todos os efeitos, para comparar o caráter de cada um.
 efeitos() {
-  local texto="${1:-Olá, eu sou a Judy.}"
+  local texto="${1:-Olá, eu sou o bot.}"
   local voz="${2:-}"
   local lista
   lista=$(curl -fsL "http://localhost:$VOZ_PORTA/efeitos" 2>/dev/null \
@@ -260,7 +260,7 @@ efeitos() {
       let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{
         try{ process.stdout.write(Object.keys(JSON.parse(d)).join(' ')); }catch{}
       });" 2>/dev/null)
-  [ -n "$lista" ] || { falha "não consegui listar os efeitos (o judy-voz está rodando?)"; exit 1; }
+  [ -n "$lista" ] || { falha "não consegui listar os efeitos (o voz-servico está rodando?)"; exit 1; }
 
   titulo "Comparando os efeitos"
   for e in $lista; do

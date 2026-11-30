@@ -1,6 +1,6 @@
-// prioridade.js — quem passa na frente quando a Judy está no limite (13 out 2026).
+// prioridade.js — quem passa na frente quando o bot está no limite (13 out 2026).
 //
-// Pedido de Ghieh: com a Judy em vários servidores, quando ela estiver no
+// Pedido de Ghieh: com o bot em vários servidores, quando ela estiver no
 // máximo (músicas demais tocando ao mesmo tempo), o dono do bot e o servidor
 // dele vêm primeiro. (P4, 2 nov 2026: a fila das conversas saiu com o chat IA.)
 //

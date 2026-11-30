@@ -1,4 +1,4 @@
-// reset.js — &reset: a Judy volta à configuração de fábrica NESTE servidor
+// reset.js — &reset: o bot volta à configuração de fábrica NESTE servidor
 // (13 out 2026, pedido de Ghieh).
 //
 // Só o DONO do servidor e o dono do bot (SUPER_ADMINS) — nem staff com
@@ -44,9 +44,9 @@ export async function cmdReset(message, args, ctx) {
   if (!sid) return sendEmbed(message.channel, { title: "❌", description: T("Isto só funciona dentro de um servidor.", "This only works inside a server.", "Esto solo funciona dentro de un servidor."), colour: COR.erro });
   if (!podeResetar(message, server, ctx)) {
     return sendEmbed(message.channel, { title: T("🔒 Só o dono do servidor", "🔒 Server owner only", "🔒 Solo el dueño del servidor"), colour: COR.erro,
-      description: T(`O \`${citar("reset", "pt", P)}\` apaga toda a configuração da Judy neste servidor — só o **dono do servidor** (ou o dono do bot) pode usar.`,
-        `\`${citar("reset", "en", P)}\` wipes all of Judy's settings on this server — only the **server owner** (or the bot owner) can use it.`,
-        `\`${citar("reset", "es", P)}\` borra toda la configuración de Judy en este servidor — solo el **dueño del servidor** (o el dueño del bot) puede usarlo.`) });
+      description: T(`O \`${citar("reset", "pt", P)}\` apaga toda a configuração do bot neste servidor — só o **dono do servidor** (ou o dono do bot) pode usar.`,
+        `\`${citar("reset", "en", P)}\` wipes all of the bot's settings on this server — only the **server owner** (or the bot owner) can use it.`,
+        `\`${citar("reset", "es", P)}\` borra toda la configuración del bot en este servidor — solo el **dueño del servidor** (o el dueño del bot) puede usarlo.`) });
   }
 
   const sub = String(args[0] ?? "").toLowerCase();
@@ -95,21 +95,21 @@ export async function cmdReset(message, args, ctx) {
     console.log(`[RESET] servidor ${sid} voltou à configuração de fábrica (por ${message.authorId})`);
     // o log de antes ainda recebe o aviso (o canal de log também foi zerado)
     await log.registrar({ ...ctx, config: antes }, "comandos", {
-      titulo: "🏭 Configuração de fábrica", descricao: `<@${message.authorId}> resetou a Judy neste servidor. \`${citar("reset.desfazer", "pt", P)}\` desfaz por 24 h.`,
-      en: { titulo: "🏭 Factory settings", descricao: `<@${message.authorId}> reset Judy on this server. \`${citar("reset.desfazer", "en", P)}\` undoes it for 24 h.` },
-      es: { titulo: "🏭 Configuración de fábrica", descricao: `<@${message.authorId}> reseteó a Judy en este servidor. \`${citar("reset.desfazer", "es", P)}\` lo deshace durante 24 h.` } });
+      titulo: "🏭 Configuração de fábrica", descricao: `<@${message.authorId}> resetou o bot neste servidor. \`${citar("reset.desfazer", "pt", P)}\` desfaz por 24 h.`,
+      en: { titulo: "🏭 Factory settings", descricao: `<@${message.authorId}> reset the bot on this server. \`${citar("reset.desfazer", "en", P)}\` undoes it for 24 h.` },
+      es: { titulo: "🏭 Configuración de fábrica", descricao: `<@${message.authorId}> reseteó o bot en este servidor. \`${citar("reset.desfazer", "es", P)}\` lo deshace durante 24 h.` } });
     const ctxDepois = { config: depois };
     return sendEmbed(message.channel, { title: tr(ctxDepois, "🏭 Configuração de fábrica", "🏭 Factory settings restored", "🏭 Configuración de fábrica restaurada"), colour: COR.sucesso,
       description: tr(ctxDepois, [
-        "A Judy voltou à configuração de fábrica neste servidor: automod desligado, sem canal de log, sem cargos de staff, idioma padrão (inglês).",
+        "O bot voltou à configuração de fábrica neste servidor: automod desligado, sem canal de log, sem cargos de staff, idioma padrão (inglês).",
         "",
         `Configurar de novo: \`${citarInterno("assistente", P)}\` · Arrependeu? \`${citar("reset.desfazer", "pt", P)}\` (em até 24 h).`,
       ], [
-        "Judy is back to factory settings on this server: automod off, no log channel, no staff roles, default language (English).",
+        "The bot is back to factory settings on this server: automod off, no log channel, no staff roles, default language (English).",
         "",
         `Set it up again: \`${citarInterno("assistente", P)}\` · Changed your mind? \`${citar("reset.desfazer", "en", P)}\` (within 24 h).`,
       ], [
-        "Judy volvió a la configuración de fábrica en este servidor: automod desactivado, sin canal de registro, sin roles de staff, idioma predeterminado (inglés).",
+        "El bot volvió a la configuración de fábrica en este servidor: automod desactivado, sin canal de registro, sin roles de staff, idioma predeterminado (inglés).",
         "",
         `Configúrala de nuevo: \`${citar("assistente", "es", P)}\` · ¿Te arrepientes? \`${citar("reset.desfazer", "es", P)}\` (en un plazo de 24 h).`,
       ]).join("\n") });
@@ -120,7 +120,7 @@ export async function cmdReset(message, args, ctx) {
   pedidos.set(chave, { codigo, ate: Date.now() + CONFIRMAR_MS });
   return sendEmbed(message.channel, { title: T("🏭 Reset para a configuração de fábrica", "🏭 Reset to factory settings", "🏭 Reset a la configuración de fábrica"), colour: COR.aviso,
     description: T([
-      "**Volta ao padrão:** toda a configuração da Judy neste servidor —",
+      "**Volta ao padrão:** toda a configuração do bot neste servidor —",
       "automod (tudo desligado), punição, canal de log, boas-vindas/adeus, cargo automático, staff e acesso,",
       "comandos desativados, ajustes de XP/TTS/tickets/IA, regras e FAQ, e o idioma (inglês).",
       "",
@@ -130,7 +130,7 @@ export async function cmdReset(message, args, ctx) {
       `Para confirmar, em até 2 min: \`${citar("reset.confirmar", "pt", P)} ${codigo}\``,
       `_Dá para desfazer por 24 h com \`${citar("reset.desfazer", "pt", P)}\`._`,
     ], [
-      "**Goes back to default:** every setting of Judy on this server —",
+      "**Goes back to default:** every setting of the bot on this server —",
       "automod (all off), punishment, log channel, welcome/goodbye, autorole, staff roles and access,",
       "disabled commands, XP/TTS/ticket/AI settings, rules and FAQ, and the language (English).",
       "",
@@ -140,7 +140,7 @@ export async function cmdReset(message, args, ctx) {
       `To confirm, within 2 min: \`${citar("reset.confirmar", "en", P)} ${codigo}\``,
       `_You can undo it for 24 h with \`${citar("reset.desfazer", "en", P)}\`._`,
     ], [
-      "**Vuelve a lo predeterminado:** toda la configuración de Judy en este servidor —",
+      "**Vuelve a lo predeterminado:** toda la configuración del bot en este servidor —",
       "automod (todo desactivado), castigo, canal de registro, bienvenida/despedida, rol automático, staff y acceso,",
       "comandos desactivados, ajustes de XP/TTS/tickets/IA, reglas y FAQ, y el idioma (inglés).",
       "",

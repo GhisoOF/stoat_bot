@@ -3,7 +3,7 @@
 // A amostra diária e a segunda análise mandavam cada caso à DM do dono num cartão com o trecho (até 300
 // caracteres) e o link de origem; 7 dias depois o cartão era editado sem os dois. Com a amostra removida,
 // os cartões dos últimos 7 dias ficariam na DM para sempre. A migração do banco (db.js,
-// `removerAmostraDoDono`) guarda a lista dessas mensagens — que são DA PRÓPRIA JUDY: só o ID do canal da
+// `removerAmostraDoDono`) guarda a lista dessas mensagens — que são DO PRÓPRIO BOT: só o ID do canal da
 // DM e o da mensagem — e aqui, depois do login, cada uma é apagada no Stoat. Apagada (ou já inexistente):
 // sai da lista. Outro erro (rede, limite de taxa): fica para a próxima subida. Lista vazia: a tabela some
 // e este arquivo não faz mais nada.

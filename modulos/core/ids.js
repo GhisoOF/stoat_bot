@@ -185,7 +185,7 @@ export async function resolverUsuarioDetalhado(entrada, { message, server, clien
   } catch {}
   // (P7, C5 — R9) a busca por NOME fica no servidor: membros e banidos DESTE servidor (e a lista que quem
   // chama entrega). Antes entrava o `client.users` inteiro: `&ban zecao` no servidor A bania (por ID)
-  // quem a Judy só conhecia do servidor B, e o "mais de uma pessoa" listava nome e ID de gente de fora.
+  // quem o bot só conhecia do servidor B, e o "mais de uma pessoa" listava nome e ID de gente de fora.
   // Quem não é daqui se alcança por ID ou menção.
   juntar(extras, "lista");
 

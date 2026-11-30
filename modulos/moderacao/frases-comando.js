@@ -6,9 +6,9 @@
 //   &frase lista                                     as 10 últimas (código, rótulo, começo do texto)
 //   &frase remover <código|ultima>                   tira uma
 //
-// Só o dono do bot, só na DM com a Judy (o nível "dono" do MAPA do visao.js: num servidor, o main.js
+// Só o dono do bot, só na DM com o bot (o nível "dono" do MAPA do visao.js: num servidor, o main.js
 // responde só a linha da DM e nada roda). R13: só grava o exemplo — não age sobre ninguém. A resposta
-// mostra o que a Judy faz HOJE com a frase (a nota do sentinela, os sinais, e se puniria), para o dono
+// mostra o que o bot faz HOJE com a frase (a nota do sentinela, os sinais, e se puniria), para o dono
 // ver na hora; é só uma conta, igual à do `&automod sentinela testar`.
 // (24 nov 2026, P8) Antes de gravar, menções, IDs e @nomes viram marcadores (frases.semIdentificadores) e a
 // resposta diz quantos foram trocados.
@@ -37,7 +37,7 @@ function idCriadoEm(ms) {
   return s + "0".repeat(16);
 }
 
-// O que a Judy faz HOJE com o texto, na sensibilidade média: a nota e os sinais do sentinela (com o
+// O que o bot faz HOJE com o texto, na sensibilidade média: a nota e os sinais do sentinela (com o
 // classificador, se houver modelo), o limiar da conta recém-criada que acabou de entrar (o piso) e o de
 // quem está no servidor há 7 a 30 dias (o limiar base, sem ajuste). Os números saem do motor (DRY).
 export function julgarHoje(texto, { agora = Date.now() } = {}) {
@@ -117,7 +117,7 @@ export async function cmdFrase(message, args, ctx) {
   if (r.erro === "cheio") return erro(ctx, canal, `O teto é de ${frases.TETO} frases.`, `The cap is ${frases.TETO} phrases.`, `El tope es de ${frases.TETO} frases.`);
   if (r.erro) return naoGravou();
 
-  // o que a Judy faz hoje com ela (só a conta: nada é punido nem guardado além da frase)
+  // o que o bot faz hoje com ela (só a conta: nada é punido nem guardado além da frase)
   const h = julgarHoje(texto);
   const sinais = h.sinais.length ? h.sinais.map((s) => `\`${s}\``).join(" ") : "—";
   const hoje = (l, T) => `${T.hoje}: ${T.nota} **${nota1(h.nota, l)}** · ${sinais}\n`

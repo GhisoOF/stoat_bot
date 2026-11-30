@@ -1,4 +1,4 @@
-// &privacidade — o centro de privacidade: o que a Judy guarda sobre você, e o que fazer
+// &privacidade — o centro de privacidade: o que o bot guarda sobre você, e o que fazer
 // com isso (20 out 2026; P2, 31 out 2026: recebe o sair/voltar do XP).
 // (P4, 2 nov 2026) O chat IA saiu: com ele, a memória, o fio, o sair/voltar da conversa,
 // o perfil, o mapear, a gentileza extra e o esquecer. Ficam o status, o XP e o apagar.
@@ -34,11 +34,11 @@ export default {
       en: "{&privacidade} [xp leave|back | delete]",
       es: "{&privacidade} [xp salir|volver | borrar]",
     },
-    resumo: { pt: "o que a Judy guarda sobre você, e apagar", en: "what Judy keeps about you, and erasing it", es: "lo que Judy guarda sobre ti, y borrarlo" },
+    resumo: { pt: "o que o bot guarda sobre você, e apagar", en: "what the bot keeps about you, and erasing it", es: "lo que el bot guarda sobre ti, y borrarlo" },
     desc: {
-      pt: "Mostra o que a Judy guarda sobre **você** — inclusive quantos tickets você abriu, e de quando.\n\n`{&privacidade.xp.sair}` — o seu XP neste servidor é apagado e para de contar (`{&privacidade.xp.voltar}` desfaz)\n`{&privacidade.apagar}` — apaga **tudo** o que é seu, em todos os servidores, com confirmação — inclusive o motivo que você escreveu ao abrir tickets. Ficam os registros de moderação dos servidores e o registro dos seus tickets (sem o motivo).",
-      en: "Shows what Judy keeps about **you** — including how many tickets you opened, and when.\n\n`{&privacidade.xp.sair}` — your XP on this server is erased and stops counting (`{&privacidade.xp.voltar}` undoes it)\n`{&privacidade.apagar}` — erases **everything** that's yours, on every server, with a confirmation — including the reason you wrote when opening tickets. What stays: the servers' moderation records and the record of your tickets (without the reason).",
-      es: "Muestra lo que Judy guarda sobre **ti** — incluso cuántos tickets abriste, y de cuándo.\n\n`{&privacidade.xp.sair}` — tu XP en este servidor se borra y deja de contar (`{&privacidade.xp.voltar}` lo deshace)\n`{&privacidade.apagar}` — borra **todo** lo tuyo, en todos los servidores, con confirmación — incluso el motivo que escribiste al abrir tickets. Quedan los registros de moderación de los servidores y el registro de tus tickets (sin el motivo).",
+      pt: "Mostra o que o bot guarda sobre **você** — inclusive quantos tickets você abriu, e de quando.\n\n`{&privacidade.xp.sair}` — o seu XP neste servidor é apagado e para de contar (`{&privacidade.xp.voltar}` desfaz)\n`{&privacidade.apagar}` — apaga **tudo** o que é seu, em todos os servidores, com confirmação — inclusive o motivo que você escreveu ao abrir tickets. Ficam os registros de moderação dos servidores e o registro dos seus tickets (sem o motivo).",
+      en: "Shows what the bot keeps about **you** — including how many tickets you opened, and when.\n\n`{&privacidade.xp.sair}` — your XP on this server is erased and stops counting (`{&privacidade.xp.voltar}` undoes it)\n`{&privacidade.apagar}` — erases **everything** that's yours, on every server, with a confirmation — including the reason you wrote when opening tickets. What stays: the servers' moderation records and the record of your tickets (without the reason).",
+      es: "Muestra lo que el bot guarda sobre **ti** — incluso cuántos tickets abriste, y de cuándo.\n\n`{&privacidade.xp.sair}` — tu XP en este servidor se borra y deja de contar (`{&privacidade.xp.voltar}` lo deshace)\n`{&privacidade.apagar}` — borra **todo** lo tuyo, en todos los servidores, con confirmación — incluso el motivo que escribiste al abrir tickets. Quedan los registros de moderación de los servidores y el registro de tus tickets (sin el motivo).",
     },
     ex: { pt: "{&privacidade.apagar}", en: "{&privacidade.apagar}", es: "{&privacidade.apagar}" },
     parametros: [

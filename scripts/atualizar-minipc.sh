@@ -136,7 +136,10 @@ fazer_backup() {
   tar tzf "$arq" | grep 'stoat\.db$' >/dev/null || erro "o backup não tem o stoat.db: $arq — NADA foi atualizado"
   okay "backup: $arq ($(du -h "$arq" | cut -f1))"
   # guarda só os MANTER mais novos, e nenhum mais velho que DIAS_BACKUP dias
-  ls -1t "$BACKUPS"/stoat-data-*.tgz 2>/dev/null | tail -n +"$((MANTER + 1))" | xargs -r rm -f
+  # (26 nov 2026) antes: backup antigo que não dava para apagar (pasta criada pelo Docker como root)
+  # cancelava a atualização inteira e religava a versão anterior. agora: só avisa — o backup novo já existe.
+  ls -1t "$BACKUPS"/stoat-data-*.tgz 2>/dev/null | tail -n +"$((MANTER + 1))" | xargs -r rm -f 2>/dev/null \
+    || avis "não consegui apagar backups antigos em $BACKUPS (permissão?) — a atualização segue. Conserte: sudo chown -R \"\$USER\" $BACKUPS"
   find "$BACKUPS" -maxdepth 1 -name 'stoat-data-*.tgz' -mtime +"$((DIAS_BACKUP - 1))" ! -path "$arq" -print -delete \
     | sed 's|^|  apagado (mais de '"$DIAS_BACKUP"' dias): |' || true
   ULTIMO_BACKUP="$arq"

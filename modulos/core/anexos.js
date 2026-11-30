@@ -41,7 +41,7 @@ export async function subirAnexo({ base64, mime = "image/jpeg", nome = "imagem.j
   // Esse streaming automático corta o corpo no meio em conexões com MTU
   // reduzido (o túnel WireGuard usa 1420 em vez de 1500) e o Autumn recusava
   // com "incomplete multipart stream" — sem pista nenhuma do lado do cliente.
-  const boundary = `----judy${Date.now().toString(36)}${sufixo(16)}`;
+  const boundary = `----stoatbot${Date.now().toString(36)}${sufixo(16)}`;
   const dados = Buffer.from(base64, "base64");
   const abre = Buffer.from(
     `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${nome.replace(/"/g, "")}"\r\nContent-Type: ${mime}\r\n\r\n`,

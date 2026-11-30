@@ -3,7 +3,7 @@
 // Ghieh: "vamos eliminar o NSFW e deixar modelos que tenham bloqueio disso;
 // menos dor de cabeça." O bot não tem mais modo +18, e o padrão é sempre um
 // modelo oficial. Se o .env apontar para uma versão "uncensored",
-// "abliterated" ou parecida, o boot avisa no log — a Judy continua
+// "abliterated" ou parecida, o boot avisa no log — o bot continua
 // funcionando (as recusas do bot e a conferência de toda imagem pela visão
 // seguem valendo), mas a primeira linha de defesa, o próprio modelo, some.
 
@@ -27,7 +27,7 @@ export function modelosSemTrava(env = process.env) {
 export function avisoSemTrava(env = process.env) {
   const achados = modelosSemTrava(env);
   if (!achados.length) return null;
-  return "[INICIAR] ⚠️ Modelo(s) sem a trava do fabricante no .env — a Judy não tem modo +18 e o recomendado é a versão oficial:\n"
+  return "[INICIAR] ⚠️ Modelo(s) sem a trava do fabricante no .env — o bot não tem modo +18 e o recomendado é a versão oficial:\n"
     + achados.map((a) => `  • ${a.chave} = ${a.valor}`).join("\n")
     + "\n  (ex.: MODELO=unsloth/gemma-4-E2B-it-GGUF:Q4_K_M; ver .env.example)";
 }

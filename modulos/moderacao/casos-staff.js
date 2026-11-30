@@ -5,7 +5,7 @@
 // entre detectores) num tema proibido (assuntos.js) ou num perfil (perfil.js), ninguém é
 // punido: a staff DAQUELE servidor recebe um alerta, no mesmo canal dos alertas do sentinela
 // (sem canal configurado, o log; sem nenhum dos dois, nada é enviado nem guardado), com ✅ e
-// ❌ postos pela Judy e uma linha dizendo o que cada um faz.
+// ❌ postos pelo bot e uma linha dizendo o que cada um faz.
 //   - Só vale a reação de quem tem, ali, a permissão da ação do módulo — o mesmo critério dos
 //     comandos de moderação (`membroTemPermissao`), SEM o atalho do dono do bot: ele só conta
 //     se também for staff daquele servidor. Bot e membro comum não contam. O ✅ também pede a

@@ -6,9 +6,9 @@
 //   • 📢 só a staff escreve (regras, avisos, boas-vindas): Padrão nega Enviar mensagens
 //   • 🔒 só a staff vê (staff-chat, registro): Padrão nega Ver canal
 //   • 💬 o resto: sem mexer
-// A staff e o cargo "Bots" (que a Judy recebe) ganham a permissão de volta nos canais
-// fechados — é por ele que a Judy escreve no #registro e no #boas-vindas. (Não dá para
-// pôr a permissão no cargo da PRÓPRIA Judy: o Stoat recusa mexer no cargo de quem está
+// A staff e o cargo "Bots" (que o bot recebe) ganham a permissão de volta nos canais
+// fechados — é por ele que o bot escreve no #registro e no #boas-vindas. (Não dá para
+// pôr a permissão no cargo da PRÓPRIO bot: o Stoat recusa mexer no cargo de quem está
 // na mesma altura — o mesmo motivo do cargo do ticket.)
 //
 // Regras (decisão do Ghieh):
@@ -83,7 +83,7 @@ const N = {
     boasvindas: ["Quem chega é recebido aqui.", "Newcomers are greeted here.", "Aquí se recibe a quien llega."],
     divulgacao: ["Divulgue seu servidor, canal ou projeto. Convites liberados aqui.", "Promote your server, channel or project. Invites are allowed here.", "Promociona tu servidor, canal o proyecto. Aquí se permiten invitaciones."],
     staffchat:  ["Conversa da staff.", "Staff talk.", "Charla del staff."],
-    registro:   ["O registro da Judy: punições, entradas e saídas.", "Judy's log: punishments, joins and leaves.", "El registro de Judy: sanciones, entradas y salidas."],
+    registro:   ["O registro do bot: punições, entradas e saídas.", "the bot's log: punishments, joins and leaves.", "El registro del bot: sanciones, entradas y salidas."],
   },
   modelo: {
     comunidade: ["Comunidade", "Community", "Comunidad"],
@@ -202,7 +202,7 @@ export async function executar(plano, { server, ctx, pausaMs = ritmo.pausaMs } =
       if (c.cor || c.hoist) { await server.editRole?.(id, { ...(c.cor ? { colour: c.cor } : {}), ...(c.hoist ? { hoist: true } : {}) }); await esperar(); }
     }
 
-    // 2. a Judy recebe o cargo "Bots" (é por ele que ela vê e escreve nos canais fechados)
+    // 2. o bot recebe o cargo "Bots" (é por ele que ela vê e escreve nos canais fechados)
     const idBots = ids.cargo.bots;
     if (idBots) {
       const eu = (() => { try { return server.member ?? null; } catch { return null; } })()
@@ -308,7 +308,7 @@ const ROTULO_ACESSO = {
 
 // a prévia, linha a linha (o chamador marca como pronta e envia)
 // (22 out 2026) quantos pedidos ao grupo /servers do Stoat (5 a cada 10 s) o plano faz:
-// criar cargo, dar permissão e pintar; criar canal; dar o cargo à Judy; as categorias.
+// criar cargo, dar permissão e pintar; criar canal; dar o cargo ao bot; as categorias.
 // As permissões de canal são de outro grupo (15 a cada 10 s) e não pesam.
 export function pedidosDoPlano(plano) {
   let n = 0;
@@ -326,7 +326,7 @@ export function textoPrevia(plano, lang) {
     if (c.existeId) { L.push(`${existe} **${c.nome}** — ${T3(lang, "já existe: uso como está", "already exists: used as is", "ya existe: lo uso como está")}`); continue; }
     const perms = Object.entries(P).filter(([k, v]) => typeof v === "bigint" && NOME_PERM[k] && (c.perms & v)).map(([k]) => nomePerm(k, lang));
     const papel = { staff: T3(lang, "a staff", "the staff", "el staff"), ajudante: T3(lang, "ajuda a moderar", "helps moderate", "ayuda a moderar"),
-      membro: T3(lang, "todo mundo que entra", "everyone who joins", "todos los que entran"), bots: T3(lang, "a Judy (e outros bots) — vê os canais fechados", "Judy (and other bots) — sees the closed channels", "Judy (y otros bots) — ve los canales cerrados") }[c.chave];
+      membro: T3(lang, "todo mundo que entra", "everyone who joins", "todos los que entran"), bots: T3(lang, "o bot (e outros bots) — vê os canais fechados", "The bot (and other bots) — sees the closed channels", "El bot (y otros bots) — ve los canales cerrados") }[c.chave];
     L.push(`${novo} **${c.nome}** — ${papel}${perms.length ? ` · ${perms.join(", ")}` : ""}`);
     if (c.permsFora.length) L.push(`   ⚠️ ${T3(lang, "sem", "without", "sin")} ${c.permsFora.map((p) => nomePerm(p, lang)).join(", ")} — ${T3(lang, "o cargo do bot não tem", "the bot's role lacks it", "el rol del bot no la tiene")}`);
   }
@@ -336,7 +336,7 @@ export function textoPrevia(plano, lang) {
       const nome = c.tipo === "Voice" ? `🔊 ${c.nome}` : `#${c.nome}`;
       if (c.existeId) { L.push(`${existe} ${nome} — ${T3(lang, "já existe: não mexo nele", "already exists: left untouched", "ya existe: no lo toco")}`); continue; }
       const extras = [ROTULO_ACESSO[c.acesso]?.[I(lang)], c.convitesLivres ? T3(lang, "🔗 convites liberados", "🔗 invites allowed", "🔗 invitaciones permitidas") : null,
-        c.papel === "log" ? T3(lang, "o registro da Judy", "Judy's log", "el registro de Judy") : null,
+        c.papel === "log" ? T3(lang, "o registro do bot", "the bot's log", "el registro del bot") : null,
         c.papel === "boasvindas" ? T3(lang, "as boas-vindas", "the welcome messages", "la bienvenida") : null].filter(Boolean);
       L.push(`${novo} ${nome}${extras.length ? ` — ${extras.join(" · ")}` : ""}`);
     }
@@ -372,8 +372,8 @@ export function textoResultado(plano, res, lang) {
   if (res.criados.cargos.length) L.push(T3(lang, "Os cargos novos ficaram abaixo dos que já existiam — arraste-os nas configurações do servidor se quiser outra ordem.",
     "The new roles sit below the existing ones — drag them in the server settings if you want another order.",
     "Los roles nuevos quedaron por debajo de los que ya existían — arrástralos en los ajustes del servidor si quieres otro orden."));
-  if (res.avisos.includes("bots-sem-membro")) L.push(T3(lang, "⚠️ Não consegui me dar o cargo **Bots** — dê-o à Judy à mão, senão ela não escreve nos canais fechados.",
-    "⚠️ I couldn't give myself the **Bots** role — give it to Judy by hand, or she can't write in the closed channels.",
-    "⚠️ No pude darme el rol **Bots** — dáselo a Judy a mano, o no podrá escribir en los canales cerrados."));
+  if (res.avisos.includes("bots-sem-membro")) L.push(T3(lang, "⚠️ Não consegui me dar o cargo **Bots** — dê-o ao bot à mão, senão ele não escreve nos canais fechados.",
+    "⚠️ I couldn't give myself the **Bots** role — give it to the bot by hand, or it can't write in the closed channels.",
+    "⚠️ No pude darme el rol **Bots** — dáselo al bot a mano, o no podrá escribir en los canales cerrados."));
   return L;
 }

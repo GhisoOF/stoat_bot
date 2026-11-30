@@ -1,8 +1,8 @@
 {
-  "name": "judy-voz",
+  "name": "voz-servico",
   "version": "1.0.0",
   "type": "module",
-  "description": "Serviço de voz da Judy: entra em calls do Stoat e fala (TTS offline com Piper)",
+  "description": "Serviço de voz do bot: entra em calls do Stoat e fala (TTS offline com Piper)",
   "main": "servidor.js",
   "scripts": {
     "start": "node --no-experimental-global-navigator servidor.js",

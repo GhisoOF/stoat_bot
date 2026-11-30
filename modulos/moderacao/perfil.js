@@ -373,7 +373,7 @@ export async function verificarPerfil({ ctx, server, userId, member = null, user
   return aplicarNoServidor({ ctx, server, userId, aval, valores, origem });
 }
 
-// A mesma troca em todo servidor da Judy onde a pessoa está — pelo cache de
+// A mesma troca em todo servidor do bot onde a pessoa está — pelo cache de
 // membros; a avaliação é uma só.
 // (revisão staff) Os servidores em que a pessoa está silenciada pelo perfil também entram, mesmo fora
 // do cache (depois de reiniciar o cache está vazio, e o silêncio "até trocar" ficaria preso): só

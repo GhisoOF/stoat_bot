@@ -38,10 +38,10 @@ const CORES = {
   mensagens: "#f1c40f",
   cargos:    "#9b59b6",
   comandos:  "#3498db",
-  novidades: "#5865F2",   // (P2) as novidades da Judy e os avisos do dono do bot (anunciarNoLog)
+  novidades: "#5865F2",   // (P2) as novidades do bot e os avisos do dono do bot (anunciarNoLog)
 };
 
-// (P7, deteccao B2) As mensagens que a PRÓPRIA Judy apagou (o automod), por ID: o `messageDelete` delas
+// (P7, deteccao B2) As mensagens que a PRÓPRIO bot apagou (o automod), por ID: o `messageDelete` delas
 // não resgata mídia (regra do dono: o bot nunca copia a imagem que o automod apagou). Só memória, 10 min
 // por ID e teto de 2.000 (o evento chega em segundos).
 const APAGADA_MS = 10 * 60_000, APAGADAS_MAX = 2000;

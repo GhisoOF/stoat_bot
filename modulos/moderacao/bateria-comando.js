@@ -8,7 +8,7 @@
 //   &bateria limpar confirmar <código>                tira todos daquela categoria
 //   &bateria avisos [on|off]                          (P4.4) os avisos da bateria na DM (bateria-avisos.js)
 //
-// Só o dono do bot, só na DM com a Judy (o nível "dono" do MAPA do visao.js: num servidor, o
+// Só o dono do bot, só na DM com o bot (o nível "dono" do MAPA do visao.js: num servidor, o
 // main.js responde só a linha da DM e nada roda). Saída mínima (R1/R2): uma linha por ação;
 // a explicação mora no `&help bateria`. Nunca baixa nem copia a imagem.
 

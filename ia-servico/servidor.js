@@ -141,7 +141,7 @@ async function diagnosticoDeBoot() {
     problemas.push(
       "O /etc/resolv.conf do container não tem 'nameserver' — o DNS do sistema não funciona.",
       `   → contornado: resolvendo por ${dnsInfo.servidores.join(", ")} dentro do processo.`,
-      "   → a Judy funciona assim, mas nomes locais/Tailscale não resolvem.",
+      "   → o bot funciona assim, mas nomes locais/Tailscale não resolvem.",
       "   → conserto de verdade: arrume o /etc/resolv.conf da máquina",
       "     (e confira o /etc/resolv.conf do HOST, que é de onde o container copia)",
     );
@@ -157,7 +157,7 @@ async function diagnosticoDeBoot() {
   // de lá que vêm as imagens a moderar
   const cdn = (process.env.CDN_URL || "https://cdn.stoatusercontent.com").replace(/\/$/, "");
   try {
-    const r = await fetch(cdn, { signal: AbortSignal.timeout(8000), headers: { "User-Agent": "judy-ia" } });
+    const r = await fetch(cdn, { signal: AbortSignal.timeout(8000), headers: { "User-Agent": "stoat-bot-ia" } });
     log(`✓ CDN alcançável (HTTP ${r.status})`);
   } catch (e) {
     const causa = e?.cause?.code ?? e?.message ?? "?";

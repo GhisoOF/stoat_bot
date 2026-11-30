@@ -304,9 +304,9 @@ export function explicarBloqueio(r, lang = "pt") {
 export function avisoXpLigado(l, P, COR = {}) {
   const sair = `\`${citar("xp.sair", l, P)}\``, priv = `\`${citar("privacidade", l, P)}\``;
   const textos = {
-    pt: { title: "🎮 O XP foi ligado neste servidor", description: `A partir de agora, a Judy conta as mensagens de cada membro para dar XP e nível (só a contagem — o texto não é guardado).\n\nNão quer participar? ${sair} — o seu XP é apagado e deixa de contar. ${priv} mostra tudo o que a Judy guarda sobre você.` },
-    en: { title: "🎮 XP is now on for this server", description: `From now on, Judy counts each member's messages to award XP and levels (just the count — the text isn't kept).\n\nDon't want to take part? ${sair} — your XP is erased and stops counting. ${priv} shows everything Judy keeps about you.` },
-    es: { title: "🎮 El XP está activado en este servidor", description: `Desde ahora, Judy cuenta los mensajes de cada miembro para dar XP y nivel (solo el conteo — el texto no se guarda).\n\n¿No quieres participar? ${sair} — tu XP se borra y deja de contar. ${priv} muestra todo lo que Judy guarda sobre ti.` },
+    pt: { title: "🎮 O XP foi ligado neste servidor", description: `A partir de agora, o bot conta as mensagens de cada membro para dar XP e nível (só a contagem — o texto não é guardado).\n\nNão quer participar? ${sair} — o seu XP é apagado e deixa de contar. ${priv} mostra tudo o que o bot guarda sobre você.` },
+    en: { title: "🎮 XP is now on for this server", description: `From now on, the bot counts each member's messages to award XP and levels (just the count — the text isn't kept).\n\nDon't want to take part? ${sair} — your XP is erased and stops counting. ${priv} shows everything the bot keeps about you.` },
+    es: { title: "🎮 El XP está activado en este servidor", description: `Desde ahora, el bot cuenta los mensajes de cada miembro para dar XP y nivel (solo el conteo — el texto no se guarda).\n\n¿No quieres participar? ${sair} — tu XP se borra y deja de contar. ${priv} muestra todo lo que el bot guarda sobre ti.` },
   };
   return { ...textos[l], colour: COR.info };
 }
@@ -496,7 +496,7 @@ export async function cmdXp(message, args, ctx) {
       `🎮 XP ${sub === "on" ? "ligado 🟢" : "desligado 🔴"}.`,
       `🎮 XP ${sub === "on" ? "on 🟢" : "off 🔴"}.`,
       `🎮 XP ${sub === "on" ? "activado 🟢" : "desactivado 🔴"}.`), colour: COR.mod });
-    // Ao ligar, a Judy avisa os membros (privacidade P3, opção B): o XP é uma
+    // Ao ligar, o bot avisa os membros (privacidade P3, opção B): o XP é uma
     // estatística de cada pessoa, e cada uma pode ficar de fora.
     if (ligou) {
       const aviso = tr(ctx, ...["pt", "en", "es"].map((l) => avisoXpLigado(l, PREFIXO, COR)));

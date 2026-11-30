@@ -1,6 +1,6 @@
-# Serviço de IA da Judy (só a moderação)
+# Serviço de IA do bot (só a moderação)
 
-Desde 2 nov 2026 (P4) a IA da Judy existe **só na moderação**: o chat IA saiu,
+Desde 2 nov 2026 (P4) a IA do bot existe **só na moderação**: o chat IA saiu,
 e com ele a busca na web, a leitura do próprio código, a geração de imagem e o
 laço de ferramentas. Este serviço ficou com o que a moderação precisa:
 
@@ -67,6 +67,6 @@ o resolvedor do sistema falha. `DNS_FALLBACK=off` desliga.
 ## Quando algo não funciona
 
 ```bash
-bash scripts/judy-diag.sh          # container, IA, voz e configuração
+bash scripts/diagnostico.sh          # container, IA, voz e configuração
 docker logs --since 30m stoat-bot  # o log é um só
 ```

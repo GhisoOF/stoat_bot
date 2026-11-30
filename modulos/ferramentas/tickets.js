@@ -162,12 +162,12 @@ export async function ehStaff(server, userId, config, ctx = null) {
 //     "quem tem Gerenciar canais", nenhum cargo entrava;
 //  2. regra do Stoat (crates/delta/src/routes/channels/permissions_set.rs):
 //     o bot só mexe na permissão de canal de cargo ABAIXO do cargo mais alto
-//     dele (rank maior). Cargo de staff acima da Judy → NotElevated. E dar o
+//     dele (rank maior). Cargo de staff acima do bot → NotElevated. E dar o
 //     cargo do ticket para a pessoa também não dá: o bot não edita membro que
 //     está acima dele (member_edit.rs).
 // Solução: os cargos de staff passam a ser os do `&acesso` + os que têm
-// Gerenciar canais/servidor; os que estão abaixo da Judy entram direto; para
-// os que estão acima existe a "Equipe de tickets" — um cargo que a Judy cria
+// Gerenciar canais/servidor; os que estão abaixo do bot entram direto; para
+// os que estão acima existe a "Equipe de tickets" — um cargo que o bot cria
 // (nasce embaixo de todos, então ela pode usá-lo), dá a quem ela alcança e
 // pede que um admin dê a quem está acima dela. A conferência roda no
 // `&ticket painel` e no `&ticket equipe`, e cada ticket aberto com staff de
@@ -188,7 +188,7 @@ async function membroDoBot(server, client) {
   return await server?.fetchMember?.(client?.user?.id).catch(() => null) ?? null;
 }
 
-// Puro (testável): quais cargos são de staff e o que a Judy consegue fazer com cada um.
+// Puro (testável): quais cargos são de staff e o que o bot consegue fazer com cada um.
 export function classificarStaff(server, config, botMembro) {
   const cfg = config?.tickets ?? {};
   const doBot = new Set(idsDeCargos(botMembro));
@@ -213,36 +213,36 @@ export function classificarStaff(server, config, botMembro) {
   return r;
 }
 
-// O cargo mais alto da Judy — é ele que precisa subir na lista de cargos.
+// O cargo mais alto do bot — é ele que precisa subir na lista de cargos.
 export function cargoMaisAltoDoBot(server, botMembro) {
   const ids = idsDeCargos(botMembro).filter((id) => rankDoCargo(server, id) !== null);
   return ids.sort((a, b) => rankDoCargo(server, a) - rankDoCargo(server, b))[0] ?? null;
 }
 
-// As três saídas para cargos acima da Judy, do melhor para o pior (13 out
+// As três saídas para cargos acima do bot, do melhor para o pior (13 out
 // 2026: o aviso só oferecia o `&ticket equipe`, que não resolve para quem tem
 // esses cargos — eles também estão acima dela, então ela não lhes dá cargo).
 export function saidasParaAcima({ acima, cargoBot = null, en = false, l = null, P = "&" }) {
   const cargos = acima.map((id) => `<%${id}>`).join(" ");
   if (l === "es") {
-    const meuEs = cargoBot ? `<%${cargoBot}>` : "el rol de Judy";
+    const meuEs = cargoBot ? `<%${cargoBot}>` : "el rol del bot";
     return [
       `**1. Lo mejor:** en Configuración del servidor → Roles, arrastra ${meuEs} **por encima** de ${cargos}. Así cada ticket ya incluye esos roles solo.`,
-      `**2. O:** en los **permisos del servidor** de cada uno de esos roles, activa *Ver canal*, *Leer historial* y *Enviar mensajes* — pasan a ver todos los tickets sin que Judy los toque.`,
-      `**3. O:** \`${citar("ticket.equipe", "es", P)}\` crea el rol **Equipo de tickets** — pero quien tiene esos roles también está por encima de Judy, así que un admin tiene que dárselo a mano.`,
+      `**2. O:** en los **permisos del servidor** de cada uno de esos roles, activa *Ver canal*, *Leer historial* y *Enviar mensajes* — pasan a ver todos los tickets sin que el bot los toque.`,
+      `**3. O:** \`${citar("ticket.equipe", "es", P)}\` crea el rol **Equipo de tickets** — pero quien tiene esos roles también está por encima del bot, así que un admin tiene que dárselo a mano.`,
       "_El dueño del servidor siempre ve todos los tickets._",
     ].map(trechoPronto);
   }
-  const meu = cargoBot ? `<%${cargoBot}>` : (en ? "Judy's role" : "o cargo da Judy");
+  const meu = cargoBot ? `<%${cargoBot}>` : (en ? "the bot's role" : "o cargo do bot");
   return en ? [
     `**1. Best:** in Server settings → Roles, drag ${meu} **above** ${cargos}. Every ticket then includes them on its own.`,
-    `**2. Or:** in each of those roles' **server permissions**, turn on *View channel*, *Read message history* and *Send messages* — they'll see every ticket without Judy touching them.`,
-    `**3. Or:** \`${citarInterno("ticket.equipe", P)}\` creates a **Ticket team** role — but whoever holds those roles is above Judy too, so an admin has to give it to them by hand.`,
+    `**2. Or:** in each of those roles' **server permissions**, turn on *View channel*, *Read message history* and *Send messages* — they'll see every ticket without the bot touching them.`,
+    `**3. Or:** \`${citarInterno("ticket.equipe", P)}\` creates a **Ticket team** role — but whoever holds those roles is above the bot too, so an admin has to give it to them by hand.`,
     "_The server owner always sees every ticket._",
   ] : [
     `**1. Melhor:** em Configurações do servidor → Cargos, arraste ${meu} para **cima** de ${cargos}. Aí todo ticket já inclui esses cargos sozinho.`,
-    `**2. Ou:** nas **permissões do servidor** de cada um desses cargos, ligue *Ver canal*, *Ler histórico* e *Enviar mensagens* — eles passam a ver todo ticket sem a Judy mexer neles.`,
-    `**3. Ou:** \`${citarInterno("ticket.equipe", P)}\` cria o cargo **Equipe de tickets** — mas quem tem esses cargos também está acima da Judy, então um admin precisa dar o cargo à mão.`,
+    `**2. Ou:** nas **permissões do servidor** de cada um desses cargos, ligue *Ver canal*, *Ler histórico* e *Enviar mensagens* — eles passam a ver todo ticket sem o bot mexer neles.`,
+    `**3. Ou:** \`${citarInterno("ticket.equipe", P)}\` cria o cargo **Equipe de tickets** — mas quem tem esses cargos também está acima do bot, então um admin precisa dar o cargo à mão.`,
     "_O dono do servidor sempre vê todos os tickets._",
   ];
 }
@@ -259,14 +259,14 @@ function linhasDoRelatorioStaff(cls, { equipe = null, deram = [], faltam = [], e
   if (cls.veemSozinhos.length) L.push(`✅ ${X("Veem pela permissão própria no servidor:", "See it through their own server permissions:", "Lo ven por su propio permiso en el servidor:")} ${cargos(cls.veemSozinhos)}`);
   if (equipe) L.push(`✅ ${X("Cargo da equipe de tickets:", "Ticket team role:", "Rol del equipo de tickets:")} <%${equipe}>${deram.length ? ` — ${X("dado a", "given to", "dado a")} ${deram.map((u) => `<@${u}>`).join(" ")}` : ""}`);
   if (cls.acima.length && !equipe) {
-    L.push(`⚠️ ${X("Acima da Judy — o Stoat não deixa ela pôr no ticket:", "Above Judy — Stoat won't let her add them:", "Por encima de Judy — Stoat no la deja añadirlos al ticket:")} ${cargos(cls.acima)}`);
+    L.push(`⚠️ ${X("Acima do bot — o Stoat não o deixa pôr no ticket:", "Above the bot — Stoat won't let it add them:", "Por encima del bot — Stoat no lo deja añadirlos al ticket:")} ${cargos(cls.acima)}`);
     L.push(...saidasParaAcima({ acima: cls.acima, cargoBot, en, l, P }));
   }
   if (faltam.length) {
-    L.push(`⚠️ ${X("Estão acima da Judy, então ela não consegue dar o cargo — um admin dá à mão:", "Above Judy, so she can't give them the role — an admin gives it by hand:", "Están por encima de Judy, así que no puede darles el rol — un admin se lo da a mano:")} ${faltam.map((u) => `<@${u}>`).join(" ")}`);
-    L.push(X(`_Ou suba ${cargoBot ? `<%${cargoBot}>` : "o cargo da Judy"} acima dos cargos dessas pessoas — aí ela mesma dá._`,
-      `_Or move ${cargoBot ? `<%${cargoBot}>` : "Judy's role"} above their roles — then she does it herself._`,
-      `_O sube ${cargoBot ? `<%${cargoBot}>` : "el rol de Judy"} por encima de los roles de esas personas — así lo da ella misma._`));
+    L.push(`⚠️ ${X("Estão acima do bot, então ele não consegue dar o cargo — um admin dá à mão:", "Above the bot, so it can't give them the role — an admin gives it by hand:", "Están por encima del bot, así que no puede darles el rol — un admin se lo da a mano:")} ${faltam.map((u) => `<@${u}>`).join(" ")}`);
+    L.push(X(`_Ou suba ${cargoBot ? `<%${cargoBot}>` : "o cargo do bot"} acima dos cargos dessas pessoas — aí ele mesmo dá._`,
+      `_Or move ${cargoBot ? `<%${cargoBot}>` : "the bot's role"} above their roles — then it does it itself._`,
+      `_O sube ${cargoBot ? `<%${cargoBot}>` : "el rol del bot"} por encima de los roles de esas personas — así lo da él mismo._`));
   }
   if (!cls.entram.length && !cls.veemSozinhos.length && !cls.acima.length && !equipe) {
     L.push(X(`⚠️ Nenhum cargo de staff encontrado. Marque com \`${citarInterno("staff.add", P)} @cargo\` (ou dê **Gerenciar canais** a um cargo).`,
@@ -276,7 +276,7 @@ function linhasDoRelatorioStaff(cls, { equipe = null, deram = [], faltam = [], e
   return L;
 }
 
-// Cria (ou reaproveita) o cargo da equipe, dá a quem a Judy alcança e põe nos
+// Cria (ou reaproveita) o cargo da equipe, dá a quem o bot alcança e põe nos
 // tickets que já estão abertos. Devolve o relatório para mostrar à staff.
 export async function prepararEquipe({ ctx, server, criar = true }) {
   const cfg = garantirCfg(ctx.config);
@@ -304,7 +304,7 @@ export async function prepararEquipe({ ctx, server, criar = true }) {
   }
   const equipe = cfg.cargoEquipe;
 
-  // quem é staff: tem um dos cargos de staff (inclusive os acima da Judy)
+  // quem é staff: tem um dos cargos de staff (inclusive os acima do bot)
   const cargosStaff = new Set([...cls.entram, ...cls.acima, ...cls.veemSozinhos]);
   const rankBot = rankDoMembro(server, bot);
   const deram = [], faltam = [];
@@ -361,7 +361,7 @@ async function avisarStaffDeFora({ ctx, fora, numero, cargoBot = null }) {
   await ctx.sendEmbed(logCanal, tr(ctx, {
     title: `⚠️ Ticket #${numero}: parte da staff ficou de fora`,
     description: [
-      `Os cargos ${fora.map((id) => `<%${id}>`).join(" ")} estão **acima da Judy**${cargoBot ? ` (o cargo dela é <%${cargoBot}>)` : ""} — o Stoat não deixa ela pô-los no canal do ticket.`,
+      `Os cargos ${fora.map((id) => `<%${id}>`).join(" ")} estão **acima do bot**${cargoBot ? ` (o cargo dele é <%${cargoBot}>)` : ""} — o Stoat não o deixa pô-los no canal do ticket.`,
       "",
       ...saidasParaAcima({ acima: fora, cargoBot, en: false, P }),
       "",
@@ -371,7 +371,7 @@ async function avisarStaffDeFora({ ctx, fora, numero, cargoBot = null }) {
   }, {
     title: `⚠️ Ticket #${numero}: part of the staff was left out`,
     description: [
-      `The roles ${fora.map((id) => `<%${id}>`).join(" ")} are **above Judy**${cargoBot ? ` (her role is <%${cargoBot}>)` : ""} — Stoat won't let her add them to the ticket channel.`,
+      `The roles ${fora.map((id) => `<%${id}>`).join(" ")} are **above the bot**${cargoBot ? ` (its role is <%${cargoBot}>)` : ""} — Stoat won't let it add them to the ticket channel.`,
       "",
       ...saidasParaAcima({ acima: fora, cargoBot, en: true, P }),
       "",
@@ -381,7 +381,7 @@ async function avisarStaffDeFora({ ctx, fora, numero, cargoBot = null }) {
   }, {
     title: `⚠️ Ticket #${numero}: parte del staff quedó fuera`,
     description: [
-      `Los roles ${fora.map((id) => `<%${id}>`).join(" ")} están **por encima de Judy**${cargoBot ? ` (su rol es <%${cargoBot}>)` : ""} — Stoat no la deja añadirlos al canal del ticket.`,
+      `Los roles ${fora.map((id) => `<%${id}>`).join(" ")} están **por encima del bot**${cargoBot ? ` (su rol es <%${cargoBot}>)` : ""} — Stoat no lo deja añadirlos al canal del ticket.`,
       "",
       ...saidasParaAcima({ acima: fora, cargoBot, en: true, l: "es", P }),
       "",
@@ -614,7 +614,7 @@ async function fecharReservado({ ctx, server, ticket, porId, nota }) {
       description: [
         `Fechado por <@${porId}>.${nota ? `\n**Nota:** ${nota}` : ""}`,
         "A conversa está travada: dá para ler, não dá para escrever.",
-        registroCompleto ? `O registro completo foi para <#${logDosTickets(ctx, cfg)}>.` : logCanal ? "⚠️ O registro não foi inteiro para o log — confira o canal de log e as permissões da Judy lá." : "⚠️ Sem canal de log configurado — o registro não foi guardado.",
+        registroCompleto ? `O registro completo foi para <#${logDosTickets(ctx, cfg)}>.` : logCanal ? "⚠️ O registro não foi inteiro para o log — confira o canal de log e as permissões do bot lá." : "⚠️ Sem canal de log configurado — o registro não foi guardado.",
         "",
         `${E_APAGAR} — a staff apaga este canal.`,
       ].join("\n"),
@@ -624,7 +624,7 @@ async function fecharReservado({ ctx, server, ticket, porId, nota }) {
       description: [
         `Closed by <@${porId}>.${nota ? `\n**Note:** ${nota}` : ""}`,
         "The conversation is locked: it can be read, not written.",
-        registroCompleto ? `The full record went to <#${logDosTickets(ctx, cfg)}>.` : logCanal ? "⚠️ The record didn't fully reach the log — check the log channel and Judy's permissions there." : "⚠️ No log channel set — the record wasn't kept.",
+        registroCompleto ? `The full record went to <#${logDosTickets(ctx, cfg)}>.` : logCanal ? "⚠️ The record didn't fully reach the log — check the log channel and the bot's permissions there." : "⚠️ No log channel set — the record wasn't kept.",
         "",
         `${E_APAGAR} — staff deletes this channel.`,
       ].join("\n"),
@@ -634,7 +634,7 @@ async function fecharReservado({ ctx, server, ticket, porId, nota }) {
       description: [
         `Cerrado por <@${porId}>.${nota ? `\n**Nota:** ${nota}` : ""}`,
         "La conversación está bloqueada: se puede leer, no escribir.",
-        registroCompleto ? `El registro completo fue a <#${logDosTickets(ctx, cfg)}>.` : logCanal ? "⚠️ El registro no llegó completo al log — revisa el canal de log y los permisos de Judy allí." : "⚠️ No hay canal de log configurado — el registro no se guardó.",
+        registroCompleto ? `El registro completo fue a <#${logDosTickets(ctx, cfg)}>.` : logCanal ? "⚠️ El registro no llegó completo al log — revisa el canal de log y los permisos del bot allí." : "⚠️ No hay canal de log configurado — el registro no se guardó.",
         "",
         `${E_APAGAR} — el staff borra este canal.`,
       ].join("\n"),

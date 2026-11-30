@@ -31,7 +31,7 @@ export function canalDoServidor(server, id) {
 
 // O canal é de OUTRO servidor? (12 out 2026) Com o bot global, um admin do
 // servidor A digitava o ID de um canal do servidor B (`&embed canal:`,
-// `&webhook canal`, `&cor painel`, canal de log/boas-vindas…) e a Judy
+// `&webhook canal`, `&cor painel`, canal de log/boas-vindas…) e o bot
 // publicava lá o que ele quisesse. Só afirma quando sabe: canal sem servidor
 // (DM) ou sem a informação não é barrado.
 export function canalDeOutroServidor(canal, serverId) {

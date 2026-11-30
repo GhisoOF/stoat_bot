@@ -213,7 +213,7 @@ export async function gerar({ client, cfg, ate = Date.now(), esvaziar = true }) 
   const grupos = agrupar(db.eventosRelatorio(desde - 30 * 60_000, ate).map(filtrarEvento).filter(Boolean), { desde });
   grupos.persistencia = persistenciaDosErros(db.eventosRelatorio(ate - 24 * HORA, ate), ate);
   const ativ = esvaziar ? esvaziarAtividade() : copiaAtividade();
-  // servidor que já não está na lista (a Judy saiu nesta hora): nunca o ID cru —
+  // servidor que já não está na lista (o bot saiu nesta hora): nunca o ID cru —
   // só o do dono sai com o ID; os outros, com o pseudônimo (revisão do P4)
   for (const id of [...grupos.porServidor.keys(), ...ativ.keys()]) {
     if (id && !nomes.has(id)) nomes.set(id, modoDe(id) === "completo" ? id : nomeAnonimo(id));

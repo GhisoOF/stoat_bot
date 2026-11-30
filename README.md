@@ -1,4 +1,4 @@
-# Judy — moderation, utilities and AI for Stoat
+# Stoat bot — moderation and utilities for Stoat
 
 ![License](https://img.shields.io/badge/license-WTFPL-green) ![Node](https://img.shields.io/badge/node-%E2%89%A522-brightgreen) ![Docker](https://img.shields.io/badge/docker-multi--arch-blue) ![Languages](https://img.shields.io/badge/bot-en%20%C2%B7%20pt--BR%20%C2%B7%20es-orange)
 
@@ -18,7 +18,7 @@ Without Docker: `npm install && node iniciar.js` (or `node main.js` for the bot 
 
 ## The AI inside
 
-- **Moderation only:** the AI confirms banned topics (`&automod sentinel topics`) and looks at images and profile pictures. Judy doesn't chat, search the web or generate images. `IA=0` turns the AI off (banned topics are then decided by the score alone).
+- **Moderation only:** the AI confirms banned topics (`&automod sentinel topics`) and looks at images and profile pictures. The bot doesn't chat, search the web or generate images. `IA=0` turns the AI off (banned topics are then decided by the score alone).
 - **Local only:** the model runs on your machine (llama.cpp, downloaded on first start); nothing goes to an outside AI service.
 - **In one place:** everything that talks to the model lives in `modulos/moderacao/modelo.js` — that's where you remove the AI.
 
@@ -48,8 +48,8 @@ Generated from the command registry (`modulos/comandos/`); `&help <command>` exp
 | `&help` | this help: the index, a group or a command |
 | `&info` | the bot on this server, credits and support |
 | `&config` | everything this server configures, in one place |
-| `&reset` | Puts Judy back to factory settings on this server: automod (all off), punishment, log channel, welcome/goodbye |
-| `&privacy` | what Judy keeps about you, and erasing it |
+| `&reset` | Puts the bot back to factory settings on this server: automod (all off), punishment, log channel, welcome/good |
+| `&privacy` | what the bot keeps about you, and erasing it |
 
 **🛡️ Protect**
 
@@ -63,7 +63,7 @@ Generated from the command registry (`modulos/comandos/`); `&help <command>` exp
 | `&purge` | Deletes the channel's latest messages (1–100) |
 | `&warn` | Gives a warning |
 | `&automod` | Automatic moderation in four groups, each with parts |
-| `&globalban` | Ban list shared across Judy's servers |
+| `&globalban` | Ban list shared across the bot's servers |
 
 **🎨 Customize**
 
@@ -85,9 +85,9 @@ Generated from the command registry (`modulos/comandos/`); `&help <command>` exp
 | Command | What it does |
 |---|---|
 | `&xp` | Message-based levels, per server |
-| `&tts` | Judy speaks in calls |
-| `&join` | Brings Judy into the call and she starts speaking everything written there |
-| `&leave` | Takes Judy out of the call: she stops reading the chat and stops the music |
+| `&tts` | The bot speaks in calls |
+| `&join` | Brings the bot into the call and it starts speaking everything written there |
+| `&leave` | Takes the bot out of the call: it stops reading the chat and stops the music |
 | `&music` | Music in the call — YouTube, SoundCloud and Spotify, with a queue |
 | `&roll` | Tabletop RPG dice, fully loaded |
 | `&economy` | This server's currency — each server has its own |
@@ -117,8 +117,9 @@ Generated from `.env.example` (where each one is explained in full).
 |---|---|---|
 | `BOT_TOKEN` | — | Token do bot (crie um bot no Stoat/Revolt e cole o token aqui) |
 | `DONO` | — | ID do perfil do DONO do bot (clique no seu perfil → copiar ID). |
-| `CRIADOR` | — | Quem criou a bot — aparece nos créditos do &info ("Criada por …"). |
-| `IA` | `1` | (2 nov 2026) O chat IA saiu: a IA da Judy existe SÓ na moderação — o juiz que confirma os temas proibidos (&automod sentinela assuntos) e a visão que descreve i |
+| `BOT_NOME` | — | O nome do bot onde um nome próprio aparece (o adversário do jogo da velha, o título do &info quando a conta não tem nome de exibição). |
+| `CRIADOR` | — | Quem criou o bot — aparece nos créditos do &info ("Criado por …"). |
+| `IA` | `1` | (2 nov 2026) O chat IA saiu: a IA do bot existe SÓ na moderação — o juiz que confirma os temas proibidos (&automod sentinela assuntos) e a visão que descreve im |
 | `IA_TTL` | `300` | O modelo sai da memória depois de 5 min parado (IA_TTL, em segundos): os pedidos da moderação são esporádicos. |
 | `LLAMA_CTX` | `8192` | Contexto do modelo (LLAMA_CTX, padrão 8192): a visão precisa de espaço para a imagem. |
 | `IA_MODO` | `local` | Onde a IA roda: "local" roda os modelos na sua máquina (sem custo, sem token, precisa de ~2–4 GB de RAM livre; nada sai da máquina). |
@@ -146,7 +147,7 @@ Generated from `.env.example` (where each one is explained in full).
 | `LLM_TIMEOUT_MS` | `300000` | Teto de espera de um pedido ao modelo (ms): |
 | `PRIORIDADE_SERVIDORES` | — | Prioridade no limite: o dono do bot (DONO) e o servidor dele passam na frente no teto de músicas. |
 | `MUSICA_MAX_SIMULTANEAS` | `3` | Músicas tocando ao mesmo tempo (cada uma é um yt-dlp + ffmpeg). |
-| `SLOWMODE_ESPERA_MAX_S` | `30` | Canal com modo lento: a Judy espera a vez (o Stoat aplica o modo lento ao bot sem a permissão "Ignorar modo lento"). |
+| `SLOWMODE_ESPERA_MAX_S` | `30` | Canal com modo lento: o bot espera a vez (o Stoat aplica o modo lento ao bot sem a permissão "Ignorar modo lento"). |
 | `AUTOMOD_CONFIRMAR_HORAS` | `24` | O silêncio é o timeout nativo do Stoat (o bot precisa de TimeoutMembers). |
 | `CLASSIFICADOR_TEXTO` | `1` | Classificador de texto pequeno (P5): um sinal a mais na nota do sentinela, lido do arquivo classificador-texto.json que a bateria do dono gera. |
 | `CLASSIFICADOR_TEXTO_ARQUIVO` | `/data/classificador-texto.json` | Onde está o arquivo do modelo (caminho absoluto). |
@@ -172,7 +173,7 @@ Generated from `.env.example` (where each one is explained in full).
 | `LOG_MAX_TAMANHO` | `10m` | Tamanho do log do container: até LOG_MAX_ARQUIVOS arquivos de LOG_MAX_TAMANHO. |
 | `LOG_MAX_ARQUIVOS` | `5` | — |
 | `MEMORIA_LIMITE` | `24g` | Memória máxima do container do bot (os modelos da moderação incluídos). |
-| `DIAS_APOS_SAIDA` | `30` | Dias depois de a Judy sair de um servidor até os dados dele serem apagados. |
+| `DIAS_APOS_SAIDA` | `30` | Dias depois de o bot sair de um servidor até os dados dele serem apagados. |
 | `STOAT_API` | `https://api.stoat.chat` | Endereço da API do Stoat (instância própria). |
 | `CDN_URL` | `https://cdn.stoatusercontent.com` | CDN dos anexos do Stoat (de onde a visão lê as imagens). |
 | `AUTUMN_URL` | — | Para onde o bot sobe anexos (vazio = o que a API anuncia). |

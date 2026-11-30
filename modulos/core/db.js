@@ -213,7 +213,7 @@ export function abrirBanco(caminho) {
   // (Privacidade P3, 20 out 2026) Quem saiu do XP neste servidor (`&xp sair`):
   // o XP dela é apagado e não volta a contar até `&xp entrar`.
   db.exec(`CREATE TABLE IF NOT EXISTS xp_fora (serverId TEXT NOT NULL, userId TEXT NOT NULL, em TEXT NOT NULL, PRIMARY KEY (serverId, userId))`);
-  // (Privacidade P2, 20 out 2026) Servidores de onde a Judy saiu: os dados deles
+  // (Privacidade P2, 20 out 2026) Servidores de onde o bot saiu: os dados deles
   // somem 30 dias depois (se ela voltar antes, nada é apagado).
   db.exec(`CREATE TABLE IF NOT EXISTS servidores_saida (serverId TEXT PRIMARY KEY, saiuEm TEXT NOT NULL)`);
   // Migrações que rodavam UMA vez por banco (o nome fica gravado aqui). (P4) a única
@@ -1008,7 +1008,7 @@ function removerAmostraDoDono(dbPath) {
   const saiu = [];
   // Os cartões de caso que ainda estão na DM do dono com o trecho e o link (os dos últimos 7 dias: os mais
   // velhos já tinham sido editados sem o trecho): antes de a tabela sair, fica a lista das MENSAGENS DA
-  // PRÓPRIA JUDY a apagar (só o ID do canal da DM e o da mensagem dela — nada de usuário). Quem apaga é o
+  // PRÓPRIO BOT a apagar (só o ID do canal da DM e o da mensagem dela — nada de usuário). Quem apaga é o
   // limpeza-p8.js, depois do login; a lista some quando acabar.
   try {
     if (prep("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'revisao_casos'").get()) {
@@ -1187,7 +1187,7 @@ export function perfilSilencioTirar(serverId, userId) {
 // (servidor, pessoa, canal, mensagem, categoria, nota, parte do perfil) e a mensagem do
 // alerta — no máximo 14 dias. Julgado, perde a pessoa, o canal, a mensagem e o alerta na
 // hora: fica a impressão/hash, a categoria, a nota, o veredito e o servidor (é a herança e
-// o limiar DAQUELE servidor) — até a Judy sair do servidor (a limpeza de 30 dias pega pelo
+// o limiar DAQUELE servidor) — até o bot sair do servidor (a limpeza de 30 dias pega pelo
 // `serverId`). `&privacidade apagar` tira a pessoa dos casos que esperam.
 export const STAFF_DIAS_PENDENTE = 14;
 const _staffPronto = new WeakSet();
@@ -1325,7 +1325,7 @@ export function staffDaPessoa(userId, { apagar = false, pseudo = null } = {}) {
 
 // ── P4.3 bateria ──
 // (2 nov 2026, P4.3) A bateria de teste da moderação de imagem (modulos/moderacao/bateria.js):
-// imagens que o DONO do bot manda na DM com a Judy (`&bateria <categoria>`), cada uma com a
+// imagens que o DONO do bot manda na DM com o bot (`&bateria <categoria>`), cada uma com a
 // categoria que ele deu. NUNCA a imagem: só o link do anexo no CDN do Stoat e o que o próprio
 // Stoat informa do anexo (nome, tipo, tamanho, largura, altura). O id do anexo e o link são
 // únicos (a mesma imagem não entra duas vezes). Fica até o dono remover.

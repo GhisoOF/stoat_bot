@@ -43,7 +43,7 @@ export async function dmDoDono(client) {
 }
 
 // Num servidor, o comando de dono não roda: só esta linha (nem o que o comando mostraria).
-export const pedirDM = (ctx) => ({ colour: ctx?.COR?.info, description: tr(ctx, "🔒 Use na DM com a Judy.", "🔒 Use it in your DM with Judy.", "🔒 Úsalo por DM con Judy.") });
+export const pedirDM = (ctx) => ({ colour: ctx?.COR?.info, description: tr(ctx, "🔒 Use na DM com o bot.", "🔒 Use it in your DM with the bot.", "🔒 Úsalo por DM con el bot.") });
 
 // O ID do servidor de um comando de dono que age NUM servidor: só na posição prevista — o ÚLTIMO
 // argumento (`&banglobal imediato ‹servidor›`, `desfazer confirmar ‹servidor›`). Devolve

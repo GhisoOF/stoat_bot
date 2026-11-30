@@ -24,9 +24,9 @@ export function rankDoMembro(server, membro) {
 }
 
 // ── Quem PEDE também precisa estar acima (15 out 2026) ───────────────────────
-// Até aqui só se conferia a hierarquia da Judy. Um moderador de cargo baixo
+// Até aqui só se conferia a hierarquia do bot. Um moderador de cargo baixo
 // (ou alguém com cargo de staff do &acesso, que ganha as permissões sem tê-las
-// no Stoat) usava a Judy para dar a si mesmo — ou a quem entra — um cargo
+// no Stoat) usava o bot para dar a si mesmo — ou a quem entra — um cargo
 // acima do dele (`&reactionrole add`, `&autorole`, a loja da economia), e para
 // expulsar ou banir quem está acima dele. A regra é a mesma do Stoat: só se
 // mexe no que está ABAIXO do seu cargo mais alto. Dono do servidor e dono do

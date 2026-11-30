@@ -81,7 +81,7 @@ async function parseFeed(url) {
 // rede interna fazia o bot sondar os próprios serviços), com teto de tamanho.
 const MAX_FEED = numero("RSS_MAX_BYTES", 3 * 1024 * 1024, { min: 1024, inteiro: true });
 async function baixarFeed(url) {
-  const r = await buscarSeguro(url, { signal: AbortSignal.timeout(20_000), headers: { "User-Agent": "JudyRSS/1.0" } });
+  const r = await buscarSeguro(url, { signal: AbortSignal.timeout(20_000), headers: { "User-Agent": "StoatBotRSS/1.0" } });
   if (!r.ok) { r.descartar?.(); throw new Error(`HTTP ${r.status}`); }
   return await lerTexto(r, MAX_FEED);
 }
@@ -103,7 +103,7 @@ const semUrl = (t) => String(t ?? "").replace(/https?:\/\/\S+/g, "‹url›");
 //   • o resto entra na fila do dia e sai num resumo só, no horário do servidor
 //     (`&rss horario 21:00`, hora local do fuso do servidor). (P4, 2 nov 2026) Sem
 //     modelo: o chat IA saiu, e com ele o resumo, o relatório por categoria e o
-//     comentário da Judy que o modelo escrevia — o telejornal é a lista das notícias.
+//     comentário do bot que o modelo escrevia — o telejornal é a lista das notícias.
 // Um timer só, armado só enquanto algum servidor tem feed: ele dorme até o próximo
 // ciclo ou o próximo telejornal, o que vier antes.
 

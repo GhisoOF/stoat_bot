@@ -2,6 +2,7 @@
 // (namespace: os módulos de outras áreas mudam no P2 — um nome que sumir dá `false`, não derruba o boot)
 import * as modelo from "./modelo.js";   // (P4) a IA que sobrou: só a da moderação
 import { citar, citarInterno } from "../core/aliases.js";
+import { nomeDoBot } from "../core/nome.js";
 import { URL_POLITICA } from "../ferramentas/privacidade.js";
 import { GRUPOS_AUTOMOD, estadoDoGrupo, escadaDePunicao, rotuloDegrau } from "./automod-engine.js";
 import { servidorNaLista } from "../core/env.js";
@@ -112,7 +113,7 @@ export async function cmdInfo(message, args, ctx) {
   const modulosOn = gruposAm.filter((x) => x.ligadas > 0).length;
   const nModulos = gruposAm.length;
   const vozAqui = servidorNaLista("TTS_SERVIDORES", serverId);
-  const nomeBot = ctx.client?.user?.displayName || "Judy";   // o nome de exibição; a conta (username) pode chamar outra coisa, como "Cobaia"
+  const nomeBot = ctx.client?.user?.displayName || nomeDoBot();   // o nome de exibição; a conta (username) pode chamar outra coisa, como "Cobaia"
   const criador = (process.env.CRIADOR || "").trim();
   const xpOn = !!config?.xp?.enabled;
   const logOn = !!config?.log?.canalId;
@@ -155,9 +156,9 @@ export async function cmdInfo(message, args, ctx) {
   const estadoLinhas = tr(ctx, estadoPT, estadoEN, estadoES)();
 
   // Links entre < >: continuam clicáveis, sem a prévia que o Stoat gera.
-  const creditos = `_${criador ? `Criada por **${criador}**. ` : ""}Software livre ([código](<https://github.com/GhisoOF/stoat_bot>), [privacidade](<${URL_POLITICA}>)), feito com [stoat.js](<https://github.com/stoatchat/javascript-client-sdk>) — rode o seu! 🚀_`;
+  const creditos = `_${criador ? `Criado por **${criador}**. ` : ""}Software livre ([código](<https://github.com/GhisoOF/stoat_bot>), [privacidade](<${URL_POLITICA}>)), feito com [stoat.js](<https://github.com/stoatchat/javascript-client-sdk>) — rode o seu! 🚀_`;
   const creditosEN = `_${criador ? `Made by **${criador}**. ` : ""}Free software ([source](<https://github.com/GhisoOF/stoat_bot>), [privacy](<${URL_POLITICA}>)), built with [stoat.js](<https://github.com/stoatchat/javascript-client-sdk>) — run your own! 🚀_`;
-  const creditosES = `_${criador ? `Creada por **${criador}**. ` : ""}Software libre ([código](<https://github.com/GhisoOF/stoat_bot>), [privacidad](<${URL_POLITICA}>)), hecha con [stoat.js](<https://github.com/stoatchat/javascript-client-sdk>) — ¡monta la tuya! 🚀_`;
+  const creditosES = `_${criador ? `Creado por **${criador}**. ` : ""}Software libre ([código](<https://github.com/GhisoOF/stoat_bot>), [privacidad](<${URL_POLITICA}>)), hecha con [stoat.js](<https://github.com/stoatchat/javascript-client-sdk>) — ¡monta la tuya! 🚀_`;
 
   await sendEmbed(message.channel, tr(ctx, {
     title: `🤖 ${nomeBot}`,

@@ -287,7 +287,7 @@ if (PRINCIPAL) {
   if (VOZ_ATIVA && !process.env.VOZ_SERVICO_URL) process.env.VOZ_SERVICO_URL = urlPadraoDaVoz();
 
   // Chave dos serviços internos (15 out 2026): sem VOZ_CHAVE/IA_SERVICO_CHAVE no
-  // .env, qualquer processo que alcançasse 127.0.0.1:8090/8091 mandava a Judy
+  // .env, qualquer processo que alcançasse 127.0.0.1:8090/8091 mandava o bot
   // falar ou rodar ferramentas. Embutidos, bot e serviços são filhos DESTE
   // processo: uma chave aleatória por boot basta, e ninguém precisa configurar.
   if (IA_EMBUTIDA && !process.env.IA_SERVICO_CHAVE && !process.env.IA_CHAVE) process.env.IA_SERVICO_CHAVE = randomBytes(24).toString("hex");

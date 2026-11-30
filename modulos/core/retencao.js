@@ -1,11 +1,11 @@
-// Quanto tempo a Judy guarda o quê (privacidade P2, 20 out 2026).
+// Quanto tempo o bot guarda o quê (privacidade P2, 20 out 2026).
 //
 // As respostas do Trust & Safety do Stoat (10 out 2026): dado pessoal até 30 dias
 // salvo motivo explícito (ex.: um caso de moderação); dado operacional enquanto
 // for relevante — no máximo até o bot sair do servidor. Daqui saem:
 //   • o `&privacidade apagar`: tudo o que é da pessoa, menos os registros de
 //     moderação (avisos, punições, a lista de bans), que o servidor precisa;
-//   • a limpeza de um servidor 30 dias depois de a Judy sair dele (voltando
+//   • a limpeza de um servidor 30 dias depois de o bot sair dele (voltando
 //     antes, nada é apagado).
 
 import * as db from "./db.js";
@@ -184,7 +184,7 @@ export function limparVencidos(agora = Date.now()) {
   return { contadores: contadores.limpar(agora), palavras: db.limparPalavrasVencidas(agora, { forcar: true }), perfilSilencio: db.perfilSilencioLimparVencidos(agora), casosStaff: staff.pendentes, casosStaffAntigos: staff.antigos, temporarios };
 }
 
-// No `ready`: o servidor que tem config mas a Judy não está nele saiu enquanto
+// No `ready`: o servidor que tem config mas o bot não está nele saiu enquanto
 // ela estava desligada; o que está na lista e ela está nele, voltou.
 export function conferirSaidas(idsPresentes, agora = new Date()) {
   const presentes = new Set([...idsPresentes].map(String));
@@ -196,7 +196,7 @@ export function conferirSaidas(idsPresentes, agora = new Date()) {
 }
 
 // Os que saíram há mais de DIAS_APOS_SAIDA dias: apaga. Devolve [{ serverId, linhas }].
-// `presentes`: os servidores em que a Judy está AGORA. Um deles marcado como "saiu"
+// `presentes`: os servidores em que o bot está AGORA. Um deles marcado como "saiu"
 // (a lista da subida veio incompleta, um evento de saída falso) não é apagado — a
 // marca sai. Sem isso, um servidor ativo perdia tudo 30 dias depois de uma subida ruim.
 export function limparServidoresQueSairam(agora = Date.now(), dias = DIAS_APOS_SAIDA, presentes = null) {

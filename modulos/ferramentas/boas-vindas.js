@@ -273,7 +273,8 @@ function criarComando(tipoId) {
       // Preserva as quebras de linha que a pessoa digitou (args vem quebrado por espaço)
       const raw = message.content ?? "";
       const marca = new RegExp(`${PREFIXO}\\S+\\s+${sub}\\s+`, "i");
-      const corpo = (raw.match(marca) ? raw.slice(raw.search(marca) + raw.match(marca)[0].length) : resto)
+      const mt = raw.match(marca);   // uma vez só (antes: match duas vezes + search)
+      const corpo = (mt ? raw.slice(mt.index + mt[0].length) : resto)
         .replace(/\\n/g, "\n").trim();
       if (!corpo) {
         return sendEmbed(message.channel, tr(ctx,

@@ -377,10 +377,16 @@ export function idsBanidosGlobais() {
 export function removerBotsDaLista(bots = []) {
   const lista = bots.map((b) => (typeof b === "string" ? { id: b, nome: null } : b)).filter((b) => b?.id);
   if (!lista.length) return 0;
-  const marcas = lista.map(() => "?").join(",");
-  const r = prep(`DELETE FROM bans_globais WHERE userId IN (${marcas})`).run(...lista.map((b) => b.id));
+  // em lotes de 500: um `?` por bot, e o SQLite tem teto de variáveis por instrução
+  // (db.prepare direto: o texto muda com o tamanho do lote, não vale guardar no cache do prep)
+  let saiu = 0;
+  for (let i = 0; i < lista.length; i += 500) {
+    const lote = lista.slice(i, i + 500);
+    const marcas = lote.map(() => "?").join(",");
+    saiu += db.prepare(`DELETE FROM bans_globais WHERE userId IN (${marcas})`).run(...lote.map((b) => b.id)).changes ?? 0;
+  }
   for (const b of lista) ignorarNaListaGlobal(b.id, { nome: b.nome ?? null, motivo: "é um bot" });
-  return r.changes ?? 0;
+  return saiu;
 }
 
 export function buscarBanidosPorNome(termo) {
@@ -582,11 +588,21 @@ export function removeFeed(serverId, idOuUrl) {
     ? prep("SELECT id FROM rss_feeds WHERE serverId = ? AND id = ?").get(serverId, Number(idOuUrl))
     : prep("SELECT id FROM rss_feeds WHERE serverId = ? AND url = ?").get(serverId, idOuUrl);
   if (!alvo) return 0;
-  const r = prep("DELETE FROM rss_feeds WHERE serverId = ? AND id = ?").run(serverId, alvo.id);
   prepararP2Ferramentas();
-  prep("DELETE FROM rss_pendentes WHERE serverId = ? AND feedId = ?").run(serverId, alvo.id);
-  prep("DELETE FROM rss_estado WHERE feedId = ?").run(alvo.id);
-  prep("DELETE FROM rss_vistos WHERE feedId = ?").run(alvo.id);
+  // (23 dez 2026) antes: quatro DELETE soltos (o processo morrendo no meio deixava linhas órfãs);
+  // agora: uma transação só — ou sai tudo, ou nada
+  let r;
+  db.exec("BEGIN");
+  try {
+    r = prep("DELETE FROM rss_feeds WHERE serverId = ? AND id = ?").run(serverId, alvo.id);
+    prep("DELETE FROM rss_pendentes WHERE serverId = ? AND feedId = ?").run(serverId, alvo.id);
+    prep("DELETE FROM rss_estado WHERE feedId = ?").run(alvo.id);
+    prep("DELETE FROM rss_vistos WHERE feedId = ?").run(alvo.id);
+    db.exec("COMMIT");
+  } catch (e) {
+    try { db.exec("ROLLBACK"); } catch { /* a transação já tinha sido desfeita pelo SQLite */ }
+    throw e;
+  }
   return r.changes ?? 0;
 }
 
@@ -709,10 +725,14 @@ export function registrarUsoGancho(id) {
 }
 
 // ── Tickets ─────────────────────────────────────────────────────────────────
+// (23 dez 2026) antes: o PRAGMA rodava a cada criar/ler ticket; agora: uma vez por conexão
+const _ticketPronto = new WeakSet();
 function colunasTicket() {
+  if (_ticketPronto.has(db)) return;
   const cols = prep("PRAGMA table_info(tickets)").all().map((c) => c.name);
   if (!cols.includes("categoria")) db.exec("ALTER TABLE tickets ADD COLUMN categoria TEXT");
   if (!cols.includes("fechadoPor")) db.exec("ALTER TABLE tickets ADD COLUMN fechadoPor TEXT");
+  _ticketPronto.add(db);
 }
 export function criarTicket(serverId, numero, canalId, roleId, autorId, motivo, categoria = null) {
   colunasTicket();
@@ -1141,6 +1161,8 @@ function prepararPerfil() {
   // coluna nova num banco que já tinha a tabela: acrescenta, sem perder linhas
   if (!db.prepare("PRAGMA table_info(perfil_silencio)").all().some((c) => c.name === "fimAplicado")) db.exec("ALTER TABLE perfil_silencio ADD COLUMN fimAplicado INTEGER");
   db.exec("CREATE INDEX IF NOT EXISTS idx_perfil_silencio_criado ON perfil_silencio (criadoEm)");
+  // a troca de perfil procura por userId sozinho (perfilSilencioServidores): a chave começa por serverId e não serve
+  db.exec("CREATE INDEX IF NOT EXISTS idx_perfil_silencio_user ON perfil_silencio (userId)");
   _perfilPronto.add(db);
 }
 const CAMPO_PERFIL = /^[a-zA-Z]{1,20}$/;

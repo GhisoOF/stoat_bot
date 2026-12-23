@@ -98,11 +98,6 @@ export function calcularPermissoes(server, canal, member) {
   const cargos = cargosOrdenados(server, member);
   for (const { role } of cargos) perm = aplicar(perm, paraAD(role.permissions));
 
-  // Administrator libera tudo (bit 0 do conjunto de servidor no Revolt)
-  if (temBit(perm, BITS.ManageServer) && temBit(perm, BITS.ManagePermissions) && temBit(perm, BITS.ManageRole)) {
-    // não é exatamente "admin", mas com essas três o bot passa em tudo que checamos
-  }
-
   if (canal) {
     const padraoCanal = canal.default_permissions ?? canal.defaultPermissions;
     if (padraoCanal != null) perm = aplicar(perm, paraAD(padraoCanal));

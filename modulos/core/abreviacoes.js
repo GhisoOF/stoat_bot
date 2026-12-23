@@ -81,9 +81,17 @@ export function expandir(texto, extra = {}, usarPadrao = true) {
     "giu"
   );
 
+  // minúscula → valor, montado uma vez (antes: uma varredura do dicionário por abreviação achada);
+  // a primeira chave de cada grafia vale, como na varredura
+  const porMin = new Map();
+  for (const k of Object.keys(mapa)) {
+    const min = k.toLowerCase();
+    if (!porMin.has(min)) porMin.set(min, mapa[k]);
+  }
+
   return t.replace(re, (achado) => {
-    const chave = Object.keys(mapa).find((k) => k.toLowerCase() === achado.toLowerCase());
-    return chave ? comCaixa(achado, mapa[chave]) : achado;
+    const min = achado.toLowerCase();
+    return porMin.has(min) ? comCaixa(achado, porMin.get(min)) : achado;
   });
 }
 

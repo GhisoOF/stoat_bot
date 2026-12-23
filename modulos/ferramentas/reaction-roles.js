@@ -355,11 +355,14 @@ export async function cmdReactionRole(message, args, ctx) {
     const role = cargo.id;
     try {
       let msg = null;
+      const tentados = [];
       if (ref.canalId) {
         const c = client.channels.get(ref.canalId) ?? await client.channels.fetch(ref.canalId).catch(() => null);
-        if (c) msg = await c.fetchMessage(mid).catch(() => null);
+        if (c) { msg = await c.fetchMessage(mid).catch(() => null); tentados.push(c.id); }
       }
-      msg ??= await canal.fetchMessage?.(mid)?.catch?.(() => null) ?? await buscarEmCanais(server, client, mid);
+      // (23 dez 2026) antes: a varredura consultava de novo o canal do comando e o do link; agora: pula os dois
+      if (canal?.fetchMessage) tentados.push(canal.id);
+      msg ??= await canal.fetchMessage?.(mid)?.catch?.(() => null) ?? await buscarEmCanais(server, client, mid, tentados);
       const canalAchado = msg ? (msg.channel ?? client.channels.get(msg.channelId) ?? null) : null;
       if (msg && canalDeOutroServidor(canalAchado, serverId)) msg = null;   // mensagem de outro servidor: como se não existisse
       if (!msg) return linha(COR.erro, `❌ Não achei a mensagem \`${mid}\` aqui.`, `❌ Couldn't find message \`${mid}\` here.`, `❌ No encontré el mensaje \`${mid}\` aquí.`);
@@ -385,9 +388,10 @@ export async function cmdReactionRole(message, args, ctx) {
 }
 
 // Tenta achar a mensagem varrendo os canais de texto (fallback quando não está
-// no canal do comando).
-async function buscarEmCanais(server, client, mid) {
-  const canais = (server.channels ?? []).filter((c) => c?.type === "TextChannel");
+// no canal do comando). `jaTentados`: os canais que quem chama já consultou (o do
+// comando, o do link) — não gasta outra chamada com eles.
+async function buscarEmCanais(server, client, mid, jaTentados = []) {
+  const canais = (server.channels ?? []).filter((c) => c?.type === "TextChannel" && !jaTentados.includes(c.id));
   for (const canal of canais) {
     const m = await canal.fetchMessage(mid).catch(() => null);
     if (m) return m;

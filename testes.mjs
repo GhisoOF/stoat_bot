@@ -30223,6 +30223,106 @@ console.log(`\nREVISAO (23 dez): ${ok} ok, ${falhou} falha(s)`);
 process.exit(falhou ? 1 : 0);
 };
 
+SUITES["menores-23dez"] = async () => {
+const __m0 = await import("node:assert"); const assert = __m0.default;
+const fs = await import("node:fs"); const os = await import("node:os"); const path = await import("node:path");
+let ok = 0, falhou = 0;
+const t = async (nome, fn) => {
+  try { await fn(); console.log(`  ✅ ${nome}`); ok++; }
+  catch (e) { console.log(`  ❌ ${nome}\n     ${e.message}`); falhou++; }
+};
+const pasta = fs.mkdtempSync(path.join(os.tmpdir(), "menores-"));
+
+console.log("\n── banco ──");
+const db = await import("./modulos/core/db.js");
+db.abrirBanco(path.join(pasta, "t.db"));
+await t("★ tirar um feed: sai tudo dele numa transação só, e o banco fica livre para a próxima (antes: quatro DELETE soltos)", () => {
+  const SID = "01SRVMEN000000000000000000";
+  assert.equal(db.addFeed(SID, "https://exemplo.test/rss", "Feed"), true);
+  const banco = db.getDb();
+  const id = banco.prepare("SELECT id FROM rss_feeds WHERE serverId = ?").get(SID).id;
+  for (let i = 0; i < 50; i++) db.marcarVisto(id, "g" + i);
+  assert.equal(banco.prepare("SELECT COUNT(*) AS n FROM rss_vistos WHERE feedId = ?").get(id).n, 50);
+  assert.equal(db.removeFeed(SID, id), 1);
+  assert.equal(banco.prepare("SELECT COUNT(*) AS n FROM rss_vistos WHERE feedId = ?").get(id).n, 0);
+  assert.equal(banco.prepare("SELECT COUNT(*) AS n FROM rss_feeds WHERE id = ?").get(id).n, 0);
+  assert.equal(db.removeFeed(SID, id), 0);
+  banco.exec("BEGIN"); banco.exec("ROLLBACK");   // nenhuma transação ficou aberta
+});
+await t("★ tirar bots da lista global: 1200 de uma vez, em lotes (antes: um `?` por bot numa instrução só)", () => {
+  const bots = Array.from({ length: 1200 }, (_, i) => ({ id: "01B0T" + String(i).padStart(21, "0"), nome: "bot" + i }));
+  for (const b of bots) db.registrarBanGlobal(b.id, "01SRVMEN000000000000000000", "teste", "manual", { nome: b.nome, ehBot: true });
+  const banco = db.getDb();
+  assert.equal(banco.prepare("SELECT COUNT(*) AS n FROM bans_globais").get().n, 1200);
+  assert.equal(db.removerBotsDaLista(bots), 1200);
+  assert.equal(banco.prepare("SELECT COUNT(*) AS n FROM bans_globais").get().n, 0);
+  assert.equal(db.removerBotsDaLista([]), 0);
+});
+await t("★ troca de perfil: a busca por pessoa tem índice próprio", () => {
+  db.perfilSilencioServidores("01USERMEN00000000000000000");
+  const nomes = db.getDb().prepare("PRAGMA index_list(perfil_silencio)").all().map((i) => i.name);
+  assert.ok(nomes.includes("idx_perfil_silencio_user"), nomes.join(", "));
+});
+
+console.log("\n── as contas ──");
+const abrev = await import("./modulos/core/abreviacoes.js");
+await t("abreviações: mesma saída de antes; com duas chaves iguais sem contar a caixa, vale a primeira", () => {
+  assert.equal(abrev.expandir("tb", { Tb: "primeiro", tb: "segundo" }, false), "primeiro");
+  assert.match(abrev.expandir("eu tb vou", { tb: "também" }, false), /eu também vou/);
+  assert.equal(abrev.expandir("nada aqui", { tb: "também" }, false), "nada aqui");
+});
+const midia = await import("./modulos/core/midia.js");
+await t("★ link de imagem: `gstatic.com` só na consulta não vira \"resultado de busca\" (antes: virava); o aviso de extensão não mudou", () => {
+  const busca = (u) => JSON.stringify(midia.validarUrlImagem(u));
+  const limpo = midia.validarUrlImagem("https://example.com/a.png");
+  assert.equal(busca("https://example.com/a.png?x=gstatic.com"), JSON.stringify({ ...limpo, url: "https://example.com/a.png?x=gstatic.com" }));
+  assert.notEqual(JSON.stringify(midia.validarUrlImagem("https://encrypted-tbn0.gstatic.com/images?q=x").aviso ?? null), "null");
+  assert.equal(midia.validarUrlImagem("https://example.com/img?f=a.png").aviso ?? null, limpo.aviso ?? null);
+});
+const nivel = await import("./modulos/ferramentas/nivel.js");
+await t("★ cargos de nível: o cache cheio solta só o que venceu (antes: apagava tudo, o recém-conferido também)", () => {
+  const T = 1_800_000_000_000, H = 3600_000;
+  for (let i = 0; i < 20000; i++) assert.equal(nivel.deveReconferir("S", "u" + i, T), true);
+  assert.equal(nivel.deveReconferir("S", "a", T + 7 * H), true);
+  assert.equal(nivel.deveReconferir("S", "a", T + 7 * H + 1), false);
+});
+const ent = await import("./modulos/ferramentas/entretenimento.js");
+await t("quebra de linha do balão: mesma saída de antes, com palavra gigante e com emoji", () => {
+  assert.deepEqual(ent.quebrarLinhas("ab " + "x".repeat(80) + " fim", 38), ["ab", "x".repeat(38), "x".repeat(38), "xxxx fim"]);
+  const l = ent.quebrarLinhas("😀".repeat(40), 38);
+  assert.deepEqual(l.map((x) => [...x].length), [38, 2]);
+});
+const vozMusica = await import("./voz-servico/musica.js");
+await t("★ música que não abre: a saída do yt-dlp fica no log, não na frase para o chat (antes: a última linha do erro ia junto)", () => {
+  const m = vozMusica.motivoDaFalha("ERROR: [youtube] abcdefghijk: unable to open /home/x/c.txt");
+  assert.equal(m.id, "outro"); assert.doesNotMatch(m.texto, /home|unable|\//); assert.match(m.detalhe, /unable to open/);
+  const i = vozMusica.motivoDaFalha("Video unavailable");
+  assert.equal(i.id, "indisponivel"); assert.equal(i.detalhe, undefined);
+});
+
+console.log("\n── o que só se vê no código ──");
+const ler = (p) => fs.readFileSync(new URL(p, import.meta.url), "utf8");
+await t("★ log de mensagem apagada e alerta de assunto: o texto da pessoa vai dentro de `código` (antes: cru, com o markdown dela valendo)", () => {
+  const main = ler("./main.js");
+  assert.match(main, /const apagado = paraCodigo\(\(message\?\.content \?\? ""\)\.slice\(0, 500\), 500\);/);
+  assert.doesNotMatch(main, /\(message\?\.content \?\? ""\)\.slice\(0, 500\) \|\|/);
+  const assuntos = ler("./modulos/moderacao/assuntos.js");
+  assert.match(assuntos, /function trechoCitado\(texto, max\)/);
+  assert.doesNotMatch(assuntos, /> \$\{(String\()?texto\)?\.replace\(/);
+});
+await t("★ serviço de voz: os ouvintes da fala saem no fim dela, e o serviço usa a API configurada para entrar na call", () => {
+  const voz = ler("./voz-servico/voz.js");
+  assert.match(voz, /media\.off\?\.\("startplay", aoComecar\)/);
+  assert.match(voz, /new Revoice\(TOKEN, process\.env\.STOAT_API \? \{ baseURL: API \} : \{\}\)/);
+  assert.match(voz, /c = novo;\s*\n\s*c\.ocupado = true;/);
+  assert.doesNotMatch(voz, /erroCarga = "falta BOT_TOKEN/);
+});
+
+fs.rmSync(pasta, { recursive: true, force: true });
+console.log(`\nMENORES (23 dez): ${ok} ok, ${falhou} falha(s)`);
+process.exit(falhou ? 1 : 0);
+};
+
 const PRECISA_DO_BOT = (nome) => /import\("\.\/main\.js"\)/.test(String(SUITES[nome]));
 
 if (process.env.__SUITE) {

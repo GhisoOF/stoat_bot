@@ -24,7 +24,8 @@ export function instalarFallback() {
 
   dns.lookup = (nome, opcoes, retorno) => {
     const cb = typeof opcoes === "function" ? opcoes : retorno;
-    const op = typeof opcoes === "function" ? {} : (opcoes ?? {});
+    // (o dns.lookup também aceita a família direto, como número)
+    const op = typeof opcoes === "function" ? {} : typeof opcoes === "number" ? { family: opcoes } : (opcoes ?? {});
 
     if (/^(localhost|127\.0\.0\.1|::1)$/i.test(nome)) {
       return op.all
@@ -35,11 +36,30 @@ export function instalarFallback() {
       return op.all ? cb(null, [{ address: nome, family: 4 }]) : cb(null, nome, 4);
     }
 
-    resolvedor.resolve4(nome)
-      .then((ips) => {
-        if (!ips?.length) throw Object.assign(new Error("sem resposta"), { code: "EAI_AGAIN" });
-        if (op.all) cb(null, ips.map((address) => ({ address, family: 4 })));
-        else cb(null, ips[0], 4);
+    // (23 dez 2026) antes: só resolve4 (nome só-IPv6 não resolvia, e `family: 6` recebia IPv4);
+    // agora: IPv4 primeiro e, sem resposta, IPv6 — respeitando a família pedida
+    const so4 = op.family === 4 || op.family === "IPv4";
+    const so6 = op.family === 6 || op.family === "IPv6";
+    const semResposta = () => Object.assign(new Error("sem resposta"), { code: "EAI_AGAIN" });
+    const buscar = async () => {
+      if (!so6) {
+        try {
+          const ips = await resolvedor.resolve4(nome);
+          if (ips?.length) return { ips, familia: 4 };
+          if (so4) throw semResposta();
+        } catch (e) {
+          if (so4) throw e;   // sem IPv4 e a família não deixa tentar o IPv6
+        }
+      }
+      const ips = await resolvedor.resolve6(nome);
+      if (!ips?.length) throw semResposta();
+      return { ips, familia: 6 };
+    };
+
+    buscar()
+      .then(({ ips, familia }) => {
+        if (op.all) cb(null, ips.map((address) => ({ address, family: familia })));
+        else cb(null, ips[0], familia);
       })
       .catch((e) => {
         const codigo = e?.code === "ENOTFOUND" ? "ENOTFOUND" : (e?.code ?? "EAI_AGAIN");

@@ -300,9 +300,12 @@ export function motivoDaFalha(erroTxt) {
   if (/confirm you.?re not a bot/i.test(t)) return { id: "robo", texto: "o YouTube pediu verificação anti-robô" };
   if (/not available in your country|geo.?restrict|blocked it in your country/i.test(t)) return { id: "regiao", texto: "bloqueado na região" };
   if (/video unavailable|private video|has been removed|is not available|members-only|premieres in/i.test(t)) return { id: "indisponivel", texto: "vídeo indisponível" };
+  // (23 dez 2026) antes: a última linha do yt-dlp virava o `texto`, que vai para o chat (ela pode
+  // trazer caminho ou endereço da máquina); agora: frase fixa, e a linha vai em `detalhe`, só para o log
   const ultima = t.trim().split("\n").pop()?.replace(/^ERROR:\s*(\[[^\]]+\]\s*)?([\w-]{6,}:\s*)?/i, "").slice(0, 120);
-  return { id: "outro", texto: ultima || "o vídeo não abriu" };
+  return { id: "outro", texto: "o vídeo não abriu", detalhe: ultima || null };
 }
+const motivoParaLog = (m) => (m.detalhe ? `${m.texto}: ${m.detalhe}` : m.texto);
 
 // Outras versões da mesma música: os próximos resultados do YouTube com o
 // mesmo título (outro upload quase sempre não tem a restrição) e o SoundCloud.
@@ -392,7 +395,7 @@ function tentarTocar(canalVoz, st, g, media, item, { cookies = false } = {}) {
       if (c === 0) return;
       if (fase === "esperando") return desfecho({ ok: false, erro: erroTxt || `yt-dlp saiu com ${c}` });
       if (fase === "tocando" && !fimDisparado) {
-        log(`stream de "${item.titulo}" caiu (${motivoDaFalha(erroTxt).texto}) — pulando`);
+        log(`stream de "${item.titulo}" caiu (${motivoParaLog(motivoDaFalha(erroTxt))}) — pulando`);
         setTimeout(fim, 500);
       }
     });
@@ -452,7 +455,7 @@ async function tocarProxima(canalVoz) {
     }
     if (!r.ok && !r.cortada && g === st.geracao) {
       const motivo = motivoDaFalha(r.erro);
-      log(`"${item.titulo}" não tocou (${motivo.texto}) — procurando outra versão`);
+      log(`"${item.titulo}" não tocou (${motivoParaLog(motivo)}) — procurando outra versão`);
       for (const alt of await alternativas(item)) {
         if (g !== st.geracao) return saida;
         await cortarFaixa(st, media);
@@ -467,7 +470,7 @@ async function tocarProxima(canalVoz) {
       if (!r.ok && !r.cortada) {
         item.falhou = true;
         st.ultimoAviso = { titulo: item.titulo, motivo: motivo.texto, idade: motivo.id === "idade", quando: Date.now() };
-        log(`"${item.titulo}" não tocou em nenhuma versão (${motivo.texto})`);
+        log(`"${item.titulo}" não tocou em nenhuma versão (${motivoParaLog(motivo)})`);
         await cortarFaixa(st, media);
         st.trocando = false;
         return { falhou: { titulo: item.titulo, motivo: motivo.texto, idade: motivo.id === "idade" }, depois: await tocarProxima(canalVoz) };

@@ -253,11 +253,12 @@ export function quebrarLinhas(texto, largura = LARGURA) {
   for (const paragrafo of String(texto ?? "").split("\n")) {
     let atual = "";
     for (let palavra of paragrafo.split(/\s+/).filter(Boolean)) {
-      while (Array.from(palavra).length > largura) {             // palavra gigante: corta
+      let ch = Array.from(palavra);                              // uma vez só, fora do laço
+      while (ch.length > largura) {                              // palavra gigante: corta
         if (atual) { linhas.push(atual); atual = ""; }
-        const ch = Array.from(palavra);
         linhas.push(ch.slice(0, largura).join(""));
-        palavra = ch.slice(largura).join("");
+        ch = ch.slice(largura);
+        palavra = ch.join("");
       }
       if (!atual) atual = palavra;
       else if (Array.from(atual).length + 1 + Array.from(palavra).length <= largura) atual += " " + palavra;

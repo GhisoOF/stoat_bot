@@ -40,17 +40,18 @@ export async function listarMembros(server) {
 
   // 2) busca na API
   if (typeof server?.fetchMembers !== "function") return null;
+  let timer = null;   // o relógio da corrida: desarmado no finally (antes ficava pendente até os 8 s)
   try {
     const r = await Promise.race([
       server.fetchMembers(),
-      new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), TIMEOUT_MS)),
+      new Promise((_, rej) => { timer = setTimeout(() => rej(new Error("timeout")), TIMEOUT_MS); }),
     ]);
     const bruto = r?.members ?? r?.users ?? r ?? [];
     const lista = Array.isArray(bruto) ? bruto : (typeof bruto?.values === "function" ? [...bruto.values()] : null);
     if (lista) { cache.set(id, { lista, n: lista.length, quando: Date.now() }); return lista; }
   } catch (e) {
     console.log(`[MEMBROS] não consegui listar os membros de ${id}: ${e?.message ?? e}`);
-  }
+  } finally { clearTimeout(timer); }
   return null;
 }
 

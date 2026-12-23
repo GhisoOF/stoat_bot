@@ -42,6 +42,7 @@
 
 import * as log from "../core/log.js";
 import { registrarErro } from "../core/erros.js";
+import { paraCodigo } from "../core/seguranca.js";
 import * as contadores from "../core/contadores.js";   // (P8) o que o dono vê: só números
 import { citar, citarInterno } from "../core/aliases.js";
 import { textoDoIdioma, idiomaDe, tr } from "../core/i18n.js";
@@ -678,9 +679,9 @@ export async function verificar({ ctx, server, canal, message, userId, aplicarPu
     }
     await log.registrar(ctx, "punicoes", {
       titulo: `🧹 ${lang === "en" ? "Message removed — topic" : "Mensagem removida — assunto"}: ${rotulo}`,
-      descricao: `<@${userId}> ${lang === "en" ? "in" : "em"} <#${message.channelId}> · **${lang === "en" ? "Score" : "Nota"}:** ${nota}/10 · ${rotuloCategoria(categoria, lang === "en" ? 1 : 0)}\n**${lang === "en" ? "Why" : "Por quê"}:** ${v.motivo || "—"}\n> ${texto.replace(/\n+/g, " ").slice(0, 300)}`,
+      descricao: `<@${userId}> ${lang === "en" ? "in" : "em"} <#${message.channelId}> · **${lang === "en" ? "Score" : "Nota"}:** ${nota}/10 · ${rotuloCategoria(categoria, lang === "en" ? 1 : 0)}\n**${lang === "en" ? "Why" : "Por quê"}:** ${v.motivo || "—"}\n${trechoCitado(texto, 300)}`,
       es: { titulo: `🧹 Mensaje eliminado — tema: ${rotulo}`,
-        descricao: `<@${userId}> en <#${message.channelId}> · **Nota:** ${nota}/10 · ${rotuloCategoria(categoria, 2)}\n**Por qué:** ${v.motivo || "—"}\n> ${texto.replace(/\n+/g, " ").slice(0, 300)}` },
+        descricao: `<@${userId}> en <#${message.channelId}> · **Nota:** ${nota}/10 · ${rotuloCategoria(categoria, 2)}\n**Por qué:** ${v.motivo || "—"}\n${trechoCitado(texto, 300)}` },
     });
     return res;
   }
@@ -699,6 +700,14 @@ function motivoDo(tema, categoria, ctx) {
     : (es ? `${rotulo} no es tema de este servidor (regla del servidor)` : lang === "en" ? `${rotulo} isn't a topic for this server (server rule)` : `${rotulo} não é assunto deste servidor (regra do servidor)`);
 }
 
+// (23 dez 2026) antes: o trecho do usuário ia cru à citação (`> texto`), e o markdown dele (link
+// mascarado, negrito, título) aparecia formatado no log e no alerta da staff. agora: vai dentro de
+// `código` (paraCodigo: sem crase, numa linha, com teto), que mostra o texto como foi escrito.
+function trechoCitado(texto, max) {
+  const t = paraCodigo(texto, max);
+  return t ? `> \`${t}\`` : "> —";
+}
+
 async function alertarStaff(ctx, dados) {
   const destino = await canalDaStaff(ctx);   // só canal da staff DESTE servidor
   if (!destino) { console.warn(`[ASSUNTOS] alerta NÃO entregue: servidor ${ctx.serverId} sem canal de alerta do sentinela nem de log`); return; }
@@ -714,7 +723,7 @@ function embedDoAlerta(ctx, { userId, canalId, messageId, tema, texto, motivoIA,
     staff || null,
     `<@${userId}> · <#${canalId}>${messageId ? ` · \`${messageId}\`` : ""}`,
   ];
-  const trecho = duvida ? null : `> ${String(texto).replace(/\n+/g, " ").slice(0, 400)}`;
+  const trecho = duvida ? null : trechoCitado(texto, 400);
   const alerta = {   // pt ou en (pelo `lang`, como antes)
     title: `${T.emoji} ${en ? "Forbidden topic" : "Assunto proibido"}${duvida ? (en ? " — to check" : " — para conferir") : ""}: ${en ? T.en : T.pt}`,
     description: [

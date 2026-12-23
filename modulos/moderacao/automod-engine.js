@@ -55,9 +55,9 @@ export function codigosDeConvite(texto) {
   return [...codigos];
 }
 
+const dbgLigado = (ctx) => process.env.AUTOMOD_DEBUG === "1" || ctx?.cfgGlobal?.debug === true;
 function dbg(ctx, ...args) {
-  const ligado = process.env.AUTOMOD_DEBUG === "1" || ctx?.cfgGlobal?.debug === true;
-  if (ligado) console.log("[AUTOMOD]", ...args);
+  if (dbgLigado(ctx)) console.log("[AUTOMOD]", ...args);
 }
 
 // Validação simples de domínio (ex.: 02giga.link, sub.exemplo.com.br)
@@ -256,6 +256,12 @@ export function agendarLimpezaSpam(ctx) {
       const recent = ts.filter((t) => t > cutoff);
       if (recent.length === 0) estado.spamData.delete(userId);
       else estado.spamData.set(userId, recent);
+    }
+    // (23 dez 2026) antes: a chave `servidor:pessoa` do anti-mídia nunca saía do mapa. agora: sai
+    // quando o último anexo contado já passou da janela (1 min, a do rajada.contarMidias).
+    const corteMidia = Date.now() - 60_000;
+    for (const [chave, lista] of estado.midiaData ?? []) {
+      if (!(lista.at(-1)?.t > corteMidia)) estado.midiaData.delete(chave);
     }
   }, 5 * 60_000);
 }
@@ -1114,7 +1120,9 @@ async function analisarMensagem(message, ctx, opts = {}) {
         xpAtivo: config.xp?.enabled === true,
         entrouEm: message.member?.joinedAt ?? null },
     );
-    dbg(ctx, `  [sentinela] ON → nota ${r.nota.toFixed(1)}/10 (limiar ${limiar}`
+    // (23 dez 2026) antes: esta linha (a mais longa, com o join dos sinais) era montada em toda mensagem,
+    // mesmo com o debug desligado. agora: só com o debug ligado.
+    if (dbgLigado(ctx)) dbg(ctx, `  [sentinela] ON → nota ${r.nota.toFixed(1)}/10 (limiar ${limiar}`
       + `${faixa ? `, ${faixa.rotulo}${nivel != null ? ` nv${nivel}` : " (tempo no servidor)"}` : ""})${r.grave ? " GRAVE" : ""}`
       + ` sinais: [${r.sinais.join(", ") || "nenhum"}]`);
 

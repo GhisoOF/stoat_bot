@@ -27,7 +27,10 @@ export function porMinuto(serverId) {
   const arr = mensagens.get(serverId);
   if (!arr?.length) return 0;
   const corte = limite();
-  const recentes = arr.filter((t) => t >= corte).length;
+  // os tempos entram em ordem: basta achar o primeiro dentro da janela (como o `registrar` apara)
+  let i = 0;
+  while (i < arr.length && arr[i] < corte) i++;
+  const recentes = arr.length - i;
   return recentes / JANELA_MIN;
 }
 

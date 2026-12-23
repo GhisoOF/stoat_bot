@@ -605,7 +605,7 @@ async function fecharReservado({ ctx, server, ticket, porId, nota }) {
   }
 
   db.marcarTicketFechado(ticket.id, porId);
-  for (const m of db.getDb().prepare("SELECT msgId FROM ticket_mensagens WHERE ticketId = ? AND tipo = 'controle'").all(ticket.id)) db.esquecerMsgTicket(m.msgId);
+  db.getDb().prepare("DELETE FROM ticket_mensagens WHERE ticketId = ? AND tipo = 'controle'").run(ticket.id);   // as mensagens de controle, de uma vez
 
   // 3) aviso no próprio canal, com o 🗑️ para a staff apagar depois
   if (canal) {

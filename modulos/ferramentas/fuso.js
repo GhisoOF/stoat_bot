@@ -13,6 +13,7 @@ import { buscarFuso, agoraEm, diferenca, cidadeDoFuso, fusoDoServidor, lerHorari
 import { lingua, idiomaDe } from "../core/i18n.js";
 import { carimbo } from "../core/tempo.js";
 import { responder, erroDeUso, erro, semPermissao } from "../core/saida.js";
+import { textoDeFora } from "../core/seguranca.js";
 
 const LIMITE = 12;   // além disso o embed vira parede de texto
 
@@ -154,12 +155,15 @@ export async function cmdFuso(message, args, ctx) {
       if (item) { alvo = item; texto = partes.slice(corte).join(" ").trim(); break; }
     }
     if (!alvo) return erroDeUso(ctx, canal, "fuso", "A cidade não está na lista.", "That city isn't on the list.", "La ciudad no está en la lista.");
+    // (23 dez 2026) antes: o apelido ia cru para o texto do `&fuso` (link mascarado, ping em massa);
+    // agora: passa pelo textoDeFora, que também corta nos 40
+    texto = textoDeFora(texto, { max: 40 }).trim();
     if (!texto || ["limpar", "clear", "off", "reset"].includes(texto.toLowerCase())) {
       alvo.apelido = null; salvarConfig?.();
       const n = cidadeDoFuso(alvo.zona);
       return responder(ctx, canal, `✅ **${n}** sem apelido.`, `✅ **${n}** has no label.`, `✅ **${n}** sin apodo.`);
     }
-    alvo.apelido = texto.slice(0, 40);
+    alvo.apelido = texto;
     salvarConfig?.();
     const n = cidadeDoFuso(alvo.zona);
     return responder(ctx, canal, `✅ **${n}** → **${alvo.apelido}**`, `✅ **${n}** → **${alvo.apelido}**`, `✅ **${n}** → **${alvo.apelido}**`);

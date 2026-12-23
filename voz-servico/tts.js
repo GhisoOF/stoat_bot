@@ -31,8 +31,11 @@ function rodarPiper(bin, args, texto, timeoutMs) {
       rej(new Error(`o Piper não respondeu em ${timeoutMs / 1000}s`));
     }, timeoutMs);
 
-    p.stdout.on("data", (d) => { saida += d; });
-    p.stderr.on("data", (d) => { erros += d; });
+    // (23 dez 2026) antes: guardava tudo o que o Piper escrevesse, sem teto; agora: até TETO_SAIDA
+    // de cada (o áudio vai para arquivo; daqui só se lê o fim do stderr quando falha)
+    const TETO_SAIDA = 64_000;
+    p.stdout.on("data", (d) => { if (saida.length < TETO_SAIDA) saida += d; });
+    p.stderr.on("data", (d) => { erros = (erros + d).slice(-TETO_SAIDA); });
 
     p.on("error", (e) => {
       if (terminou) return;

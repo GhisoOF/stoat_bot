@@ -182,8 +182,8 @@ falar() {
     cadeia=$(curl -fsL "http://localhost:$VOZ_PORTA/efeitos" 2>/dev/null \
       | "$node_bin" -e "
         let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{
-          try{ const e=JSON.parse(d)['$efeito']; if(e) process.stdout.write(e); }catch{}
-        });" 2>/dev/null)
+          try{ const e=JSON.parse(d)[process.argv[1]]; if(e) process.stdout.write(e); }catch{}
+        });" "$efeito" 2>/dev/null)
 
     if [ -n "$cadeia" ]; then
       local ff node_bin
@@ -282,12 +282,15 @@ comparar() {
   vozes=$(grep -s '^PIPER_VOZES=' "$VOZ_DIR/.env" | cut -d= -f2-)
   vozes="${vozes:-$HOME/.local/share/piper/vozes}"
 
-  local lista
-  lista=$(ls "$vozes"/*.onnx 2>/dev/null | xargs -n1 basename 2>/dev/null | sed 's/\.onnx$//')
-  [ -n "$lista" ] || { falha "nenhuma voz instalada em $vozes"; exit 1; }
+  # (23 dez 2026) antes: ls | xargs basename e um for sem aspas — nome de voz com espaço partia em dois
+  local lista=() f
+  for f in "$vozes"/*.onnx; do
+    [ -e "$f" ] && lista+=("$(basename "$f" .onnx)")
+  done
+  [ "${#lista[@]}" -gt 0 ] || { falha "nenhuma voz instalada em $vozes"; exit 1; }
 
   titulo "Comparando as vozes instaladas"
-  for v in $lista; do
+  for v in "${lista[@]}"; do
     echo
     falar "$texto" "$v" "$efeito"
     sleep 1

@@ -459,7 +459,17 @@ export async function cmdRss(message, args, ctx) {
     const novo = db.addFeed(serverId, url, feed.titulo, categoria);
     if (novo) {
       const f = db.listarFeeds(serverId).find((x) => x.url === url);
-      for (const it of feed.itens) if (it.guid) db.marcarVisto(f.id, it.guid);
+      // (23 dez 2026) antes: até 200 INSERT soltos, cada um com a sua gravação em disco; agora: uma transação
+      // (o trecho é síncrono: nada entra no meio)
+      const banco = db.getDb();
+      banco.exec("BEGIN");
+      try {
+        for (const it of feed.itens) if (it.guid) db.marcarVisto(f.id, it.guid);
+        banco.exec("COMMIT");
+      } catch (e) {
+        try { banco.exec("ROLLBACK"); } catch { /* a transação já tinha sido desfeita pelo SQLite */ }
+        throw e;
+      }
     }
     if (destino) config.rss.canalId = destino.id;
     else if (!getCanalId(config)) config.rss.canalId = message.channelId;   // sem canal ainda: este

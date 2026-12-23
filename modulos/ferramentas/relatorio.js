@@ -126,7 +126,7 @@ export function copiaAtividade() { return new Map(atividade); }
 // Cada boot herda a causa do último "desligar" registrado antes dele
 // (deploy/restart, watchdog, login falhou). Boot sem "desligar" antes = o
 // processo morreu sem conseguir avisar (queda, falta de memória...).
-// `eventos` pode começar ANTES da hora (o gerar busca 30 min a mais) — só os
+// `eventos` pode começar ANTES da hora (o gerar busca as últimas 24 h) — só os
 // boots de dentro da hora contam, mas o "desligar" pode ter vindo antes dela.
 export function agrupar(eventos, { desde = -Infinity } = {}) {
   const porServidor = new Map();
@@ -210,8 +210,11 @@ export async function gerar({ client, cfg, ate = Date.now(), esvaziar = true }) 
   const nomes = new Map();
   for (const s of client?.servers?.values?.() ?? []) nomes.set(s.id, modoDe(s.id) === "anonimo" ? nomeAnonimo(s.id) : (s.name ?? s.id));
   // o que foi gravado antes de a regra mudar passa pelo mesmo filtro
-  const grupos = agrupar(db.eventosRelatorio(desde - 30 * 60_000, ate).map(filtrarEvento).filter(Boolean), { desde });
-  grupos.persistencia = persistenciaDosErros(db.eventosRelatorio(ate - 24 * HORA, ate), ate);
+  // (23 dez 2026) antes: o `agrupar` recebia só 30 min antes da hora — bot desligado por mais que isso
+  // e o "desligar" ficava de fora (o boot saía como "queda sem aviso"); agora: as mesmas 24 h da persistência
+  const dia = db.eventosRelatorio(ate - 24 * HORA, ate);
+  const grupos = agrupar(dia.map(filtrarEvento).filter(Boolean), { desde });
+  grupos.persistencia = persistenciaDosErros(dia, ate);
   const ativ = esvaziar ? esvaziarAtividade() : copiaAtividade();
   // servidor que já não está na lista (o bot saiu nesta hora): nunca o ID cru —
   // só o do dono sai com o ID; os outros, com o pseudônimo (revisão do P4)

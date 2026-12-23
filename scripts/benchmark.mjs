@@ -109,7 +109,8 @@ function tamanho(p, teto = 20000) {
     const x = pilha.pop();
     let st; try { st = fs.lstatSync(x); } catch { continue; }
     n++;
-    if (st.isDirectory()) { try { for (const f of fs.readdirSync(x)) pilha.push(path.join(x, f)); } catch { /* sem permissão: fora da conta */ } }
+    // (23 dez 2026) antes: uma pasta enorme entrava inteira na pilha antes de o teto agir; agora: a pilha para no teto
+    if (st.isDirectory()) { try { for (const f of fs.readdirSync(x)) { if (pilha.length >= teto) break; pilha.push(path.join(x, f)); } } catch { /* sem permissão: fora da conta */ } }
     else if (st.isFile()) total += st.size;
   }
   return total;

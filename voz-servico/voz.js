@@ -144,7 +144,10 @@ export async function iniciar() {
     return { ok: false, erro: erroCarga };
   }
   if (!TOKEN) {
-    erroCarga = "falta BOT_TOKEN no .env do voz-servico";
+    // (23 dez 2026) antes: o nome da variável e do arquivo ia para quem pedia (o `&tts` mostra o
+    // erro no chat); agora: frase curta, e o que falta fica no log
+    erroCarga = "o serviço de voz está sem o token do bot (o detalhe está no log do serviço de voz)";
+    log("ERRO: falta BOT_TOKEN no .env do voz-servico");
     return { ok: false, erro: erroCarga };
   }
   try {
@@ -153,7 +156,10 @@ export async function iniciar() {
     // `ip` e `elliptic` — duas vulnerabilidades sem correção publicada.
     Revoice = require("revoice.js/src/Revoice.js");
     ({ MediaPlayer } = require("revoice.js/src/Media.js"));
-    revoice = new Revoice(TOKEN);
+    // (23 dez 2026) antes: a revoice.js falava sempre com a API oficial, mesmo com STOAT_API apontando
+    // para outra instância — o pedido de entrar na call ia para o servidor errado (401) e a entrada
+    // esperava o tempo-limite inteiro. Agora, com STOAT_API definida, ela usa a mesma API do resto.
+    revoice = new Revoice(TOKEN, process.env.STOAT_API ? { baseURL: API } : {});
     erroCarga = null;
     return { ok: true };
   } catch (e) {
@@ -358,16 +364,20 @@ async function urlDoNode(node) {
     ?? process.env.VOZ_LIVEKIT_URL ?? null;
 }
 
+// (23 dez 2026) antes: a lista de nodes ficava guardada até o processo morrer — um node que
+// sumisse ou mudasse de nome seguia em uso. Agora: vale NODES_VALIDADE_MS e o `reiniciar()` a esquece.
+const NODES_VALIDADE_MS = 10 * 60_000;
 let nodesCache = null;   // [{ name, public_url }]
+let nodesCacheEm = 0;    // quando a lista foi lida
 async function nodesDisponiveis(completo = false) {
   const entregar = (l) => completo ? l : l.map((n) => n.name);
-  if (nodesCache?.length) return entregar(nodesCache);
+  if (nodesCache?.length && Date.now() - nodesCacheEm < NODES_VALIDADE_MS) return entregar(nodesCache);
   try {
     const j = (await bater("GET", "/")).json;
     const lista = (j?.features?.livekit?.nodes ?? [])
       .filter((n) => n?.name)
       .map((n) => ({ name: n.name, public_url: n.public_url ?? n.url ?? null }));
-    if (lista.length) nodesCache = lista;
+    if (lista.length) { nodesCache = lista; nodesCacheEm = Date.now(); }
     log(`nodes de voz disponíveis: ${lista.map((n) => n.name).join(", ") || "(nenhum)"}`);
     return entregar(lista);
   } catch (e) {
@@ -452,6 +462,7 @@ export async function reiniciar() {
   for (const c of conexoes.values()) await derrubar(c.connection);
   conexoes.clear();
   ultimaFalha = null;
+  nodesCache = null;   // (23 dez 2026) a lista de nodes é relida depois de um reinício
   revoice = null;
   erroCarga = null;
   const r = await iniciar();
@@ -569,6 +580,9 @@ async function esperarPublicacao(connection, media, limiteMs = 4000) {
   return false;
 }
 
+// players que já têm o ouvinte de "error" (um por player, para a vida toda dele)
+const comOuvinteDeErro = new WeakSet();
+
 async function processarFila(canalVoz) {
   let c = conexoes.get(canalVoz);
   if (!c || c.ocupado) return;
@@ -576,6 +590,7 @@ async function processarFila(canalVoz) {
   if (!item) return;
 
   c.ocupado = true;
+  let soltarOuvintes = null;
   try {
     let { arquivo, voz } = await tts.sintetizar(item.texto, item.voz);
     const temEfeito = item.efeito && item.efeito !== "nenhum";
@@ -604,9 +619,19 @@ async function processarFila(canalVoz) {
 
     const t0 = Date.now();
     let comecou = false, quadros = 0;
-    media.on?.("startplay", () => { comecou = true; dbg(`  ▶ começou a tocar em ${Date.now() - t0}ms`); });
-    media.on?.("buffer", () => dbg("  ⏳ bufferizando"));
-    media.on?.("error", (e) => log(`  ✗ erro no player: ${e?.message ?? e}`));
+    // (23 dez 2026) antes: os três ouvintes eram postos no player a cada fala e nunca tirados — o
+    // player é o mesmo da call inteira, então a 3ª fala registrava "começou a tocar" três vezes
+    // (com o tempo das falas anteriores). Agora: os da fala saem no fim dela (no `finally`) e o de
+    // "error" entra uma vez só por player (fica: "error" sem ouvinte derrubaria o processo).
+    const aoComecar = () => { comecou = true; dbg(`  ▶ começou a tocar em ${Date.now() - t0}ms`); };
+    const aoBufferizar = () => dbg("  ⏳ bufferizando");
+    media.on?.("startplay", aoComecar);
+    media.on?.("buffer", aoBufferizar);
+    soltarOuvintes = () => { media.off?.("startplay", aoComecar); media.off?.("buffer", aoBufferizar); };
+    if (!comOuvinteDeErro.has(media)) {
+      comOuvinteDeErro.add(media);
+      media.on?.("error", (e) => log(`  ✗ erro no player: ${e?.message ?? e}`));
+    }
 
     try { ganchosDeFala.antes?.(canalVoz); } catch {}
     media.playStream(fs.createReadStream(arquivo));
@@ -635,6 +660,7 @@ async function processarFila(canalVoz) {
     log(`erro ao falar em ${canalVoz}: ${e?.message ?? e}`);
     item.reject?.(e);
   } finally {
+    try { soltarOuvintes?.(); } catch (e) { log(`não soltei os ouvintes da fala: ${e?.message ?? e}`); }
     c.ocupado = false;
     if (c.fila.length) setImmediate(() => processarFila(canalVoz));
   }

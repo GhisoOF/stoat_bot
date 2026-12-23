@@ -13,7 +13,7 @@
     "revoice.js": "^0.2.1696"
   },
   "overrides": {
-    "axios": "^0.34.0",
+    "axios": "^0.36.0",
     "follow-redirects": "^1.16.2",
     "undici": "^6.29.1",
     "uuid": "^11.1.1",

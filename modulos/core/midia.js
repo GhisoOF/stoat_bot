@@ -90,7 +90,10 @@ export function validarUrlImagem(entrada) {
     avisosEn.push("⚠️ The link is `http` (not encrypted): many clients refuse to load it. Prefer `https`.");
     avisosEs.push("⚠️ El enlace es `http` (sin cifrado): muchos clientes se niegan a cargarlo. Mejor usa `https`.");
   }
-  if (PROXY_DE_BUSCA.test(bruto)) {
+  // (23 dez 2026) antes: o teste de "resultado de busca" olhava o link inteiro (um `?x=gstatic.com`
+  // disparava o aviso); agora: só o endereço e o caminho
+  const semConsulta = u.hostname + u.pathname;
+  if (PROXY_DE_BUSCA.test(semConsulta)) {
     avisos.push("⚠️ É um link de **resultado de busca** (Brave/Google/Bing). Costuma exibir, mas é enorme e a miniatura pode expirar sem aviso — o link fica quebrado meses depois.");
     avisosEn.push("⚠️ This is a **search result** link (Brave/Google/Bing). It usually displays, but it's huge and the thumbnail may expire silently — leaving a broken link months later.");
     avisosEs.push("⚠️ Es un enlace de **resultado de búsqueda** (Brave/Google/Bing). Suele mostrarse, pero es enorme y la miniatura puede caducar sin aviso — el enlace queda roto meses después.");

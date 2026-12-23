@@ -167,7 +167,12 @@ export function deveReconferir(serverId, userId, agora = Date.now()) {
   const k = `${serverId}:${userId}`;
   if (conferidos.has(k) && agora - conferidos.get(k) < RECONFERIR_MS) return false;
   conferidos.set(k, agora);
-  if (conferidos.size > 20000) conferidos.clear();
+  // (23 dez 2026) antes: passou de 20000, zerava tudo e todos eram reconferidos de novo;
+  // agora: saem só os vencidos (e zera se, mesmo assim, não couber)
+  if (conferidos.size > 20000) {
+    for (const [c, t] of conferidos) if (agora - t >= RECONFERIR_MS) conferidos.delete(c);
+    if (conferidos.size > 20000) conferidos.clear();
+  }
   return true;
 }
 

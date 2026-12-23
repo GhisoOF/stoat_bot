@@ -197,6 +197,13 @@ async function cmdAviso(message, args, ctx) {
   if (!previa?.id) return previa;
   for (const [id, p] of avisosPendentes) if (p.ate < Date.now()) avisosPendentes.delete(id);
   avisosPendentes.set(previa.id, { autorId: message.authorId, texto, ate: Date.now() + AVISO_TTL_MS, canal: message.channel });
+  // (23 dez 2026) antes: a prévia vencida só saía do mapa no `&servidores aviso` seguinte (ou num ✅).
+  // agora: cada uma sai sozinha pouco depois do prazo (a que foi publicada já saiu: o delete não acha nada).
+  const idPrevia = previa.id;
+  setTimeout(() => {
+    const p = avisosPendentes.get(idPrevia);
+    if (p && p.ate < Date.now()) avisosPendentes.delete(idPrevia);
+  }, AVISO_TTL_MS + 1000).unref?.();
   try { await previa.react?.(encodeURIComponent("✅")); }
   catch (e) { registrarErro("SERVIDORES:aviso-react", e); }
   return previa;

@@ -336,8 +336,16 @@ en: { titulo: "🌐 Bans imported automatically", descricao: `**${novos}** ban(s
 }
 
 export function iniciarAutoImportacao(client, criarContexto) {
-  const rodar = () => sincronizarTodos(client, criarContexto)
-    .catch((e) => console.error("[BANGLOBAL] auto:", e?.message));
+  // (23 dez 2026) antes: se uma rodada passasse do intervalo, a seguinte começava por cima dela.
+  // agora: a rodada que encontra a anterior ainda em curso é pulada.
+  let rodando = false;
+  const rodar = () => {
+    if (rodando) return;
+    rodando = true;
+    return sincronizarTodos(client, criarContexto)
+      .catch((e) => console.error("[BANGLOBAL] auto:", e?.message))
+      .finally(() => { rodando = false; });
+  };
 
   setTimeout(rodar, ATRASO_BOOT_MS).unref?.();
   setInterval(rodar, INTERVALO_MS).unref?.();

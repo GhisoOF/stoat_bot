@@ -377,6 +377,10 @@ export async function cmdAssistente(message, args, ctx) {
     }
   }
 
+  // (23 dez 2026) antes: a sessão abandonada só saía quando a mesma pessoa voltava ao mesmo canal.
+  // agora: ao abrir uma sessão, as vencidas (de qualquer canal) saem do mapa.
+  const agora = Date.now();
+  for (const [k, v] of sessoes) if (v.expira < agora) sessoes.delete(k);
   sessoes.set(chave, {
     roteiro, passo: 0, respostas: {}, expira: Date.now() + TTL_MS,
     serverId: ctx.serverId, lang, fase: "perguntas",

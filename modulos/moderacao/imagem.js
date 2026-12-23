@@ -243,13 +243,23 @@ const VISTA_MS = 30 * 60_000, VISTAS_MAX = 5000;
 const vistas = new Map();      // `${servidor}:${digital}` → quando foi ANALISADA
 const esperando = new Set();   // as mesmas chaves, enquanto a imagem espera ou está no modelo
 let descartadas = 0, ultimoAvisoFila = 0;
+const FAXINA_MS = 60_000;
+let ultimaFaxina = 0;          // quando `vistas` foi varrido pela última vez
 export function agendar(tarefa) {
   const agora = Date.now();
   // (25 nov 2026) a chave leva o rigor: a imagem que não apitou para um veterano (limiar mais alto) é analisada
   // de novo quando vem de uma conta nova
   const chave = tarefa.digital && !tarefa.digital.startsWith("?:") ? `${tarefa.ctx?.serverId ?? "?"}:${tarefa.rigor === "normal" ? "n" : "a"}:${tarefa.digital}` : null;
   if (chave) {
-    for (const [k, t] of vistas) if (agora - t > VISTA_MS) vistas.delete(k);
+    // (23 dez 2026) antes: cada imagem percorria `vistas` inteiro (até 5000) para tirar as vencidas.
+    // agora: a faxina roda no máximo uma vez por minuto, e a chave da vez é conferida pela própria data
+    // (a vencida que ainda não foi varrida não conta como vista: o resultado é o mesmo de antes).
+    if (!(agora - ultimaFaxina < FAXINA_MS)) {
+      ultimaFaxina = agora;
+      for (const [k, t] of vistas) if (agora - t > VISTA_MS) vistas.delete(k);
+    }
+    const vistaEm = vistas.get(chave);
+    if (vistaEm !== undefined && agora - vistaEm > VISTA_MS) vistas.delete(chave);
     if (vistas.has(chave) || esperando.has(chave)) return false;
   }
   if (fila.length >= FILA_MAX) {
@@ -282,7 +292,7 @@ async function processar() {
   rodando = false;
 }
 // Só para testes
-export function _zerar() { vistas.clear(); esperando.clear(); fila.length = 0; descartadas = 0; ultimoAvisoFila = 0; }
+export function _zerar() { vistas.clear(); esperando.clear(); fila.length = 0; descartadas = 0; ultimoAvisoFila = 0; ultimaFaxina = 0; }
 
 // → true se o modelo descreveu a imagem (com ou sem alerta); false se não deu para analisar
 async function analisarUma({ ctx, userId, canalId, messageId, url, rigor = "alto" }) {

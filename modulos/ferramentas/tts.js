@@ -1447,7 +1447,9 @@ export async function cmdTts(message, args, ctx) {
         r.naFila > 1 ? `\n\n_${tr(ctx, "na fila", "in queue", "en cola")}: ${r.naFila}_` : ""}`,
       colour: COR.sucesso });
   } catch (e) {
-    const motivo = String(e.message ?? e).replace(/`/g, "");
+    // (23 dez 2026) antes: sem o serviço configurado, a frase com o nome da variável do ambiente ia
+    // para o chat; agora: a mesma frase curta (3 idiomas) dos outros comandos de voz
+    const motivo = e?.semServico ? motivoDaVoz(e, ctx, message) : String(e.message ?? e).replaceAll("`", "");
     return sendEmbed(message.channel, {
       title: tr(ctx, "❌ Não consegui falar", "❌ Couldn't speak", "❌ No pude hablar"),
       description: `\`${motivo}\`\n\n${tr(ctx, "Diagnostique com", "Diagnose with", "Diagnostica con")} \`${tr(ctx, citarInterno("tts.diagnostico", PREFIXO), citarInterno("tts.diagnostico", PREFIXO), citar("tts.diagnostico", "es", PREFIXO))}\``,

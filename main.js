@@ -573,7 +573,10 @@ async function buscarCanalDesconhecido(canalId) {
   const agora = Date.now();
   if (agora - (tentouCanal.get(canalId) ?? 0) < 60_000) return null;
   tentouCanal.set(canalId, agora);
-  if (tentouCanal.size > 2000) tentouCanal.clear();
+  // (23 dez 2026) antes: passando de 2000, apagava tudo (a marca recém-posta também); agora: só as de mais de 60 s
+  if (tentouCanal.size > 2000) {
+    for (const [id, quando] of tentouCanal) if (agora - quando >= 60_000) tentouCanal.delete(id);
+  }
   const busca = (async () => {
     try {
       const canal = await client.channels.fetch(canalId);
@@ -1255,9 +1258,12 @@ client.on("messageDelete", async (message) => {
       return;
     }
     const ctx = criarContexto(serverId);
-    const texto = (message?.content ?? "").slice(0, 500) || "_(sem texto)_";
+    // (23 dez 2026) antes: o texto apagado ia cru no log (link mascarado, negrito e quebra de linha forjavam
+    // o layout do log da staff); agora: dentro de um `código`, pelo paraCodigo, como a linha do comando
+    const apagado = paraCodigo((message?.content ?? "").slice(0, 500), 500);
+    const texto = apagado ? `\`${apagado}\`` : "_(sem texto)_";
     const autor = message?.authorId ? `<@${message.authorId}>` : "_desconhecido_";
-    const textoEn = (message?.content ?? "").slice(0, 500) || "_(no text)_";
+    const textoEn = apagado ? `\`${apagado}\`` : "_(no text)_";
     const autorEn = message?.authorId ? `<@${message.authorId}>` : "_unknown_";
 
     // Mídia apagada volta no log: resgatada do CDN e re-subida — com freio. No
@@ -1285,7 +1291,7 @@ client.on("messageDelete", async (message) => {
       (perdidas.length ? `\n**Media not recoverable:** ${perdidas.join(", ")}` : "") +
       (naoCopiadas ? `\n**Media not copied:** ${naoCopiadas} attachment(s) — the message was deleted by the automod` : "") +
       (freio.segurados ? `\n**Media not re-sent:** ${freio.segurados} attachment(s) — repeated or a burst from the same author` : "");
-    const textoEs = (message?.content ?? "").slice(0, 500) || "_(sin texto)_";
+    const textoEs = apagado ? `\`${apagado}\`` : "_(sin texto)_";
     const autorEs = message?.authorId ? `<@${message.authorId}>` : "_desconocido_";
     const notaMidiaEs =
       (midias.length ? `\n**Multimedia:** ${midias.length} adjunto(s) recuperado(s) abajo` : "") +
@@ -1389,6 +1395,12 @@ client.on("messageDeleteBulk", async (mensagens, canal) => {
 // ids dos cargos `ticket-NNNN` já vistos: quando o ticket fecha, o cargo some
 // do servidor antes de o "perdeu o cargo" chegar, e aí não dá mais para ler o nome
 const cargosDeTicket = new Set();
+// (23 dez 2026) antes: o conjunto só crescia (um ID por ticket, até o reinício); agora: guarda os 500 mais
+// recentes (o "perdeu o cargo" chega logo depois do fechamento; vários membros perdem o mesmo cargo)
+function lembrarCargoDeTicket(roleId) {
+  cargosDeTicket.add(roleId);
+  if (cargosDeTicket.size > 500) cargosDeTicket.delete(cargosDeTicket.values().next().value);
+}
 function nomeDoCargo(server, roleId) {
   try { return server?.roles?.get?.(roleId)?.name ?? server?.roles?.[roleId]?.name ?? null; } catch { return null; }
 }
@@ -1401,7 +1413,7 @@ client.on("serverRoleUpdate", async (server, roleId, anterior) => {
   completarCanais(server).catch(() => {});   // cargo mudou: pode ter canal novo visível
   try {
     // os cargos `ticket-NNNN` nascem e morrem com cada ticket: o log do ticket já conta
-    if (/^ticket-\d+$/.test(nomeDoCargo(server, roleId) ?? "")) { cargosDeTicket.add(roleId); return; }
+    if (/^ticket-\d+$/.test(nomeDoCargo(server, roleId) ?? "")) { lembrarCargoDeTicket(roleId); return; }
     // a stoat.js manda `{}` como "anterior" quando o cargo é novo — só um
     // anterior COM nome quer dizer que o cargo já existia
     const jaExistia = !!anterior?.name;
@@ -1429,7 +1441,7 @@ client.on("serverRoleUpdate", async (server, roleId, anterior) => {
 // CARGO APAGADO
 client.on("serverRoleDelete", async (server, roleId, cargo) => {
   try {
-    if (/^ticket-\d+$/.test(cargo?.name ?? "")) { cargosDeTicket.add(roleId); return; }   // apagado junto com o ticket
+    if (/^ticket-\d+$/.test(cargo?.name ?? "")) { lembrarCargoDeTicket(roleId); return; }   // apagado junto com o ticket
     const ctx = criarContexto(server?.id);
     await log.registrar(ctx, "cargos", {
       titulo: "🗑 Cargo apagado",

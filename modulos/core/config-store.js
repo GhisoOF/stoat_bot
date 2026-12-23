@@ -173,6 +173,10 @@ const semChavesQueSairam = (salvo) => {
   return o;
 };
 
+// (23 dez 2026) antes: `[...(x ?? [])]` lançava se o JSON salvo trouxesse algo não iterável (banco editado
+// à mão) e a config do servidor não carregava; agora: o que não é lista vira lista vazia
+function listaSalva(x) { return Array.isArray(x) ? [...x] : []; }
+
 function mesclarServidorBruto(salvo, tpl) {
   const am = tpl.automod;
   const s  = salvo.automod ?? {};
@@ -186,7 +190,7 @@ function mesclarServidorBruto(salvo, tpl) {
     },
     banGlobal: {
       ...tpl.banGlobal, ...(salvo.banGlobal ?? {}),
-      isentos: [...(salvo.banGlobal?.isentos ?? [])],
+      isentos: listaSalva(salvo.banGlobal?.isentos),
     },
     comandosDesativados: semOsQueSairam(salvo.comandosDesativados ?? tpl.comandosDesativados),
     rss: { ...tpl.rss, ...(salvo.rss ?? {}) },
@@ -202,7 +206,7 @@ function mesclarServidorBruto(salvo, tpl) {
       ...am, ...s,
       antiSpam:        { ...am.antiSpam,        ...(s.antiSpam ?? {}) },
       antiMassSpam:    { ...am.antiMassSpam,    ...(s.antiMassSpam ?? {}) },
-      antiInvite:      { ...am.antiInvite,      ...(s.antiInvite ?? {}), canaisLiberados: [...(s.antiInvite?.canaisLiberados ?? [])] },
+      antiInvite:      { ...am.antiInvite,      ...(s.antiInvite ?? {}), canaisLiberados: listaSalva(s.antiInvite?.canaisLiberados) },
       antiMassMention: { ...am.antiMassMention, ...(s.antiMassMention ?? {}) },
       antiCaps:        { ...am.antiCaps,        ...(s.antiCaps ?? {}) },
       antiLink:        { ...am.antiLink,        ...(s.antiLink ?? {}) },
@@ -213,7 +217,7 @@ function mesclarServidorBruto(salvo, tpl) {
       antiAssuntos:    { ...am.antiAssuntos,    ...(s.antiAssuntos ?? {}),
         acoes: { ...am.antiAssuntos.acoes, ...(s.antiAssuntos?.acoes ?? {}) },
         termos: { ...(s.antiAssuntos?.termos ?? {}) },
-        canaisLiberados: [...(s.antiAssuntos?.canaisLiberados ?? [])] },
+        canaisLiberados: listaSalva(s.antiAssuntos?.canaisLiberados) },
       antiAvatar:      { ...am.antiAvatar,      ...(s.antiAvatar ?? {}) },
       antiScam:        { ...am.antiScam,        ...(s.antiScam ?? {}) },
       punicao:         { ...am.punicao,         ...(s.punicao ?? {}) },

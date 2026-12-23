@@ -52,7 +52,8 @@ export const POR_CAMINHO = {
   "automod.antiAvatar": r("Perfil", "Profile", "Perfil"),
   "automod.antiScam": r("Sentinela", "Sentinel", "Centinela"),
   "automod.punicao": r("Punição", "Punishment", "Castigo"),
-  "automod.antiAssuntos.ia": r("a IA confirma", "AI confirms", "la IA confirma"),
+  // (24 dez 2026, P10) antes: "a IA confirma" — como se houvesse sempre um modelo. agora: só vale onde há um
+  "automod.antiAssuntos.ia": r("o modelo confirma (só com LLM)", "model confirms (only with an LLM)", "el modelo confirma (solo con LLM)"),
   "automod.antiAssuntos.acoes": r("temas", "topics", "temas"),
   "automod.antiAvatar.tempo": r("silêncio", "timeout", "silencio"),
   "automod.antiImagem.todos": r("todas as contas", "all accounts", "todas las cuentas"),

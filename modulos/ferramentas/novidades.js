@@ -23,6 +23,14 @@ import { citarNoTexto, marcarTraduzido } from "../core/aliases.js";
 // citação, e uma inventada aborta o build do Docker (aconteceu do P5 ao P7).
 export const NOVIDADES = [
   {
+    id: "2026-12-24-p10",
+    pacote: "P10",
+    data: "2026-12-24",
+    pt: "• **Moderação sem modelo de linguagem:** os temas proibidos de `{&automod.sentinela.assuntos}` agora decidem pela nota da própria mensagem (regras e listas de termos). Sinal forte segue a ação que a staff escolheu para o tema; caso duvidoso só gera um alerta com ✅/❌ para a staff, sem punir ninguém; brincadeira continua liberada.\n• **Foto de perfil:** onde a staff ligou `{&automod.sentinela.avatar}`, a foto e o banner passam pelos mesmos classificadores das imagens em mensagem e **só alertam a staff** — ninguém é silenciado sozinho por causa de uma foto. O ✅ da staff aplica a ação do módulo.\n• **Diagnóstico:** `{&debug}` mostra que a moderação roda sem modelo de linguagem e o estado dos classificadores de imagem.",
+    en: "• **Moderation without a language model:** the banned topics of `{&automod.sentinela.assuntos}` are now decided by the message's own score (rules and term lists). A strong signal follows the action the staff chose for the topic; a doubtful case only sends the staff an alert with ✅/❌, with nobody punished; joking is still fine.\n• **Profile picture:** where the staff turned `{&automod.sentinela.avatar}` on, the picture and the banner go through the same classifiers as images in messages and **only alert the staff** — nobody is silenced automatically over a picture. The staff's ✅ applies the module's action.\n• **Diagnostics:** `{&debug}` shows that moderation runs without a language model, and the state of the image classifiers.",
+    es: "• **Moderación sin modelo de lenguaje:** los temas prohibidos de `{&automod.sentinela.assuntos}` ahora se deciden por la nota del propio mensaje (reglas y listas de términos). Una señal fuerte sigue la acción que el staff eligió para el tema; un caso dudoso solo envía al staff una alerta con ✅/❌, sin castigar a nadie; bromear sigue permitido.\n• **Foto de perfil:** donde el staff activó `{&automod.sentinela.avatar}`, la foto y el banner pasan por los mismos clasificadores de las imágenes en mensajes y **solo avisan al staff** — nadie es silenciado automáticamente por una foto. El ✅ del staff aplica la acción del módulo.\n• **Diagnóstico:** `{&debug}` muestra que la moderación funciona sin modelo de lenguaje y el estado de los clasificadores de imagen.",
+  },
+  {
     id: "2026-12-23-p9-2",
     pacote: "P9.2",
     data: "2026-12-23",

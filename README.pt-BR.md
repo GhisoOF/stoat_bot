@@ -18,9 +18,10 @@ Sem Docker: `npm install && node iniciar.js` (ou `node main.js` só para o bot).
 
 ## A IA por dentro
 
-- **Só na moderação:** a IA confirma os temas proibidos (`&automod sentinela assuntos`) e olha imagens e fotos de perfil. O bot não conversa, não busca na web e não gera imagem. `IA=0` desliga a IA (os temas proibidos decidem só pela nota).
-- **Só local:** o modelo roda na sua máquina (llama.cpp, baixado no primeiro arranque); nada vai a um serviço de IA de fora.
-- **Num ponto só:** tudo o que fala com o modelo mora em `modulos/moderacao/modelo.js` — para tirar a IA, é ali.
+- **Sem modelo de linguagem:** a moderação não usa LLM. Os temas proibidos (`&automod sentinela assuntos`) decidem pela nota — regras e listas de termos —, e imagens e fotos de perfil passam por classificadores pequenos de imagem, na CPU. Na dúvida, só a staff é alertada, com ✅/❌. O bot não conversa, não busca na web e não gera imagem.
+- **LLM opcional, desligado por padrão:** quem quiser um juiz ou uma visão por modelo define `MODELO`, `MODELO_MODERACAO` ou `MODELO_VISAO` (llama.cpp, baixado no primeiro arranque). Sem eles nada sobe nem é baixado, e o log do boot diz qual variável ligou o LLM.
+- **Só local:** classificadores e modelos rodam na sua máquina; nada vai a um serviço de IA de fora.
+- **Num ponto só:** tudo o que fala com o modelo e com o serviço das imagens mora em `modulos/moderacao/modelo.js`.
 
 ## O que a máquina expõe
 
@@ -119,21 +120,21 @@ Geradas do `.env.example` (onde cada uma é explicada por inteiro).
 | `DONO` | — | ID do perfil do DONO do bot (clique no seu perfil → copiar ID). |
 | `BOT_NOME` | — | O nome do bot onde um nome próprio aparece (o adversário do jogo da velha, o título do &info quando a conta não tem nome de exibição). |
 | `CRIADOR` | — | Quem criou o bot — aparece nos créditos do &info ("Criado por …"). |
-| `IA` | `1` | (2 nov 2026) O chat IA saiu: a IA do bot existe SÓ na moderação — o juiz que confirma os temas proibidos (&automod sentinela assuntos) e a visão que descreve im |
-| `IA_TTL` | `300` | O modelo sai da memória depois de 5 min parado (IA_TTL, em segundos): os pedidos da moderação são esporádicos. |
+| `IA` | `1` | (24 dez 2026, P10) A moderação roda SEM modelo de linguagem (LLM): os temas proibidos (&automod sentinela assuntos) decidem pela nota — regras e listas de termo |
+| `IA_TTL` | `300` | Só com modelo de linguagem: ele sai da memória depois de 5 min parado (IA_TTL, em segundos) — os pedidos da moderação são esporádicos. |
 | `LLAMA_CTX` | `8192` | Contexto do modelo (LLAMA_CTX, padrão 8192): a visão precisa de espaço para a imagem. |
-| `IA_MODO` | `local` | Onde a IA roda: "local" roda os modelos na sua máquina (sem custo, sem token, precisa de ~2–4 GB de RAM livre; nada sai da máquina). |
-| `MODELO` | `bartowski/Qwen2.5-3B-Instruct-GGUF:Q4_K_M` | O JUIZ dos temas proibidos: um GGUF do Hugging Face (usuario/repo:quantização), baixado automaticamente no primeiro arranque e guardado no volume (/data/modelos |
+| `IA_MODO` | `local` | Onde o modelo de linguagem OPCIONAL roda: "local" roda os modelos na sua máquina (sem custo, sem token, ~2–4 GB de RAM livre; nada sai da máquina). |
+| `MODELO` | `bartowski/Qwen2.5-3B-Instruct-GGUF:Q4_K_M` | OPCIONAL — o JUIZ dos temas proibidos por modelo de linguagem: um GGUF do Hugging Face (usuario/repo:quantização), baixado no primeiro arranque e guardado no vo |
 | `MODELO_MODERACAO` | `ggml-org/gemma-3-1b-it-GGUF:Q4_K_M` | Um modelo SÓ para o juiz, se quiser outro que o MODELO (vence o MODELO; ~0,8 GB em Q4): |
 | `LLAMA_CTX_MODERACAO` | `4096` | Contexto do juiz (vazio = o LLAMA_CTX de todos; com o mesmo modelo na visão, não fica menor que o LLAMA_CTX): |
-| `MODELO_VISAO` | `LiquidAI/LFM2.5-VL-3B-GGUF:Q4_K_M` | Modelo multimodal para VER imagens e fotos de perfil (opcional; sem ele, as imagens não são analisadas — o hash e o texto do perfil continuam). |
+| `MODELO_VISAO` | `LiquidAI/LFM2.5-VL-3B-GGUF:Q4_K_M` | OPCIONAL — modelo multimodal para DESCREVER imagens e fotos de perfil. |
 | `LLAMA_SWAP_YAML` | `/data/llama-swap.yaml` | Onde o iniciar.js grava a configuração do llama-swap (gerada no boot). |
 | `IDIOMA_PADRAO` | `en` | O idioma oficial do bot é o inglês: servidor novo (e o &reset) começa nele. |
 | `CONFIG_PATH` | `./dados/automod-config.json` | SÓ para rodar FORA do Docker (node main.js direto). |
 | `DB_PATH` | `./dados/stoat.db` | — |
 | `TZ` | `America/Sao_Paulo` | — |
 | `IA_SERVICO_URL` | — | Serviço de IA (a visão e o hash das imagens): sobe embutido no container (localhost:8090). |
-| `LLM_URL` | `http://host.docker.internal:8081` | Inferência (llama.cpp / llama-swap, formato OpenAI) — só com um servidor de modelos de FORA (no modo local o iniciar.js define tudo): |
+| `LLM_URL` | `http://host.docker.internal:8081` | OPCIONAL — inferência (llama.cpp / llama-swap, formato OpenAI) num servidor de modelos de FORA (no modo local o iniciar.js define tudo). |
 | `LLM_MODEL_JUIZ` | — | — |
 | `LLM_MODEL_VISAO` | — | — |
 | `VOZ_ATIVA` | `0` | Voz nas calls (opcional): VOZ_ATIVA=1 e pronto — o Piper vem na imagem e as vozes são baixadas sozinhas no primeiro arranque (para o volume). |
@@ -209,7 +210,7 @@ Geradas do `.env.example` (onde cada uma é explicada por inteiro).
 | `IMAGEM_MAX_PIXELS` | `32000000` | Teto de pixels decodificados. |
 | `IMAGEM_TIMEOUT_MS` | `120000` | Teto (ms) da análise de uma imagem. |
 | `IMAGEM_FILA_MAX` | `20` | Imagens esperando análise ao mesmo tempo (o excedente não é analisado). |
-| `IMAGEM_VISAO` | `auto` | Qual visão olha as imagens em mensagem: auto (padrão: a visão leve; sem ela pronta ou sem as cabeças, o modelo de visão, se houver) · leve (só a leve) · llm (só |
+| `IMAGEM_VISAO` | `auto` | Qual visão olha as imagens em mensagem e as fotos de perfil: auto (padrão: a visão leve; o modelo de visão só entra se houver um configurado, com a leve fora ou |
 | `VISAO_LEVE` | `1` | Dois classificadores pequenos em ONNX: nudez (nsfw-vit) e a torre CLIP ViT-B/32 com as "cabeças" que VOCÊ treina nas suas imagens (bateria: ./iniciar.sh visao-l |
 | `VISAO_LEVE_DIR` | `/data/visao-leve` | Pasta dos modelos e do runtime (padrão: visao-leve/ ao lado do banco, no volume). |
 | `VISAO_LEVE_CABECAS` | `/data/cabecas-imagem.json` | O arquivo das cabeças exportado pela bateria (padrão: cabecas-imagem.json ao lado do banco). |

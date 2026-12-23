@@ -8,7 +8,8 @@ _Última atualização / Last updated / Última actualización: 24 nov 2026._
 
 ## Português
 
-O bot é um bot de moderação e utilidades para o Stoat (com IA só na moderação). Esta
+O bot é um bot de moderação e utilidades para o Stoat (a moderação não usa modelo de
+linguagem; os classificadores que ela usa rodam na máquina do operador). Esta
 política vale para a instância oficial, mantida pelo autor do projeto (GhisoOF). Quem
 roda a sua próprio bot é responsável pela própria instância e deve publicar a sua
 política.
@@ -76,11 +77,14 @@ subida. As cópias de segurança de antes saem no prazo delas (30 dias).
 
 ### O que o bot lê e não guarda
 
-- **Mensagens**, para o automod e a moderação por IA dos servidores que as ligaram. Com
-  os temas proibidos ligados, o bot guarda as últimas mensagens de cada canal (até 12,
-  dos últimos 15 minutos, até 300 caracteres cada) só na memória do processo; quando a
-  nota de uma mensagem passa do limiar, o juiz (o modelo local) lê a mensagem e até 8
-  dessas anteriores, com quem escreveu trocado por uma letra (A, B…). Nada vai ao banco.
+- **Mensagens**, para o automod dos servidores que o ligaram. Com os temas proibidos
+  ligados, o bot guarda as últimas mensagens de cada canal (até 12, dos últimos 15
+  minutos, até 300 caracteres cada) só na memória do processo, para a nota de uma
+  mensagem levar em conta o que veio antes no canal. **A moderação não usa modelo de
+  linguagem:** quem decide é a nota, feita de regras e listas de termos. Só onde o
+  operador configurou um modelo de linguagem (opcional, desligado por padrão, sempre na
+  máquina dele), quando a nota passa do limiar esse modelo lê a mensagem e até 8 dessas
+  anteriores, com quem escreveu trocado por uma letra (A, B…). Nada vai ao banco.
 - **A forma reduzida das últimas mensagens de cada pessoa** (só letras e números, de
   qualquer escrita, em minúsculas e sem acento), para o anti-duplicata comparar uma com
   a outra: as últimas 40 de cada pessoa em cada servidor, na memória do processo (só as
@@ -121,24 +125,29 @@ subida. As cópias de segurança de antes saem no prazo delas (30 dias).
   nome de exibição, o apelido e o status. Quem não está em nenhum servidor com o filtro
   ligado não tem o perfil lido, guardado nem analisado. O texto passa pelo mesmo filtro
   das mensagens e por uma checagem de desenho feito de caracteres (braille, blocos); a
-  foto e o banner, pelo modelo de visão e por uma impressão da imagem (um número de 64
-  bits que não permite reconstruí-la). Nome, status e fotos vêm do que o Stoat já manda
+  foto e o banner, pelos mesmos classificadores de imagem das imagens em mensagem (na
+  máquina do operador, sem modelo de linguagem) e por uma impressão da imagem (um número
+  de 64 bits que não permite reconstruí-la). A foto ou o banner que apita **só alerta a
+  staff**: ninguém é silenciado, expulso nem banido pela nota de um classificador. Onde o
+  operador configurou um modelo de visão, ele pode descrever a imagem no lugar das notas. Nome, status e fotos vêm do que o Stoat já manda
   ao bot; a bio e o banner, do aviso de troca do Stoat e, quando alguém entra, de **uma**
   consulta ao perfil. Nada disso vai para o banco, exceto os casos duvidosos com a
   staff (ver a linha acima) e o silêncio por causa do perfil; o resto fica só na memória
   do processo, para não analisar de novo — a bio e o banner por 6 horas, o resultado de
   cada imagem por 6 horas, a impressão da imagem por 24 horas. O perfil que não apitou
   não deixa registro. O bot nunca republica a imagem nem o texto do perfil, e nada do
-  perfil vai ao dono do bot: a staff recebe só o que apitou e a descrição do modelo. (A
+  perfil vai ao dono do bot: a staff recebe só o que apitou e as notas dos
+  classificadores (ou a descrição do modelo de visão, onde há um). (A
   staff também pode pedir a análise da foto de uma pessoa, com
   `&automod sentinela avatar checar`: o resultado vai só ao canal em que ela pediu.)
 - **Voz nas calls**: o texto lido em voz alta (TTS) não é guardado.
 
 ### Para onde os dados vão
 
-- A IA da instância oficial (só na moderação: o juiz dos temas proibidos e a visão das
-  imagens e do perfil) roda **na máquina do operador** (modelo local); nada vai a
-  empresas ou serviços de IA de fora.
+- Tudo o que analisa conteúdo roda **na máquina do operador**: as regras e listas de
+  termos, o classificador de texto e os classificadores de imagem — nenhum é modelo de
+  linguagem. Um modelo de linguagem ou de visão é opcional, vem desligado e, onde o
+  operador liga, também é local. Nada vai a empresas ou serviços de IA de fora.
 - Os classificadores de imagem são baixados uma vez (Hugging Face e npm, versão fixa e
   hash conferido); nesse download não vai nenhum dado de usuário.
 - Quando o DNS da máquina falha, os nomes dos sites consultados vão a um DNS público
@@ -161,8 +170,8 @@ subida. As cópias de segurança de antes saem no prazo delas (30 dias).
   próprio Stoat.
 - Os **casos duvidosos** ficam com a staff do servidor onde aconteceram: o alerta, com
   ✅/❌, vai só ao canal da staff daquele servidor e nunca republica a imagem, o desenho
-  nem o texto do perfil (vale a menção à pessoa, o canal, o ID da mensagem e a descrição
-  do modelo). Só conta a reação de quem modera ali: ✅ aplica a ação do módulo, e o log
+  nem o texto do perfil (vale a menção à pessoa, o canal, o ID da mensagem e as notas
+  dos classificadores, ou a descrição do modelo de visão onde há um). Só conta a reação de quem modera ali: ✅ aplica a ação do módulo, e o log
   do servidor diz quem decidiu; ❌ não pune ninguém. O que a staff decide ensina o bot
   **só naquele servidor** (casos parecidos e o limiar dali) e não treina modelo nenhum;
   um ban aplicado pelo ✅ entra na lista global de bans, como qualquer ban. As punições
@@ -197,7 +206,8 @@ subida. As cópias de segurança de antes saem no prazo delas (30 dias).
 
 ## English
 
-The bot is a moderation and utility bot for Stoat (with AI only in moderation). This policy
+The bot is a moderation and utility bot for Stoat (moderation uses no language model; the
+classifiers it uses run on the operator's machine). This policy
 covers the official instance, run by the project's author (GhisoOF). Anyone running
 their own the bot is responsible for that instance and should publish their own policy.
 
@@ -265,12 +275,15 @@ before go after their usual period (30 days).
 
 ### What the bot reads and doesn't keep
 
-- **Messages**, for the automod and AI moderation on servers that enabled them. With
-  banned topics on, the bot keeps each channel's latest messages (up to 12, from the last
-  15 minutes, up to 300 characters each) only in the process memory; when a message's
-  score passes the threshold, the judge (the local model) reads the message and up to 8
-  of those before it, with whoever wrote each one replaced by a letter (A, B…). Nothing
-  goes to the database.
+- **Messages**, for the automod on servers that enabled it. With banned topics on, the
+  bot keeps each channel's latest messages (up to 12, from the last 15 minutes, up to
+  300 characters each) only in the process memory, so a message's score can take into
+  account what came before it in the channel. **Moderation uses no language model:**
+  the score, made of rules and term lists, decides. Only where the operator configured
+  a language model (optional, off by default, always on their own machine), when the
+  score passes the threshold that model reads the message and up to 8 of those before
+  it, with whoever wrote each one replaced by a letter (A, B…). Nothing goes to the
+  database.
 - **A reduced form of each person's latest messages** (only letters and numbers, in any
   script, lowercase and without accents), so the anti-duplicate can compare them: the
   last 40 per person on each server, in the process memory (only those within the
@@ -312,8 +325,12 @@ before go after their usual period (30 days).
   banner, the bio, the display name, the nickname and the status. Someone who isn't on
   any server with the filter on doesn't have their profile read, kept or analysed. The
   text goes through the same filter as messages and a check for drawings made of
-  characters (braille, blocks); the picture and the banner through the vision model and
-  an image fingerprint (a 64-bit number that can't rebuild the image). Name, status and
+  characters (braille, blocks); the picture and the banner through the same image
+  classifiers as images in messages (on the operator's machine, no language model) and
+  an image fingerprint (a 64-bit number that can't rebuild the image). A flagged picture
+  or banner **only alerts the staff**: nobody is silenced, kicked or banned by a
+  classifier's score. Where the operator configured a vision model, it may describe the
+  image instead of the scores. Name, status and
   pictures come from what Stoat already sends the bot; the bio and the banner from Stoat's
   change notice and, when someone joins, from **one** profile lookup. None of it goes to
   the database, except the doubtful cases with the staff (see the row above) and the
@@ -321,17 +338,18 @@ before go after their usual period (30 days).
   isn't analysed twice — the bio and banner for 6 hours, each image's result for 6
   hours, the image fingerprint for 24 hours. A profile that wasn't flagged leaves no
   record. The bot never reposts the image or the profile text, and nothing from the
-  profile goes to the bot owner: the staff only gets what was flagged and the model's
-  description. (The staff can also ask for one person's picture to be analysed, with
+  profile goes to the bot owner: the staff only gets what was flagged and the
+  classifiers' scores (or the vision model's description, where there is one). (The staff can also ask for one person's picture to be analysed, with
   `&automod sentinel avatar check`: the result only goes to the channel where they
   asked.)
 - **Voice in calls**: text read aloud (TTS) isn't kept.
 
 ### Where data goes
 
-- The official instance's AI (only in moderation: the banned-topics judge and the vision
-  for images and profiles) runs **on the operator's machine** (local model); nothing
-  goes to outside AI companies or services.
+- Everything that analyses content runs **on the operator's machine**: the rules and
+  term lists, the text classifier and the image classifiers — none of them is a language
+  model. A language or vision model is optional, comes off and, where the operator turns
+  it on, is local too. Nothing goes to outside AI companies or services.
 - The image classifiers are downloaded once (Hugging Face and npm, pinned version and
   verified hash); no user data goes along with that download.
 - When the machine's DNS fails, the names of the sites looked up go to a public DNS
@@ -354,7 +372,8 @@ before go after their usual period (30 days).
 - **Doubtful cases** stay with the staff of the server where they happened: the alert,
   with ✅/❌, goes only to that server's staff channel and never reposts the image, the
   drawing or the profile text (it has the mention of the person, the channel, the
-  message ID and the model's description). Only a reaction from someone who moderates
+  message ID and the classifiers' scores, or the vision model's description where there
+  is one). Only a reaction from someone who moderates
   there counts: ✅ applies the module's action, and the server's log says who decided; ❌
   punishes no one. What the staff decides teaches the bot **only on that server** (similar
   cases and its threshold) and trains no model; a ban applied by the ✅ enters the
@@ -390,7 +409,8 @@ before go after their usual period (30 days).
 
 ## Español
 
-El bot es un bot de moderación y utilidades para Stoat (con IA solo en la moderación).
+El bot es un bot de moderación y utilidades para Stoat (la moderación no usa modelo de
+lenguaje; los clasificadores que usa corren en la máquina del operador).
 Esta política vale para la instancia oficial, mantenida por el autor del proyecto
 (GhisoOF). Quien ejecuta su propia el bot es responsable de esa instancia y debe publicar
 su propia política.
@@ -460,12 +480,15 @@ copias de seguridad de antes salen en su plazo (30 días).
 
 ### Lo que el bot lee y no guarda
 
-- **Mensajes**, para el automod y la moderación por IA de los servidores que los
-  activaron. Con los temas prohibidos activados, el bot guarda los últimos mensajes de
-  cada canal (hasta 12, de los últimos 15 minutos, hasta 300 caracteres cada uno) solo
-  en la memoria del proceso; cuando la nota de un mensaje pasa del umbral, el juez (el
-  modelo local) lee el mensaje y hasta 8 de esos anteriores, con quien escribió
-  cambiado por una letra (A, B…). Nada va a la base de datos.
+- **Mensajes**, para el automod de los servidores que lo activaron. Con los temas
+  prohibidos activados, el bot guarda los últimos mensajes de cada canal (hasta 12, de
+  los últimos 15 minutos, hasta 300 caracteres cada uno) solo en la memoria del proceso,
+  para que la nota de un mensaje tenga en cuenta lo que vino antes en el canal. **La
+  moderación no usa modelo de lenguaje:** decide la nota, hecha de reglas y listas de
+  términos. Solo donde el operador configuró un modelo de lenguaje (opcional,
+  desactivado por defecto, siempre en su máquina), cuando la nota pasa del umbral ese
+  modelo lee el mensaje y hasta 8 de esos anteriores, con quien escribió cambiado por
+  una letra (A, B…). Nada va a la base de datos.
 - **La forma reducida de los últimos mensajes de cada persona** (solo letras y números,
   de cualquier escritura, en minúsculas y sin tildes), para que el antiduplicado los
   compare: los últimos 40 de cada persona en cada servidor, en la memoria del proceso
@@ -509,8 +532,12 @@ copias de seguridad de antes salen en su plazo (30 días).
   bio, el nombre visible, el apodo y el estado. Quien no está en ningún servidor con el
   filtro activado no tiene su perfil leído, guardado ni analizado. El texto pasa por el
   mismo filtro de los mensajes y por una revisión de dibujos hechos con caracteres
-  (braille, bloques); la foto y el banner, por el modelo de visión y por una huella de
-  la imagen (un número de 64 bits que no permite reconstruirla). El nombre, el estado y
+  (braille, bloques); la foto y el banner, por los mismos clasificadores de imagen de
+  las imágenes en mensajes (en la máquina del operador, sin modelo de lenguaje) y por
+  una huella de la imagen (un número de 64 bits que no permite reconstruirla). La foto o
+  el banner que salta **solo avisa al staff**: nadie es silenciado, expulsado ni baneado
+  por la nota de un clasificador. Donde el operador configuró un modelo de visión, este
+  puede describir la imagen en lugar de las notas. El nombre, el estado y
   las fotos vienen de lo que Stoat ya le envía al bot; la bio y el banner, del aviso de
   cambio de Stoat y, cuando alguien entra, de **una** consulta al perfil. Nada de esto
   va a la base de datos, salvo los casos dudosos con el staff (ver la fila de arriba) y
@@ -518,16 +545,18 @@ copias de seguridad de antes salen en su plazo (30 días).
   analizarlo otra vez — la bio y el banner por 6 horas, el resultado de cada imagen por
   6 horas, la huella de la imagen por 24 horas. El perfil que no saltó no deja
   registro. El bot nunca vuelve a publicar la imagen ni el texto del perfil, y nada del
-  perfil va al dueño del bot: el staff recibe solo lo que saltó y la descripción del
-  modelo. (El staff también puede pedir el análisis de la foto de una persona, con
+  perfil va al dueño del bot: el staff recibe solo lo que saltó y las notas de los
+  clasificadores (o la descripción del modelo de visión, donde lo hay). (El staff también puede pedir el análisis de la foto de una persona, con
   `&automod centinela avatar revisar`: el resultado solo va al canal donde lo pidió.)
 - **Voz en las llamadas**: el texto leído en voz alta (TTS) no se guarda.
 
 ### A dónde van los datos
 
-- La IA de la instancia oficial (solo en la moderación: el juez de los temas prohibidos
-  y la visión de imágenes y perfiles) corre **en la máquina del operador** (modelo
-  local); nada va a empresas ni servicios de IA de fuera.
+- Todo lo que analiza contenido corre **en la máquina del operador**: las reglas y
+  listas de términos, el clasificador de texto y los clasificadores de imagen — ninguno
+  es un modelo de lenguaje. Un modelo de lenguaje o de visión es opcional, viene
+  desactivado y, donde el operador lo activa, también es local. Nada va a empresas ni
+  servicios de IA de fuera.
 - Los clasificadores de imagen se descargan una vez (Hugging Face y npm, versión fija y
   hash verificado); en esa descarga no va ningún dato de usuario.
 - Cuando el DNS de la máquina falla, los nombres de los sitios consultados van a un DNS
@@ -551,7 +580,8 @@ copias de seguridad de antes salen en su plazo (30 días).
 - Los **casos dudosos** se quedan con el staff del servidor donde ocurrieron: la alerta,
   con ✅/❌, va solo al canal del staff de ese servidor y nunca vuelve a publicar la
   imagen, el dibujo ni el texto del perfil (lleva la mención a la persona, el canal, el
-  ID del mensaje y la descripción del modelo). Solo cuenta la reacción de quien modera
+  ID del mensaje y las notas de los clasificadores, o la descripción del modelo de
+  visión donde lo hay). Solo cuenta la reacción de quien modera
   allí: ✅ aplica la acción del módulo, y el log del servidor dice quién decidió; ❌ no
   castiga a nadie. Lo que decide el staff le enseña al bot **solo en ese servidor**
   (casos parecidos y su umbral) y no entrena ningún modelo; un ban aplicado por el ✅

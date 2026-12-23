@@ -484,7 +484,7 @@ export async function cmdAutomod(message, args, ctx) {
       if (v !== "on" && v !== "off") return erroUso("Use `on` ou `off`", "Use `on` or `off`", "Usa `on` u `off`");
       mod.ia = v === "on"; salvarConfig();
       // (24 dez 2026, P10) sem modelo de linguagem no bot (o padrão), o `ia on` não tem o que ligar: a resposta diz
-      if (mod.ia && !assuntos.temJuiz()) return linha(COR.aviso, "⚠️ Este bot roda sem modelo de linguagem: a nota decide sozinha.", "⚠️ This bot runs without a language model: the score decides alone.", "⚠️ Este bot funciona sin modelo de lenguaje: la nota decide sola.");
+      if (mod.ia && !assuntos.temJuiz()) return linha(COR.aviso, "⚠️ Sem modelo de linguagem configurado: a nota decide sozinha.", "⚠️ No language model is set up: the score decides alone.", "⚠️ Sin modelo de lenguaje configurado: la nota decide sola.");
       return onOff(mod.ia, ["IA dos temas", "topics AI", "IA de los temas"]);
     }
     if (op === "test" || op === "testar" || op === "teste") {

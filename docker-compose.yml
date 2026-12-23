@@ -24,7 +24,7 @@ services:
       - DB_PATH=/data/stoat.db
       - CONFIG_PATH=/data/automod-config.json
       - TZ=${TZ:-America/Sao_Paulo}
-      - IA=${IA:-1}                     # 0 desliga a IA da moderação (o juiz dos temas e a visão das imagens)
+      - IA=${IA:-1}                     # 0 desliga o serviço das imagens (a moderação já roda sem modelo de linguagem)
       - VOZ_ATIVA=${VOZ_ATIVA:-0}       # 1 liga a voz nas calls (Piper na imagem)
       - WEBHOOK_PORTA=${WEBHOOK_PORTA:-8095}
       - WEBHOOK_ESCUTA=0.0.0.0          # dentro do container; a exposição na máquina é o WEBHOOK_BIND da porta abaixo
@@ -35,8 +35,9 @@ services:
     # Endurecimento (31 out 2026, R10/R11): o processo roda como `node`, sem
     # nenhuma capability do kernel e sem poder ganhar privilégio (setuid). Teto
     # de processos/threads (o llama-server usa uma thread por núcleo) e de
-    # memória: a máquina tem 32 GB unificados e roda o LLM da moderação;
-    # MEMORIA_LIMITE no .env ajusta (ex.: 12g numa máquina de 16 GB).
+    # memória: o teto folgado é para quem liga o modelo de linguagem OPCIONAL;
+    # sem ele (o padrão) o bot usa centenas de MB. MEMORIA_LIMITE no .env ajusta
+    # (ex.: 12g numa máquina de 16 GB com LLM; 2g sem LLM).
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     pids_limit: 1024

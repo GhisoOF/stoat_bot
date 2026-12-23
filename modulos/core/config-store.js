@@ -37,7 +37,7 @@ export const padraoServidor = {
       acoes: { politica: "off", religiao: "off", drogas: "off", sexual: "off" },
       termos: {}, canaisLiberados: [], punicao: null,
       sensibilidade: "media",   // limiar da nota: baixa 6 · media 4,5 · alta 3,5
-      ia: true,                 // a IA confirma (off = a nota decide sozinha)
+      ia: true,                 // o modelo confirma, onde há um (P10: sem modelo de linguagem — o padrão —, a nota decide sozinha)
     },
     // (13 out 2026) foto de perfil ao entrar/trocar, vista pelo modelo de visão.
     // acao: alertar · silenciar · expulsar · banir (a staff é sempre avisada).

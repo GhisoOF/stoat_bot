@@ -11220,7 +11220,11 @@ await t("outro servidor: o `&tutorial ia` vira só a moderação por IA", async 
   const s = tudo();
   // (31 out 2026, P2) o &modia saiu: a moderação por IA é a dos temas do sentinela — a página dela, e nada da conversa
   assert.match(s, /📖 Ajuda — &automod › sentinela › assuntos/);
-  assert.match(s, /a IA lê o fio/);
+  // (24 dez 2026, P10) antes: "a IA lê o fio" — o juiz (LLM) era o caminho normal. agora: a página diz que a nota
+  // decide, sem modelo de linguagem, e o modelo aparece só como opcional de quem hospeda
+  assert.match(s, /→ \*\*a nota decide\*\*, sem modelo\\nde linguagem/);   // (o `tudo()` é JSON: a quebra de linha vem escapada)
+  assert.match(s, /Se quem hospeda configurou um modelo de linguagem \(opcional\)/);
+  assert.doesNotMatch(s, /a IA lê o fio/);
   assert.doesNotMatch(s, /chat livre|&config ia|ela conversa|(?:Judy|o bot|the bot|el bot)/);
 });
 
@@ -12960,6 +12964,8 @@ await t("painel dos assuntos em inglês: **AI:** (antes: **IA:**)", async () => 
   assert.match(p, /\nSensitivity `medium` \(4\.5\/10\) · no LLM: the score decides\n/);
   assert.ok(!/\bIA\b|politica|religiao|drogas/.test(p), p);
   assert.match(await comando("pt", "&automod sentinela assuntos"), /\nSensibilidade `media` \(4\.5\/10\) · sem LLM: a nota decide\n/);
+  assert.match(await comando("pt", "&automod sentinela assuntos ia on"), /Sem modelo de linguagem configurado: a nota decide sozinha\./, "o `ia on` sem modelo diz a verdade");
+  assert.match(await comando("en", "&automod sentinel topics ai on"), /No language model is set up: the score decides alone\./);
   const assuntosP10 = await import("./modulos/moderacao/assuntos.js");
   assuntosP10.configurar({ avaliar: async () => '{"categoria":"fora"}' });
   try {
@@ -20709,12 +20715,15 @@ await t("★ o caso que espera a staff some em 14 dias (limparVencidos); o julga
 });
 await t("a ajuda do `sentinela assuntos` e do `sentinela avatar` diz que o caso duvidoso vai à staff com ✅/❌ e vale neste servidor (pt/en/es), sem a revisão do dono", () => {
   const src = fs.readFileSync("modulos/comandos/automod.js", "utf8");
-  for (const re of [/Caso duvidoso não pune: a staff recebe um alerta com ✅\/❌; o que ela decide\\nvale para este servidor e ajusta a moderação aqui/,
-    /Doubtful cases aren't punished: the staff gets an alert with ✅\/❌; what it\\ndecides counts for this server and tunes moderation here/,
-    /Los casos dudosos no se castigan: el staff recibe una alerta con ✅\/❌; lo que\\ndecide vale para este servidor y ajusta la moderación aquí/,
-    /Média e baixa \(caso duvidoso\) → ninguém é punido: a staff recebe um alerta com ✅\/❌;\\no que ela decide vale para este servidor e ajusta a moderação aqui/,
-    /Medium and low \(doubtful case\) → nobody is punished: the staff gets an alert with ✅\/❌;\\nwhat it decides counts for this server and tunes moderation here/,
-    /Media y baja \(caso dudoso\) → nadie es sancionado: el staff recibe una alerta con ✅\/❌;\\nlo que decide vale para este servidor y ajusta la moderación aquí/]) assert.match(src, re);
+  // (24 dez 2026, P10) antes: "Caso duvidoso não pune: a staff recebe um alerta…" (temas) e "Média e baixa (caso duvidoso) →
+  // ninguém é punido…" (perfil). agora: a mesma promessa, na página reescrita sem o juiz — nos temas, a zona de dúvida da nota;
+  // no perfil, o caso duvidoso E toda foto ou banner que apita
+  for (const re of [/entre o limiar e 6,5 \(caso duvidoso\) — ninguém é punido: a staff recebe um\\n {2}alerta com ✅\/❌; o que ela decide vale para este servidor e ajusta a moderação aqui/,
+    /between the threshold and 6\.5 \(doubtful case\) — nobody is punished: the staff gets\\n {2}an alert with ✅\/❌; what it decides counts for this server and tunes moderation here/,
+    /entre el umbral y 6\.5 \(caso dudoso\) — nadie es castigado: el staff recibe una\\n {2}alerta con ✅\/❌; lo que decide vale para este servidor y ajusta la moderación aquí/,
+    /Média e baixa \(caso duvidoso\) e \*\*toda foto ou banner que apita\*\* → ninguém é punido: a staff recebe um alerta com ✅\/❌;\\no que ela decide vale para este servidor e ajusta a moderação aqui/,
+    /Medium and low \(doubtful case\) and \*\*every picture or banner that is flagged\*\* → nobody is punished: the staff gets an alert with ✅\/❌;\\nwhat it decides counts for this server and tunes moderation here/,
+    /Media y baja \(caso dudoso\) y \*\*toda foto o banner que salta\*\* → nadie es sancionado: el staff recibe una alerta con ✅\/❌;\\nlo que decide vale para este servidor y ajusta la moderación aquí/]) assert.match(src, re);
   assert.doesNotMatch(src, /revisão do dono do bot|bot owner's review|revisión del dueño del bot/);
 });
 
@@ -21936,14 +21945,20 @@ await t("★ mensagens: o fio dos temas proibidos (até 12, 15 min, 300 caracter
   assert.match(src, /export function fioDoCanal\(canalId, \{ excluirId = null, limite = 8, autor = null \} = \{\}\)/);
   assert.match(src, /String\.fromCharCode\(65 \+ i\)/);
   assert.match(ler("modulos/moderacao/automod-engine.js"), /if \(!soConteudo && assuntos\.temasAtivos\(am\?\.antiAssuntos\)\.length\) \{\n\s+assuntos\.anotar\(/, "o fio só existe com os temas ligados");
-  for (const re of [/Com os temas proibidos ligados, o bot guarda as últimas mensagens de cada canal \(até 12, dos últimos 15 minutos, até 300 caracteres cada\) só na memória do processo; quando a nota de uma mensagem passa do limiar, o juiz \(o modelo local\) lê a mensagem e até 8 dessas anteriores, com quem escreveu trocado por uma letra \(A, B…\)\. Nada vai ao banco\./,
-    /With banned topics on, the bot keeps each channel's latest messages \(up to 12, from the last 15 minutes, up to 300 characters each\) only in the process memory; when a message's score passes the threshold, the judge \(the local model\) reads the message and up to 8 of those before it, with whoever wrote each one replaced by a letter \(A, B…\)\. Nothing goes to the database\./,
-    /Con los temas prohibidos activados, el bot guarda los últimos mensajes de cada canal \(hasta 12, de los últimos 15 minutos, hasta 300 caracteres cada uno\) solo en la memoria del proceso; cuando la nota de un mensaje pasa del umbral, el juez \(el modelo local\) lee el mensaje y hasta 8 de esos anteriores, con quien escribió cambiado por una letra \(A, B…\)\. Nada va a la base de datos\./]) assert.match(UMA, re);
+  // (24 dez 2026, P10) antes: "…quando a nota de uma mensagem passa do limiar, o juiz (o modelo local) lê a mensagem e até 8
+  // dessas anteriores…", como o caminho de sempre. agora: os mesmos números, mas a política diz que a moderação NÃO usa modelo
+  // de linguagem e que o modelo só lê o fio onde o operador configurou um (opcional, desligado por padrão, na máquina dele)
+  for (const re of [/Com os temas proibidos ligados, o bot guarda as últimas mensagens de cada canal \(até 12, dos últimos 15 minutos, até 300 caracteres cada\) só na memória do processo, para a nota de uma mensagem levar em conta o que veio antes no canal\. \*\*A moderação não usa modelo de linguagem:\*\* quem decide é a nota, feita de regras e listas de termos\. Só onde o operador configurou um modelo de linguagem \(opcional, desligado por padrão, sempre na máquina dele\), quando a nota passa do limiar esse modelo lê a mensagem e até 8 dessas anteriores, com quem escreveu trocado por uma letra \(A, B…\)\. Nada vai ao banco\./,
+    /With banned topics on, the bot keeps each channel's latest messages \(up to 12, from the last 15 minutes, up to 300 characters each\) only in the process memory, so a message's score can take into account what came before it in the channel\. \*\*Moderation uses no language model:\*\* the score, made of rules and term lists, decides\. Only where the operator configured a language model \(optional, off by default, always on their own machine\), when the score passes the threshold that model reads the message and up to 8 of those before it, with whoever wrote each one replaced by a letter \(A, B…\)\. Nothing goes to the database\./,
+    /Con los temas prohibidos activados, el bot guarda los últimos mensajes de cada canal \(hasta 12, de los últimos 15 minutos, hasta 300 caracteres cada uno\) solo en la memoria del proceso, para que la nota de un mensaje tenga en cuenta lo que vino antes en el canal\. \*\*La moderación no usa modelo de lenguaje:\*\* decide la nota, hecha de reglas y listas de términos\. Solo donde el operador configuró un modelo de lenguaje \(opcional, desactivado por defecto, siempre en su máquina\), cuando la nota pasa del umbral ese modelo lee el mensaje y hasta 8 de esos anteriores, con quien escribió cambiado por una letra \(A, B…\)\. Nada va a la base de datos\./]) assert.match(UMA, re);
 });
 await t("★ a IA só na moderação e local; o bot lê só os feeds RSS (nada de GitHub nem busca) — nos 3 idiomas", () => {
-  for (const re of [/A IA da instância oficial \(só na moderação: o juiz dos temas proibidos e a visão das imagens e do perfil\) roda \*\*na máquina do operador\*\* \(modelo local\); nada vai a empresas ou serviços de IA de fora\./,
-    /The official instance's AI \(only in moderation: the banned-topics judge and the vision for images and profiles\) runs \*\*on the operator's machine\*\* \(local model\); nothing goes to outside AI companies or services\./,
-    /La IA de la instancia oficial \(solo en la moderación: el juez de los temas prohibidos y la visión de imágenes y perfiles\) corre \*\*en la máquina del operador\*\* \(modelo local\); nada va a empresas ni servicios de IA de fuera\./,
+  // (24 dez 2026, P10) antes: "A IA da instância oficial (… o juiz dos temas proibidos e a visão…) roda na máquina do operador
+  // (modelo local)". agora: a mesma garantia (tudo local, nada vai a serviço de IA de fora), dita de tudo o que analisa conteúdo —
+  // e com o que mudou: nenhum deles é modelo de linguagem; modelo é opcional, desligado e, onde ligado, local
+  for (const re of [/Tudo o que analisa conteúdo roda \*\*na máquina do operador\*\*: as regras e listas de termos, o classificador de texto e os classificadores de imagem — nenhum é modelo de linguagem\. Um modelo de linguagem ou de visão é opcional, vem desligado e, onde o operador liga, também é local\. Nada vai a empresas ou serviços de IA de fora\./,
+    /Everything that analyses content runs \*\*on the operator's machine\*\*: the rules and term lists, the text classifier and the image classifiers — none of them is a language model\. A language or vision model is optional, comes off and, where the operator turns it on, is local too\. Nothing goes to outside AI companies or services\./,
+    /Todo lo que analiza contenido corre \*\*en la máquina del operador\*\*: las reglas y listas de términos, el clasificador de texto y los clasificadores de imagen — ninguno es un modelo de lenguaje\. Un modelo de lenguaje o de visión es opcional, viene desactivado y, donde el operador lo activa, también es local\. Nada va a empresas ni servicios de IA de fuera\./,
     /- O bot lê os feeds RSS que o servidor cadastrou \(`&rss`\)\./, /- The bot reads the RSS feeds the server added \(`&rss`\)\./, /- El bot lee los feeds RSS que el servidor registró \(`&rss`\)\./]) assert.match(UMA, re);
   assert.ok(!fs.existsSync("modulos/ai") && !fs.existsSync("ia-servico/ferramentas/ler-codigo.js") && !fs.existsSync("ia-servico/ferramentas/buscar-web.js"), "o código que lia o GitHub e buscava na web saiu");
 });
@@ -28064,9 +28079,11 @@ await t("★ VERSAO_SINAIS continua 1.4a6bc271 (há um modelo instalado em produ
 console.log("── 11. R12: ajuda e simulador ──");
 await t("★ R12: a ajuda dos temas proibidos diz, em pt/en/es, que o contexto sozinho não pune e que no tema em `alertar` o ataque só alerta; o simulador avisa que o 6 não é o limiar do bot", () => {
   const ajuda = ler("modulos/comandos/automod.js");
-  for (const re of [/com outras pessoas \(só leva a\\n {2}mensagem ao juiz e à staff: sozinho, nunca apaga nem pune\)/, /em qualquer um dos 4 temas; no tema em `alertar`, só alerta/,
-    /with other people \(it only\\n {2}takes the message to the judge and the staff: alone, it never deletes or punishes\)/, /in any of the 4 topics; on a topic set to `alertar`, it only alerts/,
-    /con otras personas \(solo lleva el\\n {2}mensaje al juez y al staff: solo, nunca borra ni castiga\)/, /en cualquiera de los 4 temas; en el tema en `alert`, solo alerta/]) assert.match(ajuda, re);
+  // (24 dez 2026, P10) antes: o contexto "só leva a mensagem ao juiz e à staff". agora: sem juiz por padrão, a página diz
+  // "à conferência" (a zona de dúvida da staff, ou o modelo onde há um) — a promessa é a mesma: sozinho, nunca apaga nem pune
+  for (const re of [/com outras pessoas \(só leva a\\n {2}mensagem à conferência: sozinho, nunca apaga nem pune\)/, /em qualquer um dos 4 temas; no tema em `alertar`, só alerta/,
+    /with other people \(it only\\n {2}takes the message to review: alone, it never deletes or punishes\)/, /in any of the 4 topics; on a topic set to `alertar`, it only alerts/,
+    /con otras personas \(solo lleva el\\n {2}mensaje a revisión: solo, nunca borra ni castiga\)/, /en cualquiera de los 4 temas; en el tema en `alert`, solo alerta/]) assert.match(ajuda, re);
   const sim = ler("scripts/simular-automod.mjs");
   // (13 nov 2026, P7 — decisão do dono, achado C1) antes: o simulador tinha `const LIMIAR = 6` e só um comentário avisando que
   // "este 6 NÃO é mais o limiar do bot" (a decisão estava pendente). agora: o número próprio saiu — o simulador importa o
@@ -30812,7 +30829,43 @@ await t("★ regressão: encerrar sem nunca ter aberto o banco não toca nele �
   assert.match(ler("modulos/ferramentas/relatorio.js"), /if \(!db\.bancoAberto\(\)\) return;/);
 });
 
-// __P10_DOCS__
+console.log("── 5. R12: a documentação diz o que o código faz ──");
+await t("★ PRIVACIDADE (pt/en/es): a moderação não usa modelo de linguagem; a foto de perfil passa pelos classificadores de imagem e só alerta a staff", () => {
+  const POL = ler("PRIVACIDADE.md").replace(/\n  /g, " ");
+  for (const re of [/\*\*A moderação não usa modelo de linguagem:\*\* quem decide é a nota/, /\*\*Moderation uses no language model:\*\* the score/, /\*\*La moderación no usa modelo de lenguaje:\*\* decide la nota/,
+    /a foto e o banner, pelos mesmos classificadores de imagem das imagens em mensagem \(na máquina do operador, sem modelo de linguagem\)/,
+    /the picture and the banner through the same image classifiers as images in messages \(on the operator's machine, no language model\)/,
+    /la foto y el banner, por los mismos clasificadores de imagen de las imágenes en mensajes \(en la máquina del operador, sin modelo de lenguaje\)/,
+    /A foto ou o banner que apita \*\*só alerta a staff\*\*: ninguém é silenciado, expulso nem banido pela nota de um classificador/,
+    /A flagged picture or banner \*\*only alerts the staff\*\*: nobody is silenced, kicked or banned by a classifier's score/,
+    /La foto o el banner que salta \*\*solo avisa al staff\*\*: nadie es silenciado, expulsado ni baneado por la nota de un clasificador/,
+    /Um modelo de linguagem ou de visão é opcional, vem desligado/, /A language or vision model is optional, comes off/, /Un modelo de lenguaje o de visión es opcional, viene desactivado/]) assert.match(POL, re);
+  assert.doesNotMatch(POL, /o juiz \(o modelo local\) lê|the judge \(the local model\) reads|el juez \(el modelo local\) lee/, "o juiz não é mais o caminho de sempre");
+});
+await t("★ .env.example, READMEs, a ajuda, o &debug, o &info, o &servidores e as NOVIDADES dizem que a moderação roda sem LLM e que o modelo é opcional — nos 3 idiomas", async () => {
+  const ex = ler(".env.example");
+  assert.match(ex, /A moderação roda SEM modelo de linguagem \(LLM\)/); assert.match(ex, /Um modelo de linguagem é OPCIONAL e vem DESLIGADO/);
+  assert.doesNotMatch(ex, /^(MODELO|MODELO_MODERACAO|MODELO_VISAO|LLM_URL|LLM_MODEL\w*)=/m, "nenhuma variável que liga o LLM vem preenchida no exemplo");
+  for (const v of ["MODELO", "MODELO_MODERACAO", "MODELO_VISAO", "LLM_URL", "IMAGEM_VISAO"]) assert.match(ex, new RegExp(`^#${v}=`, "m"), v);
+  for (const [arq, re] of [["README.pt-BR.md", /\*\*Sem modelo de linguagem:\*\* a moderação não usa LLM/], ["README.md", /\*\*No language model:\*\* moderation doesn't use an LLM/], ["README.es.md", /\*\*Sin modelo de lenguaje:\*\* la moderación no usa LLM/],
+    ["README.pt-BR.md", /\*\*LLM opcional, desligado por padrão:\*\*/], ["README.md", /\*\*Optional LLM, off by default:\*\*/], ["README.es.md", /\*\*LLM opcional, desactivado por defecto:\*\*/]]) assert.match(ler(arq), re, arq);
+  const ajuda = ler("modulos/comandos/automod.js");
+  for (const re of [/→ \*\*a nota decide\*\*, sem modelo\\nde linguagem/, /→ \*\*the score decides\*\*, with no\\nlanguage model/, /→ \*\*la nota decide\*\*, sin modelo\\nde lenguaje/,
+    /Foto e banner passam pelos classificadores de imagem \(sem modelo de linguagem\)/, /Picture and banner go through the image classifiers \(no language model\)/, /La foto y el banner pasan por los clasificadores de imagen \(sin modelo de lenguaje\)/]) assert.match(ajuda, re);
+  const dbg = ler("modulos/moderacao/debug-comando.js");
+  assert.match(dbg, /T\("a moderação roda sem modelo de linguagem \(LLM\)", "moderation runs without a language model \(LLM\)", "la moderación funciona sin modelo de lenguaje \(LLM\)"\)/);
+  assert.match(ler("modulos/moderacao/info.js"), /\["sem modelo de linguagem \(LLM\)", "no language model \(LLM\)", "sin modelo de lenguaje \(LLM\)"\]/);
+  assert.match(ler("modulos/moderacao/servidores.js"), /T\(ctx, "sem LLM \(os temas pela nota\)", "no LLM \(topics by the score\)", "sin LLM \(los temas por la nota\)"\)/);
+  assert.match(ler("modulos/moderacao/automod-comandos.js"), /T\("sem LLM: a nota decide", "no LLM: the score decides", "sin LLM: la nota decide"\)/);
+  // o pacote e a novidade
+  const { NOVIDADES } = await import("./modulos/ferramentas/novidades.js");
+  const topo = NOVIDADES[0], pacote = JSON.parse(ler("docs/pacote.json"));
+  assert.equal(topo.pacote, "P10"); assert.equal(topo.id, "2026-12-24-p10"); assert.equal(pacote.pacote, "P10"); assert.equal(pacote.data, topo.data);
+  for (const l of ["pt", "en", "es"]) {
+    assert.ok(topo[l].length < 1900, `${l}: cabe no anúncio`);
+    assert.match(topo[l], /\{&automod\.sentinela\.assuntos\}/, `${l}: cita o comando por referência`); assert.match(topo[l], /\{&automod\.sentinela\.avatar\}/); assert.match(topo[l], /\{&debug\}/);
+  }
+});
 
 globalThis.fetch = fetchReal;
 console.log(`\nP10 SEM LLM: ${ok} ok, ${falhou} falha(s)`);

@@ -1373,7 +1373,8 @@ export async function cmdPunicao(message, args, ctx) {
     warnings: ["warn lista", false], avisos: ["warn lista", false],
     clearwarnings: ["warn limpar", false],
   };
-  const [destino, repete] = NOUTRO_COMANDO[sub] ?? [];
+  // (23 dez 2026) só nome PRÓPRIO: `__proto__` devolvia o protótipo (que não é lista) e a desestruturação estourava
+  const [destino, repete] = Object.hasOwn(NOUTRO_COMANDO, sub) ? NOUTRO_COMANDO[sub] : [];
   if (destino) {
     const restante = args.slice(1).join(" ");
     const cmd = `${PREFIXO}${destino} ${repete ? `${sub} ` : ""}${restante}`.replace(/\s+/g, " ").trim();

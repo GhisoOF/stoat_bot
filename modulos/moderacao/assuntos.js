@@ -61,8 +61,10 @@ export const LIMIAR_ASSUNTO = { baixa: 6, media: 4.5, alta: 3.5 };
 const SENS_EN = { low: "baixa", medium: "media", média: "media", high: "alta" };
 export const sensibilidadeValida = (x) => {
   const s = String(x ?? "").toLowerCase();
-  const v = SENS_EN[s] ?? s;
-  return LIMIAR_ASSUNTO[v] ? v : null;
+  // (23 dez 2026) só nome PRÓPRIO: `constructor` passava por sensibilidade válida e ia para a config —
+  // com ela o limiar virava uma função, a comparação nunca dava certo e o tema parava de agir, calado
+  const v = Object.hasOwn(SENS_EN, s) ? SENS_EN[s] : s;
+  return Object.hasOwn(LIMIAR_ASSUNTO, v) ? v : null;
 };
 export const limiarDoAssunto = (cfg) => LIMIAR_ASSUNTO[sensibilidadeValida(cfg?.sensibilidade) ?? "media"];
 
@@ -198,8 +200,8 @@ export const NOMES_TEMAS = Object.keys(TEMAS);
 const TEMA_EN = { politics: "politica", religion: "religiao", drugs: "drogas", sex: "sexual", nsfw: "sexual" };
 export const temaValido = (x) => {
   const t = semAcento(x);
-  const v = TEMA_EN[t] ?? t;
-  return TEMAS[v] ? v : null;
+  const v = Object.hasOwn(TEMA_EN, t) ? TEMA_EN[t] : t;   // (23 dez 2026) idem: `constructor` não é tema
+  return Object.hasOwn(TEMAS, v) ? v : null;
 };
 
 // Sinais de debate e ataque, de qualquer tema

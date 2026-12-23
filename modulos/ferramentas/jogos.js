@@ -23,7 +23,9 @@ const NIVEL_DE = {
   medio: "medio", "médio": "medio", normal: "medio", medium: "medio",
   dificil: "dificil", "difícil": "dificil", hard: "dificil",
 };
-export const nivelDe = (t) => NIVEL_DE[String(t ?? "").toLowerCase()] ?? null;
+// (23 dez 2026) só nome PRÓPRIO da tabela: `__proto__` e `constructor` achavam o protótipo do objeto, viravam
+// um "nível" sem linhas nem colunas e o comando estourava em "Erro inesperado" — para qualquer membro
+export const nivelDe = (t) => { const k = String(t ?? "").toLowerCase(); return Object.hasOwn(NIVEL_DE, k) ? NIVEL_DE[k] : null; };
 
 const NUMEROS = ["0️⃣", "1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣"];
 export const MINA = "💣";

@@ -29995,6 +29995,87 @@ console.log(`\nCANAL SURDO (23 dez): ${ok} ok, ${falhou} falha(s)`);
 process.exit(falhou ? 1 : 0);
 };
 
+// ════════════════════════════════════════════════════════════════════════════
+// proto-23dez — nome de propriedade do protótipo no lugar de uma opção (23 dez 2026)
+// ════════════════════════════════════════════════════════════════════════════
+// Achado atacando o próprio bot com entradas geradas: `__proto__`, `constructor`, `toString`… digitados onde o
+// comando espera uma opção eram procurados numa tabela com `TABELA[texto]`, que devolve o protótipo do objeto.
+// Três comandos estouravam em "Erro inesperado" (um deles para qualquer membro) e duas validações do automod
+// aceitavam `constructor` como valor válido. O P7 já tinha fechado isso na tabela de comandos; faltavam estas.
+SUITES["proto-23dez"] = async () => {
+const __m0 = await import("node:assert"); const assert = __m0.default;
+const PROTO = ["__proto__", "constructor", "toString", "hasOwnProperty", "valueOf", "__defineGetter__", "isPrototypeOf"];
+
+let ok = 0, falhou = 0;
+const t = async (nome, fn) => {
+  try { await fn(); console.log(`  ✅ ${nome}`); ok++; }
+  catch (e) { console.log(`  ❌ ${nome}\n     ${e.message}`); falhou++; }
+};
+
+console.log("\n── as validações ──");
+const jogos = await import("./modulos/ferramentas/jogos.js");
+const assuntos = await import("./modulos/moderacao/assuntos.js");
+await t("★ campo minado: nome do protótipo não é nível (antes: virava um nível sem linhas e o comando estourava)", () => {
+  for (const p of PROTO) assert.equal(jogos.nivelDe(p), null, p);
+  for (const [dito, nivel] of [["facil", "facil"], ["EASY", "facil"], ["medio", "medio"], ["dificil", "dificil"]]) assert.equal(jogos.nivelDe(dito), nivel, dito);
+  assert.equal(jogos.nivelDe(""), null); assert.equal(jogos.nivelDe(undefined), null);
+});
+await t("★ temas proibidos: nome do protótipo não é sensibilidade nem tema (antes: `constructor` ia para a config e o tema parava de agir, calado)", () => {
+  for (const p of PROTO) { assert.equal(assuntos.sensibilidadeValida(p), null, p); assert.equal(assuntos.temaValido(p), null, p); }
+  for (const [dito, v] of [["baixa", "baixa"], ["LOW", "baixa"], ["medium", "media"], ["alta", "alta"]]) assert.equal(assuntos.sensibilidadeValida(dito), v, dito);
+  for (const [dito, v] of [["politica", "politica"], ["politics", "politica"], ["religião", "religiao"], ["nsfw", "sexual"]]) assert.equal(assuntos.temaValido(dito), v, dito);
+  // o valor aceito é sempre uma chave de verdade da tabela dos limiares: o limiar é um número
+  for (const dito of ["baixa", "media", "alta"]) assert.equal(typeof assuntos.LIMIAR_ASSUNTO[assuntos.sensibilidadeValida(dito)], "number");
+});
+
+console.log("\n── no bot (main.js) ──");
+process.env.BOT_TOKEN = "tok"; process.env.CANAIS_CONFERIR_S = "0";
+const silencio = async (fn) => { const o = [console.log, console.info, console.warn, console.error]; const erros = []; console.log = console.info = console.warn = () => {}; console.error = (...a) => erros.push(a.map(String).join(" ")); try { await fn(); } finally { [console.log, console.info, console.warn, console.error] = o; } return erros; };
+await silencio(() => import("./main.js"));
+const c = globalThis.__client;
+await silencio(() => c.emitAll("ready"));
+const store = await import("./modulos/core/config-store.js");
+const SID = "01SRVPR0T00000000000000000", CID = "01CANPR0T00000000000000000", STAFF = "01STAFFPR0T000000000000000", MEMBRO = "01MEMBR0PR0T00000000000000";
+const enviados = [];
+const canal = { id: CID, name: "geral", serverId: SID, type: "TextChannel", sendMessage: async (p) => { enviados.push(p); return { id: "R" + idTeste(), react: async () => {}, edit: async () => {}, delete: async () => {} }; }, fetchMessages: async () => [] };
+const server = { id: SID, ownerId: STAFF, name: "Teste", roles: new Map(), channels: [canal], channelIds: new Set([CID]), member: { roles: [] }, havePermission: () => true,
+  fetchMember: async () => ({ roles: [], hasPermission: () => true }), fetchMembers: async () => ({ members: [], users: [] }) };
+canal.server = server;
+c.servers.set(SID, server); c.channels.set(CID, canal);
+store.configDoServidor(SID).language = "pt";
+const diz = async (autor, content) => {
+  enviados.length = 0;
+  const erros = await silencio(() => c.emitAll("messageCreate", { id: "M" + idTeste(), authorId: autor, content, channelId: CID, channel: canal, server, serverId: SID, mentionIds: [], replyIds: [],
+    author: { id: autor, username: "x", bot: false }, member: { roles: [], hasPermission: () => autor === STAFF }, attachments: [], createdAt: new Date(), delete: async () => {} }));
+  return { texto: JSON.stringify(enviados), erros: erros.filter((e) => /^\[CMD:/.test(e)) };
+};
+await diz(STAFF, "&ping");   // a 1ª resposta num servidor novo traz a sugestão de idioma: fica fora das contas abaixo
+
+for (const [nome, autor, comandos] of [
+  ["★ `&entretenimento campominado ‹protótipo›`, de qualquer membro: a linha de uso, sem \"Erro inesperado\" (antes: TypeError no gerarCampo)", MEMBRO, ["&entretenimento campominado", "&entretenimento buscaminas", "&entretenimento minesweeper"]],
+  ["★ `&assistente ‹protótipo›`: sem \"Erro inesperado\" nem \"Assistente — undefined\" (antes: roteiro inexistente aberto)", STAFF, ["&assistente", "&setup"]],
+  ["★ `&automod punicao ‹protótipo›`: sem \"Erro inesperado\" (antes: \"object is not iterable\")", STAFF, ["&automod punicao", "&automod castigo", "&automod punishment"]],
+]) {
+  await t(nome, async () => {
+    for (const cmd of comandos) for (const p of PROTO) {
+      const r = await diz(autor, `${cmd} ${p}`);
+      assert.deepEqual(r.erros, [], `${cmd} ${p}: o comando lançou exceção`);
+      assert.doesNotMatch(r.texto, /Erro inesperado|Unexpected error|Error inesperado|undefined/, `${cmd} ${p}`);
+      assert.ok(enviados.length >= 1, `${cmd} ${p}: respondeu alguma coisa`);
+    }
+  });
+}
+await t("os mesmos comandos com um valor de verdade continuam funcionando", async () => {
+  const campo = await diz(MEMBRO, "&entretenimento campominado facil");
+  assert.match(campo.texto, /💣|\|\|/); assert.deepEqual(campo.erros, []);
+  const pun = await diz(STAFF, "&automod punicao");
+  assert.deepEqual(pun.erros, []); assert.doesNotMatch(pun.texto, /Erro inesperado/);
+});
+
+console.log(`\nPROTO (23 dez): ${ok} ok, ${falhou} falha(s)`);
+process.exit(falhou ? 1 : 0);
+};
+
 const PRECISA_DO_BOT = (nome) => /import\("\.\/main\.js"\)/.test(String(SUITES[nome]));
 
 if (process.env.__SUITE) {

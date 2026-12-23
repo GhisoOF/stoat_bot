@@ -326,7 +326,8 @@ export async function cmdAssistente(message, args, ctx) {
     });
   }
 
-  const roteiro = ROTEIROS[pedido] ? pedido : null;
+  // (23 dez 2026) só nome PRÓPRIO: `&assistente __proto__` abria um roteiro que não existe e estourava
+  const roteiro = Object.hasOwn(ROTEIROS, pedido) ? pedido : null;
   if (!roteiro) {
     return sendEmbed(message.channel, {
       title: T(lang, "🧙 Assistente de configuração", "🧙 Setup wizard", "🧙 Asistente de configuración"),

@@ -23,6 +23,14 @@ import { citarNoTexto, marcarTraduzido } from "../core/aliases.js";
 // citação, e uma inventada aborta o build do Docker (aconteceu do P5 ao P7).
 export const NOVIDADES = [
   {
+    id: "2026-12-23-p9-2",
+    pacote: "P9.2",
+    data: "2026-12-23",
+    pt: "• **Limpeza de mensagens:** `{&limpar}` falhava quando havia no meio uma mensagem com mais de uma semana (o Stoat recusa apagar essas em lote). Agora apaga as recentes e diz quantas ficaram.\n• **Voz e música:** `{&musica}` com um volume que não é número não deixa mais a música muda.\n• **Notícias com horário marcado:** na véspera da virada do horário de verão, o envio pulava um dia. Corrigido.\n• **Logs da staff:** o texto de uma mensagem apagada ou de um alerta de assunto aparece agora como texto puro, sem a formatação que a pessoa escreveu.\n• Mais uma série de correções pequenas em comandos que davam erro com opções inesperadas.",
+    en: "• **Message cleanup:** `{&limpar}` failed when a message older than a week was in the batch (Stoat refuses to bulk-delete those). It now deletes the recent ones and says how many stayed.\n• **Voice and music:** `{&musica}` with a volume that is not a number no longer mutes the music.\n• **Scheduled news:** on the eve of a daylight-saving change, the post skipped a day. Fixed.\n• **Staff logs:** the text of a deleted message or of a topic alert now shows as plain text, without the formatting the person wrote.\n• Plus a series of small fixes in commands that errored on unexpected options.",
+    es: "• **Limpieza de mensajes:** `{&limpar}` fallaba cuando había en medio un mensaje de más de una semana (Stoat se niega a borrar esos en lote). Ahora borra los recientes y dice cuántos se quedaron.\n• **Voz y música:** `{&musica}` con un volumen que no es un número ya no deja la música muda.\n• **Noticias con hora programada:** en la víspera del cambio de horario de verano, el envío se saltaba un día. Corregido.\n• **Registros del staff:** el texto de un mensaje borrado o de una alerta de tema aparece ahora como texto plano, sin el formato que la persona escribió.\n• Además, una serie de correcciones pequeñas en comandos que daban error con opciones inesperadas.",
+  },
+  {
     id: "2026-12-23-p9-1",
     pacote: "P9.1",
     data: "2026-12-23",

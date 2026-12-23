@@ -27555,7 +27555,10 @@ const FORMAS = ["entra em https://golpe-exemplo.com/premio", "golpe-exemplo.com/
   "HTTPS://GOLPE-EXEMPLO.COM", "https://golpe-exemplo.com:443/x", "https://user@golpe-exemplo.com/x", "https://golpe-exemplo.com.", "https://GOLPE-EXEMPLO.com\\x",
   "https://www.golpe-exemplo.com", "https://sub.golpe-exemplo.com/x", "`https://golpe-exemplo.com`", "https://exemplo.org/ir?para=golpe-exemplo.com"];
 await t("★ C4: o domínio bloqueado é pego colado em markdown e pontuação — [texto](url), <url>, (url), **url**, ||url||, aspas, porta, user@, \\ (antes: 9 de 14 formas passavam)", async () => {
-  for (const f of FORMAS) assert.deepEqual(engine.extrairDominios(f).filter((d) => d.endsWith("golpe-exemplo.com")).length, 1, f);
+  // (23 dez 2026, P9.2) antes: `d.endsWith("golpe-exemplo.com")`, que também aceitaria "outrogolpe-exemplo.com"
+  // (alerta do CodeQL). agora: o domínio exato ou um subdomínio dele.
+  const ehODominio = (d) => d === "golpe-exemplo.com" || d.endsWith(".golpe-exemplo.com");
+  for (const f of FORMAS) assert.deepEqual(engine.extrairDominios(f).filter(ehODominio).length, 1, f);
   const so = () => cfg((am) => { am.antiLink.enabled = true; am.punicao.modo = "acumular"; });
   for (const f of FORMAS) {
     const r = await rodar(f, { config: so(), estado: novoEstado(indice("golpe-exemplo.com")) });

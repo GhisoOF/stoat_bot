@@ -73,6 +73,11 @@ const ehCargo = (k) => /^(roleId|silenceRoleId|cargoEquipe|cargosStaff|cargos)$/
 // (P4) o mesmo que o &info e o &debug olham: o LLM_MODEL_VISAO (o env.js copia o MODELO_VISAO
 // e o LLM_MODEL_MODERACAO antigo para ele no boot; o MODELO_MODERACAO agora é o juiz, não a visão)
 const visaoNoEnv = () => !!modelo.modeloVisao();
+// (24 dez 2026, P10) a foto de perfil é vista pela visão leve (sem LLM): o perfil só é "só o texto" sem as duas.
+// antes: bastava faltar o modelo de visão (LLM) para o `&config` dizer "só o texto", com a leve olhando a foto
+const fotoSemVisao = () => !visaoNoEnv() && !modelo.visaoLeve();
+// a foto vai à visão leve (o padrão)? então a nota dela só alerta a staff
+const fotoSoAlerta = () => modelo.visaoLeve() && String(process.env.IMAGEM_VISAO ?? "").trim().toLowerCase() !== "llm";
 
 export function telaDoConfig(config, { lang = "pt", serverId = null, P = "&" } = {}) {
   const T = (pt, en, es) => (lang === "es" ? es : lang === "en" ? en : pt);
@@ -200,7 +205,7 @@ export function telaDoConfig(config, { lang = "pt", serverId = null, P = "&" } =
       cobertos.add(c);
       const st = morto(c) ? "⚫" : bandeira(p2, v?.[k2]);
       const extra = morto(c) ? ` ${T("_(sem o modelo de visão)_", "_(no vision model)_", "_(sin el modelo de visión)_")}`
-        : semVisao && c === "automod.antiAvatar" ? ` ${T("_(só o texto)_", "_(text only)_", "_(solo el texto)_")}` : "";   // (P3a) o perfil sem visão
+        : fotoSemVisao() && c === "automod.antiAvatar" ? ` ${T("_(só o texto)_", "_(text only)_", "_(solo el texto)_")}` : "";   // (P3a) o perfil sem visão
       linhas.push(`${st} **${rotulo([k, k2], lang)}**${extra} — ${folhas([k, k2], p2, v?.[k2])}`);
     }
     if (Object.keys(resto).length) {
@@ -242,7 +247,12 @@ export function descreverFiltro(am, chave, lang = "pt", estado = {}) {
       return ativos.length ? ativos.map(([t, a]) => `${t} → ${a}`).join(", ") : T("nenhum tema ligado", "no topic on", "ningún tema activado");
     },
     // (P4, revisão) `semVisao` era uma variável de outra função (telaDoConfig): aqui dava ReferenceError
-    antiAvatar:      () => { const semVisao = !visaoNoEnv(); return T(`ao entrar e ao trocar → ${am.antiAvatar?.acao ?? "silenciar"}${semVisao ? " (só o texto)" : ""}`, `on join and on change → ${am.antiAvatar?.acao ?? "silenciar"}${semVisao ? " (text only)" : ""}`, `al entrar y al cambiarlo → ${am.antiAvatar?.acao ?? "silenciar"}${semVisao ? " (solo el texto)" : ""}`); },
+    antiAvatar:      () => {
+      const semVisao = fotoSemVisao(), so = !semVisao && fotoSoAlerta();   // (P10) a foto pela visão leve só alerta
+      return T(`ao entrar e ao trocar → ${am.antiAvatar?.acao ?? "silenciar"}${semVisao ? " (só o texto)" : so ? " (a foto só alerta a staff)" : ""}`,
+        `on join and on change → ${am.antiAvatar?.acao ?? "silenciar"}${semVisao ? " (text only)" : so ? " (the picture only alerts the staff)" : ""}`,
+        `al entrar y al cambiarlo → ${am.antiAvatar?.acao ?? "silenciar"}${semVisao ? " (solo el texto)" : so ? " (la foto solo avisa al staff)" : ""}`);
+    },
     antiInvite:      () => T("bloqueia convites", "blocks invites", "bloquea invitaciones"),
     antiMassMention: () => T(`máx. ${am.antiMassMention.maxMentions} menções`, `max ${am.antiMassMention.maxMentions} mentions`, `máx. ${am.antiMassMention.maxMentions} menciones`),
     antiCaps:        () => T(`≥${am.antiCaps.minLength} caracteres e ${Math.round(am.antiCaps.threshold * 100)}% maiúsculas; título (#) em maiúsculas ou só risada`, `≥${am.antiCaps.minLength} chars and ${Math.round(am.antiCaps.threshold * 100)}% uppercase; a heading (#) in caps or just laughter`, `≥${am.antiCaps.minLength} caracteres y ${Math.round(am.antiCaps.threshold * 100)}% mayúsculas; título (#) en mayúsculas o solo risa`),

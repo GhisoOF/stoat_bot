@@ -314,15 +314,19 @@ async function secaoIA(d, T) {
     itens.push({ nivel: "info", texto: T("IA desligada no bot — os temas proibidos decidem só pela nota; imagens e fotos de perfil não são vistas", "AI off in the bot — banned topics are decided by the score alone; images and profile pictures aren't looked at", "IA desactivada en el bot — los temas prohibidos se deciden solo por la nota; las imágenes y fotos de perfil no se miran") });
     return { titulo, itens };
   }
-  itens.push(modelo.temJuiz()
+  // (24 dez 2026, P10) a moderação roda sem modelo de linguagem por padrão: o `&debug` diz, e só confere o
+  // servidor de modelos quando há um (antes: sem LLM, "o servidor do modelo não responde", em vermelho)
+  const comLLM = modelo.temLLM();
+  if (!comLLM) itens.push({ nivel: "ok", texto: T("a moderação roda sem modelo de linguagem (LLM)", "moderation runs without a language model (LLM)", "la moderación funciona sin modelo de lenguaje (LLM)") });
+  itens.push(comLLM
     ? { nivel: "ok", texto: T("juiz dos temas proibidos ligado", "banned-topics judge on", "juez de los temas prohibidos activado") }
     : { nivel: "info", texto: T("sem o juiz: os temas proibidos decidem só pela nota", "no judge: banned topics are decided by the score alone", "sin el juez: los temas prohibidos se deciden solo por la nota") });
   if (!modelo.temServico()) {
     itens.push({ nivel: "aviso", texto: T("sem o serviço das imagens: imagens e fotos de perfil não são vistas", "no image service: images and profile pictures aren't looked at", "sin el servicio de imágenes: las imágenes y fotos de perfil no se miran") });
   } else {
     try {
-      const s = await modelo.saude({ fetcher: d.fetcher });
-      itens.push({ nivel: s.alcancavel ? "ok" : "erro", texto: s.alcancavel
+      const s = await modelo.saude({ fetcher: d.fetcher });   // (P10) sem LLM, só prova que o serviço das imagens responde
+      if (comLLM) itens.push({ nivel: s.alcancavel ? "ok" : "erro", texto: s.alcancavel
         ? T(`modelo respondendo (${s.modelos.length} carregado(s))`, `model answering (${s.modelos.length} loaded)`, `modelo respondiendo (${s.modelos.length} cargado(s))`)
         : T("o servidor do modelo não responde — a moderação por IA fica parada", "the model server doesn't answer — AI moderation is on hold", "el servidor del modelo no responde — la moderación por IA queda parada") });
     } catch (e) {
@@ -337,9 +341,13 @@ async function secaoIA(d, T) {
         : v.fase === "baixando" ? { nivel: "info", texto: T("visão leve (sem LLM): baixando os modelos (uma vez)", "light vision (no LLM): downloading the models (once)", "visión ligera (sin LLM): descargando los modelos (una vez)") }
         : { nivel: "ok", texto: T(`visão leve (sem LLM): nudez + ${n} alvo(s) das cabeças${v.cabecasErro ? " — arquivo das cabeças recusado ou ausente" : ""}`, `light vision (no LLM): nudity + ${n} head target(s)${v.cabecasErro ? " — heads file refused or missing" : ""}`, `visión ligera (sin LLM): desnudez + ${n} objetivo(s) de las cabezas${v.cabecasErro ? " — archivo de cabezas rechazado o ausente" : ""}`) });
     }
+    // (24 dez 2026, P10) antes: sem modelo de visão, "imagens não são vistas" — falso desde o P8 com a visão leve
+    // ligada. agora: com a leve, as imagens e as fotos de perfil são dela; a frase antiga só sem as duas
     itens.push(modelo.modeloVisao()
       ? { nivel: "ok", texto: T("visão das imagens e das fotos de perfil ligada", "image and profile-picture vision on", "visión de imágenes y fotos de perfil activada") }
-      : { nivel: "info", texto: T("sem modelo de visão: imagens não são vistas (o hash e o texto do perfil continuam)", "no vision model: images aren't looked at (the hash and the profile text still are)", "sin modelo de visión: las imágenes no se miran (el hash y el texto del perfil siguen)") });
+      : modelo.visaoLeve()
+        ? { nivel: "ok", texto: T("imagens e fotos de perfil: pela visão leve, sem modelo de visão (LLM)", "images and profile pictures: by the light vision, no vision model (LLM)", "imágenes y fotos de perfil: por la visión ligera, sin modelo de visión (LLM)") }
+        : { nivel: "info", texto: T("sem modelo de visão: imagens não são vistas (o hash e o texto do perfil continuam)", "no vision model: images aren't looked at (the hash and the profile text still are)", "sin modelo de visión: las imágenes no se miran (el hash y el texto del perfil siguen)") });
   }
   return { titulo, itens };
 }

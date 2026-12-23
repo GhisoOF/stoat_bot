@@ -160,17 +160,26 @@ export function linhasDoTempo(ctx, agora = Date.now()) {
 async function linhaDaIA(ctx) {
   const rotulo = `**🤖 ${T(ctx, "IA da moderação", "Moderation AI", "IA de la moderación")}:**`;
   if (!modelo.ligada()) return `${rotulo} ${T(ctx, "desligada", "off", "desactivada")} (\`IA=0\`)`;
-  const partes = [modelo.temJuiz() ? T(ctx, "juiz ✓", "judge ✓", "juez ✓") : T(ctx, "sem juiz", "no judge", "sin juez") + " (`LLM_URL`)"];
+  // (24 dez 2026, P10) sem modelo de linguagem é o padrão, não uma falta: antes "sem juiz (`LLM_URL`)" e, logo
+  // depois, "o servidor do modelo não responde". agora: "sem LLM", e o servidor de modelos só é conferido se existe
+  const comLLM = modelo.temLLM();
+  const partes = [comLLM ? T(ctx, "juiz ✓", "judge ✓", "juez ✓") : T(ctx, "sem LLM (os temas pela nota)", "no LLM (topics by the score)", "sin LLM (los temas por la nota)")];
   if (!modelo.temServico()) partes.push(T(ctx, "sem serviço", "no service", "sin servicio") + " (`IA_SERVICO_URL`)");
   else {
+    let servicoDePe = false;
     try {
       const s = await modelo.saude();
-      partes.push(s.alcancavel ? T(ctx, `modelo ✓ (${s.modelos.length})`, `model ✓ (${s.modelos.length})`, `modelo ✓ (${s.modelos.length})`)
+      servicoDePe = true;
+      if (comLLM) partes.push(s.alcancavel ? T(ctx, `modelo ✓ (${s.modelos.length})`, `model ✓ (${s.modelos.length})`, `modelo ✓ (${s.modelos.length})`)
         : T(ctx, "o servidor do modelo não responde", "the model server doesn't answer", "el servidor del modelo no responde") + " (`LLM_URL`)");
     } catch (e) {
       partes.push(`${T(ctx, "serviço fora do ar", "service down", "servicio caído")} (\`IA_SERVICO_URL\`: ${String(e?.message ?? e).replace(/`/g, "").slice(0, 120)})`);
     }
-    partes.push(modelo.modeloVisao() ? T(ctx, "visão ✓", "vision ✓", "visión ✓") : T(ctx, "sem visão", "no vision", "sin visión") + " (`MODELO_VISAO`)");
+    // (P10) antes: sem modelo de visão, "sem visão (`MODELO_VISAO`)" — mesmo com a visão leve olhando as imagens.
+    // agora: a leve conta (ela mora no serviço das imagens: com ele fora do ar, a linha de cima já diz tudo)
+    if (modelo.modeloVisao()) partes.push(T(ctx, "visão ✓", "vision ✓", "visión ✓"));
+    else if (!modelo.visaoLeve()) partes.push(T(ctx, "sem visão", "no vision", "sin visión") + " (`VISAO_LEVE`)");
+    else if (servicoDePe) partes.push(T(ctx, "visão leve ✓", "light vision ✓", "visión ligera ✓"));
   }
   return `${rotulo} ${partes.join(" · ")}`;
 }

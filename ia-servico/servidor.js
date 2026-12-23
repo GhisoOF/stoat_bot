@@ -66,8 +66,11 @@ const servidor = createServer(async (req, res) => {
   try {
     if (req.method === "GET" && req.url === "/saude") {
       let llmOk = false, modelos = [];
-      try { modelos = await modelosDoLLM(); llmOk = true; }
-      catch (e) { log(`/saude: LLM inalcançável (${e?.message ?? e})`); }
+      // (24 dez 2026, P10) sem LLM_URL (o padrão: a moderação roda sem modelo de linguagem) não há o que conferir
+      if (LLM_URL) {
+        try { modelos = await modelosDoLLM(); llmOk = true; }
+        catch (e) { log(`/saude: LLM inalcançável (${e?.message ?? e})`); }
+      }
       return json(res, 200, {
         // O campo `ollama` que duplicava `llm` saiu: o backend é llama.cpp desde
         // a migração, nada no bot lia esse campo, e o nome enganava quem depurava.

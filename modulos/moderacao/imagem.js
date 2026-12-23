@@ -157,6 +157,30 @@ export function modoDaVisao() {
   const m = String(process.env.IMAGEM_VISAO ?? "").trim().toLowerCase();
   return m === "leve" || m === "llm" ? m : "auto";
 }
+// (24 dez 2026, P10) O modelo de visão (LLM) pode olhar esta imagem? No `llm`, sempre (quem pediu, quer); no
+// `auto`, só se houver um modelo de visão configurado — sem ele (o padrão) o `auto` nunca chama o LLM.
+// Antes: o `auto` chamava a rota do modelo de visão mesmo sem modelo, só para receber o erro.
+export const podeUsarLLM = (modo = modoDaVisao()) => modo === "llm" || (modo === "auto" && !!modelo.modeloVisao());
+// (24 dez 2026, P10) Quem olha UMA imagem, numa fonte só — a imagem em mensagem (`analisarUma`) e a foto de
+// perfil (avatar.js) fazem a mesma escolha: primeiro a visão leve (sem LLM); com as cabeças do dono ela decide
+// sozinha. Sem ela pronta, ou sem cabeça nenhuma, o modelo de visão — só se ele puder ser usado (`podeUsarLLM`);
+// se não houver, vale o que a leve deu (só a nota de nudez).
+//   → { leve } (as notas dos classificadores) | { descricao } (a resposta do modelo de visão) | { erro }
+export async function olharImagem(url, { modo = modoDaVisao() } = {}) {
+  let leve = null;
+  if (modo !== "llm" && modelo.visaoLeve()) {
+    const c = await modelo.classificarImagem(url).catch(() => null);   // serviço fora do ar: segue para o modelo de visão
+    if (c && !c.erro && typeof c.nsfw === "number") leve = c;
+    else if (c?.erro && c.codigo !== "indisponivel") console.warn(`[IMAGEM] visão leve: ${String(c.erro).slice(0, 120)}`);
+  }
+  if (leve && (modo === "leve" || Object.keys(leve.alvos ?? {}).length > 0)) return { leve };
+  if (podeUsarLLM(modo)) {
+    const d = await modelo.descreverImagem(url);
+    if (d?.descricao && !d.erro) return { descricao: d };
+    if (!leve) return { erro: String(d?.erro ?? "sem descrição").slice(0, 120) };
+  }
+  return leve ? { leve } : { erro: null };
+}
 
 // Quem é analisado. (25 nov 2026, decisão do dono) antes: só conta nova (ou qualquer conta de < 7 dias
 // durante uma onda), ou todo mundo com `automod.antiImagem.todos` — o modelo de visão (LLM) pesava. agora:
@@ -242,7 +266,7 @@ let rodando = false;
 const VISTA_MS = 30 * 60_000, VISTAS_MAX = 5000;
 const vistas = new Map();      // `${servidor}:${digital}` → quando foi ANALISADA
 const esperando = new Set();   // as mesmas chaves, enquanto a imagem espera ou está no modelo
-let descartadas = 0, ultimoAvisoFila = 0;
+let descartadas = 0, ultimoAvisoFila = 0, ultimoAvisoSemVisao = 0;
 const FAXINA_MS = 60_000;
 let ultimaFaxina = 0;          // quando `vistas` foi varrido pela última vez
 export function agendar(tarefa) {
@@ -292,28 +316,26 @@ async function processar() {
   rodando = false;
 }
 // Só para testes
-export function _zerar() { vistas.clear(); esperando.clear(); fila.length = 0; descartadas = 0; ultimoAvisoFila = 0; ultimaFaxina = 0; }
+export function _zerar() { vistas.clear(); esperando.clear(); fila.length = 0; descartadas = 0; ultimoAvisoFila = 0; ultimaFaxina = 0; ultimoAvisoSemVisao = 0; }
 
 // → true se o modelo descreveu a imagem (com ou sem alerta); false se não deu para analisar
 async function analisarUma({ ctx, userId, canalId, messageId, url, rigor = "alto" }) {
   // (25 nov 2026, P8) primeiro a visão leve (sem LLM). Com as cabeças do dono ela decide sozinha. Sem ela
   // pronta (modelos a caminho, desligada) ou sem cabeça nenhuma, tenta a descrição do modelo de visão, como
   // antes; se também não houver, vale o que a leve deu (só a nota de nudez).
-  const modo = modoDaVisao();
-  let leve = null, j = null, r = null;
-  if (modo !== "llm" && modelo.visaoLeve()) {
-    const c = await modelo.classificarImagem(url).catch(() => null);   // serviço fora do ar: segue para o modelo de visão
-    if (c && !c.erro && typeof c.nsfw === "number") leve = c;
-    else if (c?.erro && c.codigo !== "indisponivel") console.warn(`[IMAGEM] visão leve: ${String(c.erro).slice(0, 120)}`);
+  // (24 dez 2026, P10) a escolha saiu daqui para o `olharImagem` (a foto de perfil usa a mesma). antes: no `auto`,
+  // sem a leve pronta, a rota do modelo de visão era chamada mesmo sem modelo nenhum, só para devolver o erro
+  const o = await olharImagem(url);
+  let j = null, r = null;
+  if (o.leve) r = decidirLeve(o.leve, { rigor });
+  else if (o.descricao) { j = o.descricao; r = pontuarDescricao(j.descricao, { riscoModelo: j.riscoModelo, recusou: j.recusou === true }); }
+  else if (o.erro) { console.warn(`[IMAGEM] não analisada: ${o.erro}`); return false; }
+  else {
+    // sem a leve pronta e sem modelo de visão: a imagem não foi vista — um aviso por minuto, sem pessoa nem canal
+    const agora = Date.now();
+    if (agora - ultimoAvisoSemVisao > 60_000) { ultimoAvisoSemVisao = agora; console.warn("[IMAGEM] não analisada: a visão leve não está pronta (modelos a caminho ou indisponível) e não há modelo de visão"); }
+    return false;
   }
-  if (leve && (modo === "leve" || Object.keys(leve.alvos ?? {}).length > 0)) r = decidirLeve(leve, { rigor });
-  else if (modo !== "leve") {
-    const d = await modelo.descreverImagem(url);
-    if (d?.descricao && !d.erro) { j = d; r = pontuarDescricao(j.descricao, { riscoModelo: j.riscoModelo, recusou: j.recusou === true }); }
-    else if (!leve) { console.warn(`[IMAGEM] não analisada: ${String(d?.erro ?? "sem descrição").slice(0, 120)}`); return false; }
-  }
-  if (!r && leve) r = decidirLeve(leve, { rigor });
-  if (!r) return false;
   // (25 nov 2026, P8) antes: uma linha de log por imagem analisada, com o ID de quem enviou. A PRIVACIDADE diz
   // que a imagem que não apita não deixa registro "nem no log": agora só a que apita, e sem pessoa.
   if (!r.alertar) return true;

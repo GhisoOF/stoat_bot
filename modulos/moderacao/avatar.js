@@ -13,6 +13,13 @@
 // à staff do servidor com ✅/❌, sem punir (31 out 2026, P3a, staff; antes: fila do
 // dono). Os nomes antigos (`aoEntrar`, `verificar`…) continuam aqui e levam ao perfil.js (o main.js e os testes os usam).
 //
+// (24 dez 2026, P10) A FOTO passa pela VISÃO LEVE (os classificadores de imagem, sem LLM), a mesma das imagens
+// em mensagem e com a mesma decisão (`decidirLeve` e `rigorDe`, do imagem.js — uma fonte só). E a nota dela SÓ
+// ALERTA a staff, com ✅/❌: não silencia, não expulsa nem bane sozinha (decisão do dono, 23 dez 2026). O que a
+// staff daquele servidor já confirmou (a mesma foto, pelo hash) e a lista de conhecidos seguem como antes: é
+// decisão de gente repetida, não nota de classificador. O modelo de visão (LLM) continua possível para quem
+// configura um (IMAGEM_VISAO=llm, ou o `auto` com MODELO_VISAO e sem a leve): por ali nada mudou.
+//
 // A ação é por servidor (`&automod sentinela avatar acao …`): `alertar`,
 // `silenciar` (padrão: timeout nativo ATÉ TROCAR o que apitou + alerta),
 // `expulsar` ou `banir`. A staff é sempre avisada quando há ação — e o alerta
@@ -25,7 +32,7 @@ import * as db from "../core/db.js";
 import { banir } from "../core/banir.js";
 import { lerDuracao, duracaoTexto } from "../core/duracao.js";
 import { aplicarTimeout, CONFIRMAR_MS, MAX_TIMEOUT_MS } from "./timeout.js";
-import { pontuarDescricao, foraDasAspas } from "./imagem.js";
+import { pontuarDescricao, foraDasAspas, decidirLeve, olharImagem, modoDaVisao } from "./imagem.js";
 import { descreverErro, tipoDoErro } from "../core/erros.js";
 import { canalDaStaff } from "./pertence.js";
 import { PADRAO } from "./certeza.js";
@@ -144,10 +151,33 @@ export function notaDaFoto(descricao, { riscoModelo = false, recusou = false } =
   return { categoria, nota, motivos: [...new Set(op.filter((o) => o[0] === categoria).map((o) => o[2]))], desenho };
 }
 
+// ── (24 dez 2026, P10) A foto pela visão leve ───────────────────────────────
+// A foto vai à visão leve? (o mesmo critério das imagens em mensagem: ligada, e não `IMAGEM_VISAO=llm`)
+export const fotoPelaLeve = () => modoDaVisao() !== "llm" && modelo.visaoLeve();
+// Alguma visão olha a foto: a leve, ou um modelo de visão configurado. Sem nenhuma, só o texto do perfil.
+export const fotoEhVista = () => modelo.temServico() && (fotoPelaLeve() || !!modelo.modeloVisao());
+// O rótulo do classificador → a categoria do caso (as da herança da staff) e o motivo do alerta
+const ORDEM_LEVE = ["sexual", "odio", "gore"];
+const MOTIVO_LEVE = { sexual: "nudez", odio: "símbolo de ódio", gore: "gore" };
+// As notas dos classificadores → o achado do perfil, com o rigor DESTA pessoa NESTE servidor (`rigorDe`).
+// null = a foto não apita neste rigor. A nota (0–1) é só para a staff ver: este achado nunca pune sozinho.
+export function achadoDaLeve(leve, rigor = "alto") {
+  const d = decidirLeve(leve, { rigor });
+  if (!d.alertar) return null;
+  const categoria = ORDEM_LEVE.find((k) => d.categorias.includes(k)) ?? d.categorias[0];
+  return { categoria, nota: Math.round(d.nota * 10) / 100, motivos: d.categorias.map((k) => MOTIVO_LEVE[k] ?? k), notas: d.notas, rigor: d.rigor };
+}
+
 // ── Análise (uma por vez; a mesma foto, uma vez só) ─────────────────────────
 // Num raid entram muitas contas juntas, e a mesma foto vale em vários
 // servidores: o resultado fica guardado por foto por 6 h.
-let analisar = (url) => modelo.descreverImagem(url);
+// (P10) antes: sempre `modelo.descreverImagem` (o modelo de visão). agora: a escolha do imagem.js (`olharImagem`):
+// a leve primeiro → `{ leve }`; o modelo de visão, só se configurado → a resposta dele, como antes
+let analisar = async (url) => {
+  const o = await olharImagem(url);
+  if (o.leve) return { leve: o.leve };
+  return o.descricao ?? { erro: o.erro ?? "a visão leve não está pronta e não há modelo de visão" };
+};
 export function _trocarAnalise(fn) { const antes = analisar; analisar = fn; return antes; }
 
 const CACHE_MS = 6 * 3600_000, FILA_MAX = 30, CACHE_MAX = 2000;
@@ -167,6 +197,13 @@ export function analisarFoto(arquivo, agora = Date.now()) {
   const promessa = fila.then(async () => {
     try {
       const j = await analisar(arquivo.url);
+      // (P10) a visão leve: as notas cruas ficam guardadas por foto; a decisão é por servidor (perfil.js, com o
+      // rigor da pessoa ali). `apitou`/`motivos`: a opinião com o rigor alto, para o `checar` — só alertaria
+      if (j?.leve && typeof j.leve.nsfw === "number") {
+        const a = achadoDaLeve(j.leve, "alto");
+        return { leve: j.leve, descricao: null, apitou: !!a, suspeita: false, motivos: a?.motivos ?? [], nota: a?.nota ?? 0,
+          categoria: a?.categoria ?? null, desenho: false, notas: decidirLeve(j.leve, { rigor: "alto" }).notas };
+      }
       if (j?.erro || !j?.descricao) { console.warn(`[AVATAR] ${arquivo.id}: ${j?.erro ?? "sem descrição"}`); resultados.delete(arquivo.id); return null; }
       const opts = { riscoModelo: !!j.riscoModelo, recusou: j.recusou === true };
       const n = notaDaFoto(j.descricao, opts);
@@ -317,6 +354,10 @@ export function embedDoAlerta(ctx, { userId, origem, achados, feito, acao, L, co
   const i = es ? 2 : en ? 1 : 0;
   const trocou = achados.length === 1 ? CAMPO[achados[0].campo]?.troca?.[i] : null;
   const descricoes = achados.filter((a) => a.descricao).map((a) => `> ${a.descricao.replace(/\n+/g, " ").slice(0, 400)}`);
+  // (24 dez 2026, P10) a foto vista pela visão leve não tem descrição: vão as notas dos classificadores
+  const classificadores = achados.filter((a) => Array.isArray(a.notas) && a.notas.length)
+    .map((a) => `**${es ? "Clasificadores" : en ? "Classifiers" : "Classificadores"}:** ${a.notas.join(" · ").slice(0, 300)}`);
+  const soNotas = classificadores.length > 0 && !descricoes.length;
   return {
     title: pronto(conferir ? (soFotos ? (es ? "🖼️ Foto de perfil para revisar" : en ? "🖼️ Profile picture to check" : "🖼️ Foto de perfil para conferir") : (es ? "🪪 Perfil para revisar" : en ? "🪪 Profile to check" : "🪪 Perfil para conferir"))
       : soFotos ? (es ? "🖼️ Foto de perfil inapropiada" : en ? "🖼️ Inappropriate profile picture" : "🖼️ Foto de perfil imprópria")
@@ -328,9 +369,12 @@ export function embedDoAlerta(ctx, { userId, origem, achados, feito, acao, L, co
           : (es ? "acaba de entrar" : en ? "just joined" : "acabou de entrar")}`,
       `**${es ? "Señales" : en ? "Signals" : "Sinais"}:** ${sinaisDe(achados, L)}`,
       `**${es ? "Acción" : en ? "Action" : "Ação"}:** ${feito}`,
+      ...classificadores,
       ...(descricoes.length ? ["", ...descricoes] : []),
       "",
-      temImagem
+      temImagem && soNotas
+        ? (es ? "**La foto NO se vuelve a publicar aquí.** Es la nota de un clasificador automático, sin descripción — revisa el perfil." : en ? "**The picture is NOT reposted here.** It's an automatic classifier's score, with no description — check the profile." : "**A foto NÃO é repostada aqui.** É a nota de um classificador automático, sem descrição — confira o perfil.")
+        : temImagem
         ? (es ? "**La foto NO se vuelve a publicar aquí.** Es la descripción de un modelo — revisa el perfil." : en ? "**The picture is NOT reposted here.** It's a model's description — check the profile." : "**A foto NÃO é repostada aqui.** É a descrição de um modelo — confira o perfil.")
         : (es ? "**El texto del perfil NO se vuelve a publicar aquí** — revisa el perfil." : en ? "**The profile text is NOT reposted here** — check the profile." : "**O texto do perfil NÃO é repostado aqui** — confira o perfil."),
       !conferir && acao !== "banir" ? (es ? `\`${citar("automod.sentinela.liberar", "es", P)} ${userId}\` · \`${citar("automod.sentinela.banir", "es", P)} ${userId}\`` : en ? `\`${citarInterno("automod.sentinela.liberar", P)} ${userId}\` · \`${citarInterno("automod.sentinela.banir", P)} ${userId}\`` : `\`${citarInterno("automod.sentinela.liberar", P)} ${userId}\` · \`${citarInterno("automod.sentinela.banir", P)} ${userId}\``) : null,

@@ -460,7 +460,7 @@ export async function cmdAutomod(message, args, ctx) {
     const ok = (pt, en, es) => linha(COR.sucesso, `🛡️ ${pt}`, `🛡️ ${en}`, `🛡️ ${es}`);
     if (!op || op === "status" || op === "config") {
       return sendEmbed(canal, { title: `🛡️ ${T("Temas proibidos", "Forbidden topics", "Temas prohibidos")} ${mod.enabled ? "🟢" : "🔴"}`, colour: COR.mod, description: [
-        `${T("Sensibilidade", "Sensitivity", "Sensibilidad")} \`${nomeSens(sensAtual, l)}\` (${assuntos.limiarDoAssunto(mod)}/10) · ${T("IA", "AI", "IA")} ${mod.ia === false ? "🔴" : "🟢"}`,
+        `${T("Sensibilidade", "Sensitivity", "Sensibilidad")} \`${nomeSens(sensAtual, l)}\` (${assuntos.limiarDoAssunto(mod)}/10) · ${assuntos.temJuiz() ? `${T("IA", "AI", "IA")} ${mod.ia === false ? "🔴" : "🟢"}` : T("sem LLM: a nota decide", "no LLM: the score decides", "sin LLM: la nota decide")}`,
         ...assuntos.NOMES_TEMAS.map((t) => {
           const ac = assuntos.acaoDoTema(mod, t), extras = (mod.termos[t] ?? []).length;
           return `${assuntos.TEMAS[t].emoji} \`${nomeTema(t, l)}\` — \`${nomeAcaoTema(ac, l)}\`${extras ? ` · +${extras}` : ""}`;
@@ -483,6 +483,8 @@ export async function cmdAutomod(message, args, ctx) {
       const v = a[1]?.toLowerCase();
       if (v !== "on" && v !== "off") return erroUso("Use `on` ou `off`", "Use `on` or `off`", "Usa `on` u `off`");
       mod.ia = v === "on"; salvarConfig();
+      // (24 dez 2026, P10) sem modelo de linguagem no bot (o padrão), o `ia on` não tem o que ligar: a resposta diz
+      if (mod.ia && !assuntos.temJuiz()) return linha(COR.aviso, "⚠️ Este bot roda sem modelo de linguagem: a nota decide sozinha.", "⚠️ This bot runs without a language model: the score decides alone.", "⚠️ Este bot funciona sin modelo de lenguaje: la nota decide sola.");
       return onOff(mod.ia, ["IA dos temas", "topics AI", "IA de los temas"]);
     }
     if (op === "test" || op === "testar" || op === "teste") {
@@ -490,7 +492,7 @@ export async function cmdAutomod(message, args, ctx) {
       if (!texto) return erroUso("Testar o quê?", "Test what?", "¿Probar qué?");
       const notas = assuntos.analisarAssuntos(texto, mod, { canalId: message.channelId, autor: message.authorId, todos: true });
       // (31 out 2026, P3a) ⚠️ = iria ao juiz: o tema ligado aqui, ou qualquer tema com sinal de ataque (com a IA ligada)
-      const vaiAoJuiz = (n) => n.passou && (assuntos.acaoDoTema(mod, n.tema) !== "off" || (mod.ia !== false && assuntos.temAtaque(n.sinais)));
+      const vaiAoJuiz = (n) => n.passou && (assuntos.acaoDoTema(mod, n.tema) !== "off" || (!assuntos.semJuizPara(mod) && assuntos.temAtaque(n.sinais)));
       return linha(COR.mod, ...[0, 1, 2].map((i) => notas.map((n) => `${assuntos.TEMAS[n.tema].emoji} \`${nomeTema(n.tema, ["pt", "en", "es"][i])}\` — **${n.nota}/10**${vaiAoJuiz(n) ? " ⚠️" : ""}${n.sinais?.length ? ` · ${n.sinais.slice(0, 6).join(", ")}` : ""}`).join("\n")));
     }
     if (["liberar", "allow", "vigiar", "watch"].includes(op)) {
@@ -530,9 +532,9 @@ export async function cmdAutomod(message, args, ctx) {
       const acao = avatar.acaoDoAvatar(mod);
       const julgados = julgadosPelaStaff("perfil-");
       return linha(COR.mod,
-        `🖼️ Perfil ${mod.enabled === true ? "🟢" : "🔴"} · \`${nomeAcaoAvatar(acao, "pt")}\`${acao === "silenciar" ? " até trocar" : ""}${avatar.temVisao() ? "" : " · ⚠️ sem visão (só o texto)"}${julgados ? `\n${julgados[0]}` : ""}`,
-        `🖼️ Profile ${mod.enabled === true ? "🟢" : "🔴"} · \`${nomeAcaoAvatar(acao, "en")}\`${acao === "silenciar" ? " until changed" : ""}${avatar.temVisao() ? "" : " · ⚠️ no vision (text only)"}${julgados ? `\n${julgados[1]}` : ""}`,
-        `🖼️ Perfil ${mod.enabled === true ? "🟢" : "🔴"} · \`${nomeAcaoAvatar(acao, "es")}\`${acao === "silenciar" ? " hasta que cambie" : ""}${avatar.temVisao() ? "" : " · ⚠️ sin visión (solo el texto)"}${julgados ? `\n${julgados[2]}` : ""}`);
+        `🖼️ Perfil ${mod.enabled === true ? "🟢" : "🔴"} · \`${nomeAcaoAvatar(acao, "pt")}\`${acao === "silenciar" ? " até trocar" : ""}${avatar.fotoEhVista() ? (avatar.fotoPelaLeve() ? " · a foto só alerta a staff" : "") : " · ⚠️ sem visão (só o texto)"}${julgados ? `\n${julgados[0]}` : ""}`,
+        `🖼️ Profile ${mod.enabled === true ? "🟢" : "🔴"} · \`${nomeAcaoAvatar(acao, "en")}\`${acao === "silenciar" ? " until changed" : ""}${avatar.fotoEhVista() ? (avatar.fotoPelaLeve() ? " · the picture only alerts the staff" : "") : " · ⚠️ no vision (text only)"}${julgados ? `\n${julgados[1]}` : ""}`,
+        `🖼️ Perfil ${mod.enabled === true ? "🟢" : "🔴"} · \`${nomeAcaoAvatar(acao, "es")}\`${acao === "silenciar" ? " hasta que cambie" : ""}${avatar.fotoEhVista() ? (avatar.fotoPelaLeve() ? " · la foto solo avisa al staff" : "") : " · ⚠️ sin visión (solo el texto)"}${julgados ? `\n${julgados[2]}` : ""}`);
     }
     if (op === "on" || op === "off") { mod.enabled = op === "on"; salvarConfig(); return onOff(op === "on", ["perfil", "profile", "perfil"]); }
     if (op === "acao" || op === "ação" || op === "action") {
@@ -555,11 +557,15 @@ export async function cmdAutomod(message, args, ctx) {
       const user = membro?.user ?? await ctx.client?.users?.fetch?.(uid).catch(() => null);
       const arq = avatar.arquivoDe(membro?.avatar) ?? avatar.arquivoDe(user?.avatar);
       if (!arq) return linha(COR.mod, `🖼️ <@${uid}> não tem foto.`, `🖼️ <@${uid}> has no picture.`, `🖼️ <@${uid}> no tiene foto.`);
-      if (!avatar.temVisao()) return linha(COR.aviso, "⚠️ Sem o modelo de visão.", "⚠️ No vision model.", "⚠️ Sin modelo de visión.");
+      // (24 dez 2026, P10) antes: "Sem o modelo de visão" / "O modelo de visão não respondeu" (a foto era só do LLM).
+      // agora: a foto é da visão leve — os textos falam da visão de imagens, qualquer que seja
+      if (!avatar.fotoEhVista()) return linha(COR.aviso, "⚠️ Sem visão de imagens.", "⚠️ No image vision.", "⚠️ Sin visión de imágenes.");
       const r = await avatar.analisarFoto(arq);
-      if (!r) return linha(COR.aviso, "⚠️ O modelo de visão não respondeu.", "⚠️ The vision model didn't answer.", "⚠️ El modelo de visión no respondió.");
+      if (!r) return linha(COR.aviso, "⚠️ A visão de imagens não respondeu.", "⚠️ The image vision didn't answer.", "⚠️ La visión de imágenes no respondió.");
       const res = r.apitou ? T(`🖼️ Apitaria: ${r.motivos.join(", ")}`, `🖼️ Would flag: ${r.motivos.join(", ")}`, `🖼️ Saltaría: ${r.motivos.join(", ")}`) : T("🖼️ Passaria.", "🖼️ Would pass.", "🖼️ Pasaría.");
-      return sendEmbed(canal, { description: `<@${uid}> — ${res}\n> ${r.descricao.replace(/\n+/g, " ").slice(0, 400)}`, colour: r.apitou ? COR.aviso : COR.sucesso });
+      // (24 dez 2026, P10) a visão leve não descreve: vão as notas dos classificadores (e o que apita só alerta a staff)
+      const detalhe = r.descricao ? r.descricao.replace(/\n+/g, " ").slice(0, 400) : (r.notas ?? []).join(" · ").slice(0, 400) || "—";
+      return sendEmbed(canal, { description: `<@${uid}> — ${res}\n> ${detalhe}`, colour: r.apitou ? COR.aviso : COR.sucesso });
     }
     return erroUso("Use `on`, `off`, `acao`, `tempo` ou `checar`", "Use `on`, `off`, `action`, `time` or `check`", "Usa `on`, `off`, `action`, `time` o `check`");
   }

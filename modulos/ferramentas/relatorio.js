@@ -62,6 +62,10 @@ export function evento(serverId, tipo, titulo, t = Date.now()) {
   // servidor que não aderiu nem é do dono: nem é gravado
   const e = filtrarEvento({ serverId, tipo, titulo: limparTitulo(titulo) });
   if (!e) return;
+  // (24 dez 2026, P10) antes: o bot que encerrava sem nunca ter conectado (SIGTERM no boot, antes de o banco abrir)
+  // anotava o "desligar" num banco nulo e o log ganhava `[RELATORIO] Cannot read properties of null (reading
+  // 'prepare')`. agora: sem banco aberto não há onde anotar — o evento é descartado, calado
+  if (!db.bancoAberto()) return;
   try { db.registrarEventoRelatorio(t, serverId, tipo, e.titulo); }
   catch (err) { if (tipo !== "erro") registrarErro("RELATORIO", err); }   // relatório nunca derruba nada (e erro de erro não vira laço)
 }

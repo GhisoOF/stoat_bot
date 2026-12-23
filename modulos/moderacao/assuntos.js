@@ -39,6 +39,14 @@
 // neste servidor: caso parecido herda (`herdado`) e o limiar da faixa alta é o do
 // servidor (calibrado pelos vereditos dela), senão o global. Nada disso é
 // configurável à mão. (24 nov 2026, P8) A amostra do dono saiu: nenhum caso é registrado para ele.
+//
+// (24 dez 2026, P10) SEM MODELO DE LINGUAGEM por padrão. O juiz (LLM) virou opcional: só existe para quem
+// configura um modelo de propósito. Sem ele — o caso comum —, a NOTA decide sozinha, pelo caminho que já
+// era o do `ia off`: a nota PRÓPRIA da mensagem acima do corte da certeza alta (o limiar do servidor mais
+// MARGEM_SEM_IA: 6,5 no padrão) segue a ação que a staff deu ao tema; entre o limiar da sensibilidade e
+// esse corte, a staff recebe o alerta com ✅/❌ e ninguém é punido; o texto (ou o canal) rindo é zoeira.
+// Antes: com `ia on` (o padrão) e sem juiz, a mensagem que passava do limiar ficava "sem veredito" e o
+// tema ligado não fazia nada, calado. O ataque em tema DESLIGADO continua precisando do juiz.
 
 import * as log from "../core/log.js";
 import { registrarErro } from "../core/erros.js";
@@ -378,6 +386,11 @@ export function comoDado(texto, max = 300) {
 // ── O juiz: o modelo pequeno, em JSON, sem raciocínio ───────────────────────
 let avaliarLLM = null;
 export function configurar({ avaliar }) { avaliarLLM = avaliar; }
+// (P10) Há juiz? Só quando alguém configurou um modelo de linguagem (o main.js liga). O painel e o `test`
+// dizem a verdade com isto: sem juiz, o `ia on` do servidor não tem o que ligar.
+export const temJuiz = () => typeof avaliarLLM === "function";
+// A nota decide sozinha neste servidor: a staff pediu (`ia off`) ou não há juiz nenhum
+export const semJuizPara = (cfg) => cfg?.ia === false || !temJuiz();
 
 // (31 out 2026, P3a) o modelo CLASSIFICA em quatro categorias (antes: só
 // "discussão sim/não"). Os exemplos de zoeira são os casos que o dono relatou.
@@ -591,7 +604,9 @@ export async function verificar({ ctx, server, canal, message, userId, aplicarPu
     .map((n) => ({ ...n, ligado: acaoDoTema(cfg, n.tema) !== "off" }));
   // (sem o modelo, `ia off`, só os temas ligados: o ataque em tema desligado
   // precisa do juiz — a palavra "burro" sozinha não diz quem foi ofendido)
-  const semIA = cfg.ia === false;
+  // (24 dez 2026, P10) antes: só o `ia off` da staff. agora: também quando não há juiz nenhum (o padrão,
+  // sem modelo de linguagem) — a nota decide, em vez de a mensagem ficar "sem veredito" e nada acontecer
+  const semIA = semJuizPara(cfg);
   const passaram = notas.filter((n) => n.passou && (n.ligado || (!semIA && temAtaque(n.sinais))));
   if (!passaram.length) return null;
   // o tema que a staff ligou vem antes; entre eles, o de ação mais forte (uma

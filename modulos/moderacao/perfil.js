@@ -15,6 +15,9 @@
 // alta → age (o padrão: silenciar ATÉ TROCAR); média/baixa → (31 out 2026, P3a, staff)
 // alerta à STAFF do servidor com ✅/❌ (casos-staff.js), sem punir — antes ia à fila do
 // dono. O que a staff DESTE servidor já julgou (✅/❌) vale antes da nota, só aqui.
+// (24 dez 2026, P10) A imagem do perfil passa pela VISÃO LEVE (sem LLM), com o rigor da pessoa em cada servidor
+// (`comVisaoLeve`), e a nota dela só ALERTA a staff (✅/❌) — nunca silencia sozinha. O modelo de visão (LLM)
+// continua possível para quem configura um; por ele, nada mudou. O texto do perfil segue como estava.
 // (24 nov 2026, P8 — notificação do Stoat) DESLIGADO por padrão: o perfil só é lido no servidor cuja staff
 // ligou o módulo (`ligado`). Nada do perfil vai ao dono do bot — a amostra saiu; ele vê só a contagem
 // (contadores.js: punidas, alertadas). O perfil que não apitou não deixa registro nenhum.
@@ -30,6 +33,7 @@
 
 import { analisarConteudo } from "./scorecard.js";
 import * as av from "./avatar.js";
+import { rigorDe } from "./imagem.js";   // (P10) o mesmo rigor das imagens em mensagem
 import * as cz from "./certeza.js";
 import { detectarArte, conhecido as arteConhecida, idiomaDoTexto } from "./arte-texto.js";
 import { parecido, hashUtil, sha256 } from "./hash.js";
@@ -195,6 +199,9 @@ export async function avaliarImagem(campo, valor) {
   // 2. o modelo de visão
   const r = await av.analisarFoto(arquivo);
   if (!r) return { achado: null, falhou: true, consultas, evidencia };
+  // (24 dez 2026, P10) a visão leve: as notas seguem cruas — o achado sai por servidor (`comVisaoLeve`), com o
+  // rigor da pessoa ali, como nas imagens em mensagem
+  if (r.leve) return { achado: null, leve: r.leve, consultas, evidencia };
   const comTrecho = { ...evidencia, trecho: String(r.descricao ?? "").slice(0, 300) };
   if (!r.categoria) return { achado: null, consultas, evidencia: comTrecho };
   return {
@@ -207,7 +214,7 @@ export async function avaliarImagem(campo, valor) {
 // não deu para analisar (imagem sem o modelo de visão, ou a análise falhou) — "não sei".
 // `consultas`: por parte, o que perguntar à herança de cada servidor.
 export async function avaliarValores(valores) {
-  const achados = [], incertos = [], consultas = [];
+  const achados = [], incertos = [], consultas = [], leves = [];
   for (const [campo, valor] of Object.entries(valores ?? {})) {
     if (vazio(valor)) continue;   // apagou a parte: limpa
     let r = null;
@@ -216,12 +223,29 @@ export async function avaliarValores(valores) {
     else continue;
     if (r?.falhou) incertos.push(campo);
     if (r?.achado) achados.push(r.achado);
+    if (r?.leve) leves.push({ campo, leve: r.leve, evidencia: r.evidencia ?? {} });   // (P10)
     if (r?.consultas?.length) {
       const tipo = CAMPOS_IMAGEM.includes(campo) ? "perfil-imagem" : "perfil-texto";
       consultas.push({ campo, tipo, lista: r.consultas, evidencia: r.achado?.evidencia ?? r.evidencia ?? {} });
     }
   }
-  return { achados, incertos, consultas };
+  return { achados, incertos, consultas, leves };
+}
+
+// (24 dez 2026, P10) As fotos vistas pela visão leve viram achados DESTE servidor: o rigor é o da pessoa aqui
+// (conta nova, recém-chegado → limiares de confirmação; quem já tem tempo de casa → só o limiar "sozinho"), a
+// mesma conta das imagens em mensagem. `soAlerta`: a nota do classificador nunca pune sozinha.
+function comVisaoLeve(aval, { ctx, server, userId, member = null }) {
+  if (!aval?.leves?.length) return aval;
+  const rigor = rigorDe(ctx?.config, server.id, userId, member?.joinedAt ?? null);
+  const achados = [...(aval.achados ?? [])];
+  for (const l of aval.leves) {
+    const a = av.achadoDaLeve(l.leve, rigor);
+    if (!a) continue;
+    achados.push({ campo: l.campo, tipo: "perfil-imagem", categoria: a.categoria, nota: a.nota, motivos: a.motivos, notas: a.notas,
+      soAlerta: true, herdado: null, evidencia: { ...l.evidencia, trecho: a.notas.join(" · ").slice(0, 300) } });
+  }
+  return { ...aval, achados };
 }
 
 // A herança DESTE servidor (o que a staff dele já julgou): o ✅ vale antes do ❌
@@ -284,18 +308,23 @@ async function alertarDuvida({ ctx, server, userId, origem, d, L }, agora = Date
 // apagada — conta como "trocou" para devolver a voz). Devolve o que fez.
 // `limpas`: partes que a staff deste servidor disse (❌) que não são violação, com o mesmo
 // conteúdo de agora (ver `decisaoDaStaff`) — contam como trocadas e limpas.
-export async function aplicarNoServidor({ ctx, server, userId, aval: avalBruta, valores, origem, limpas = null }) {
+export async function aplicarNoServidor({ ctx, server, userId, aval: avalBruta, valores, origem, limpas = null, member = null }) {
   const L = idiomaDe(ctx);
-  const herdada = await comHeranca(avalBruta, server.id);
+  const herdada = await comHeranca(comVisaoLeve(avalBruta, { ctx, server, userId, member }), server.id);
   const aval = limpas?.size ? {
     achados: herdada.achados.filter((a) => !limpas.has(a.campo)),
     incertos: herdada.incertos.filter((c) => !limpas.has(c)),
   } : herdada;
   const decididos = [];
   for (const a of aval?.achados ?? []) {
+    // (24 dez 2026, P10) `soAlerta` (a foto vista pela visão leve): a nota nunca chega à certeza alta nem pune —
+    // vai à staff com ✅/❌. Só o que a staff DAQUI já confirmou (a mesma foto) age, como qualquer herdado.
+    const soAlerta = a.soAlerta === true && a.herdado !== "certo";
     const certeza = a.conhecido || a.herdado === "certo" ? "alta"
-      : cz.certezaDe(a.nota, await cz.limiarAlta(a.categoria, cz.PADRAO.alta, server.id));
-    const decisao = cz.decidir({ certeza, herdado: a.conhecido ? null : a.herdado, punivel: PUNIVEIS.has(categoriaBase(a.categoria)) || !!a.conhecido });
+      : soAlerta ? (a.nota >= cz.PADRAO.media ? "media" : "baixa")
+        : cz.certezaDe(a.nota, await cz.limiarAlta(a.categoria, cz.PADRAO.alta, server.id));
+    const decisao = soAlerta ? "staff"
+      : cz.decidir({ certeza, herdado: a.conhecido ? null : a.herdado, punivel: PUNIVEIS.has(categoriaBase(a.categoria)) || !!a.conhecido });
     decididos.push({ ...a, certeza, decisao });
   }
   const punir = decididos.filter((d) => d.decisao === "punir");
@@ -370,7 +399,7 @@ export async function verificarPerfil({ ctx, server, userId, member = null, user
   if (!ligado(ctx?.config) || !server || !userId) return null;
   if (av.isento(ctx, server, userId, member, user)) return null;
   const aval = await avaliarValores(valores);
-  return aplicarNoServidor({ ctx, server, userId, aval, valores, origem });
+  return aplicarNoServidor({ ctx, server, userId, aval, valores, origem, member });
 }
 
 // A mesma troca em todo servidor do bot onde a pessoa está — pelo cache de
@@ -392,7 +421,7 @@ async function alvosDe({ user, userId, client, criarContexto }) {
     if (!member) continue;   // não está no cache deste servidor (nem silenciada ali): não é checado aqui
     const ctx = criarContexto(server.id);
     if (!ligado(ctx?.config) || av.isento(ctx, server, userId, member, user)) continue;
-    alvos.push({ server, ctx });
+    alvos.push({ server, ctx, member });
   }
   return alvos;
 }
@@ -401,7 +430,7 @@ async function checarEmTodos({ user, userId, valores, client, criarContexto, ori
   if (!alvos.length) return [];
   const aval = await avaliarValores(valores);
   const feitos = [];
-  for (const { server, ctx } of alvos) feitos.push(await aplicarNoServidor({ ctx, server, userId, aval, valores, origem, limpas }));
+  for (const { server, ctx, member = null } of alvos) feitos.push(await aplicarNoServidor({ ctx, server, userId, aval, valores, origem, limpas, member }));
   return feitos;
 }
 

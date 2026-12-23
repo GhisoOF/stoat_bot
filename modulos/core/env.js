@@ -20,6 +20,12 @@
 // como sinônimo do LLM_MODEL, e o LLM_MODEL_MODERACAO (moderação de imagem) do
 // LLM_MODEL_VISAO (o boot avisa no log; nada quebra).
 //
+// (24 dez 2026, P10) O modelo de linguagem (LLM) é OPCIONAL e fica DESLIGADO por padrão: a moderação
+// roda sem ele (os temas pela nota, as imagens e a foto de perfil pela visão leve). No modo local ele só
+// sobe para quem pede um modelo de propósito — MODELO, MODELO_MODERACAO ou MODELO_VISAO (`llmLocalPedidoPor`);
+// fora dele, para quem aponta o LLM_URL. Antes: IA_MODO=local bastava, e sem MODELO o boot baixava o
+// MODELO_LOCAL_PADRAO (~2 GB) e subia o llama-swap.
+//
 // Os nomes internos continuam valendo e têm prioridade se definidos.
 
 const e = process.env;
@@ -230,13 +236,31 @@ export function avisosDoEnv() {
 
 // Modelo padrão do modo local: pequeno o bastante para CPU, bom o bastante
 // para julgar. Formato -hf do llama.cpp: usuario/repositorio:quantizacao.
+// (P10) Só vale como o JUIZ de quem pediu algum modelo (ex.: só o MODELO_VISAO): sem pedido nenhum, nada sobe.
 export const MODELO_LOCAL_PADRAO = "bartowski/Qwen2.5-3B-Instruct-GGUF:Q4_K_M";
+
+// (24 dez 2026, P10) As variáveis que PEDEM o modelo de linguagem no modo local. Vazias (o padrão): o
+// llama-swap não sobe, nada é baixado e o LLM_URL não é preenchido — a moderação roda sem LLM.
+export const VARIAVEIS_DO_LLM_LOCAL = Object.freeze(["MODELO", "MODELO_MODERACAO", "MODELO_VISAO", "LLM_MODEL_VISAO"]);
+export const llmLocalPedidoPor = (env = e) => VARIAVEIS_DO_LLM_LOCAL.filter((k) => String(env[k] ?? "").trim());
+const urlLocalDoLLM = () => `http://127.0.0.1:${numeroDoEnv("LLAMA_PORTA")}`;
+// Quem ligou o LLM neste boot: só os NOMES das variáveis (nunca o valor), para o log do boot e o `&debug`.
+// Vazio = a moderação roda sem modelo de linguagem. (O LLM_URL que o próprio boot preencheu não conta.)
+export function llmLigadoPor(env = e) {
+  if (!iaLigada()) return [];
+  const nomes = modoIA() === "local" ? llmLocalPedidoPor(env) : [];
+  const url = String(env.LLM_URL ?? "").trim().replace(/\/$/, "");
+  if (url && !(nomes.length && url === urlLocalDoLLM())) nomes.push("LLM_URL");
+  return nomes;
+}
 
 if (iaLigada()) {
   if (modoIA() === "local") {
     // O llama-server embutido (iniciar.js) escuta em LLAMA_PORTA (8082) — (P7) a mesma porta para quem
     // sobe e para quem chama: antes LLAMA_PORTA=18082 mudava o serviço e o bot seguia chamando a 8082
-    if (!e.LLM_URL) e.LLM_URL = `http://127.0.0.1:${numeroDoEnv("LLAMA_PORTA")}`;
+    // (P10) antes: sempre. agora: só quando um modelo foi pedido — sem isso não há servidor de modelos
+    // para chamar, e o bot sabe (modelo.temJuiz) que roda sem LLM
+    if (!e.LLM_URL && llmLocalPedidoPor().length) e.LLM_URL = urlLocalDoLLM();
   }
   // A visão (a rota /moderar-imagem do ia-servico) só existe quando LLM_MODEL_VISAO existe
   // (no modo local com llama-swap o iniciar.js já define "visao").

@@ -35,6 +35,8 @@ export function resumo(valores) {
 
 // ── processos ───────────────────────────────────────────────────────────────
 // Que processo é qual, pelo comando (sem depender de `ps`, que a imagem slim pode não ter)
+// (P10) A partir de quanto o processo do LLM conta como "com modelo carregado" (MB de RAM, no pico da janela)
+export const LLM_CARREGADO_MB = 200;
 export function papelDe(cmd) {
   const c = String(cmd);
   if (/benchmark\.mjs/.test(c)) return null;                    // a própria medição não entra
@@ -305,8 +307,18 @@ export function relatorio({ host = {}, stats = [], amostras = [], logs = null, d
   const ramTotal = host.ramMb ?? m.ramTotalMb;
   const notas = [];
   if (ramPico && ramTotal) notas.push(`O contêiner chegou a ${arred(ramPico, 0)} MB, ${arred(100 * ramPico / ramTotal, 0)}% da RAM da máquina.${ramPico > 900 ? " Não cabe numa VPS de 1 GB do jeito que está." : " Cabe numa máquina de 1 GB."}`);
+  // (24 dez 2026, P10) antes: a frase "é o que mais pesa" saía sempre que havia processo de LLM — até com o llama-swap
+  // parado, de 34 MB, ao lado de um bot de 156 MB. agora: só se ele for de fato o MAIOR processo da janela e estiver
+  // com um modelo CARREGADO (o llama-swap sozinho fica em dezenas de MB; um modelo carregado, em centenas ou milhares)
   const llm = porPapel.get("modelo de linguagem (LLM)");
-  if (llm) notas.push(`O modelo de linguagem (LLM) sozinho usa até ${arred(resumo(llm.rss).max, 0)} MB: é o que mais pesa e o primeiro a sair para rodar em máquina pequena.`);
+  if (llm) {
+    const picoLlm = resumo(llm.rss).max;
+    const maiorDosOutros = Math.max(0, ...[...porPapel.entries()].filter(([papel]) => papel !== "modelo de linguagem (LLM)").map(([, r]) => resumo(r.rss).max));
+    const carregado = picoLlm >= LLM_CARREGADO_MB;
+    if (carregado && picoLlm > maiorDosOutros) notas.push(`O modelo de linguagem (LLM) sozinho usa até ${arred(picoLlm, 0)} MB: é o que mais pesa e o primeiro a sair para rodar em máquina pequena.`);
+    else if (carregado) notas.push(`O modelo de linguagem (LLM) usa até ${arred(picoLlm, 0)} MB, mas não é o maior processo desta janela.`);
+    else notas.push(`O processo do modelo de linguagem (LLM) aparece com ${arred(picoLlm, 0)} MB: está de pé sem modelo carregado nesta janela, então não é ele que pesa.`);
+  } else if (amostras.length) notas.push("Nenhum processo de modelo de linguagem (LLM) nesta janela: a moderação rodou sem LLM.");
   if (logs?.totalErros) notas.push(`Há ${logs.totalErros} linha(s) de erro: comece pela mais repetida da seção 3.`);
   if (logs && logs.aberturasDoBanco > 1) notas.push("O bot reiniciou durante a janela: veja se foi atualização ou queda.");
   if (host.oom === "sim") notas.push("O contêiner já foi morto por falta de memória: a RAM é o limite desta máquina.");

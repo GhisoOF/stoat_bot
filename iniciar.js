@@ -5,7 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 import "dotenv/config";   // (P7) fora do Docker, o iniciar.js validava e decidia sem o .env que o main.js lê
-import { iaLigada, modoIA, numero, numeroDoEnv, ligado, problemasDoEnv, avisosDoEnv, urlPadraoDaIA, urlPadraoDaVoz, MODELO_LOCAL_PADRAO } from "./modulos/core/env.js";
+import { iaLigada, modoIA, numero, numeroDoEnv, ligado, problemasDoEnv, avisosDoEnv, urlPadraoDaIA, urlPadraoDaVoz, MODELO_LOCAL_PADRAO, llmLocalPedidoPor, llmLigadoPor } from "./modulos/core/env.js";
 import { avisoSemTrava } from "./modulos/core/modelos-sem-trava.js";
 import { montarConfigSwap, flagsDoLlama, modeloValido } from "./modulos/core/llama-swap-config.js";
 
@@ -94,8 +94,12 @@ export function problemasDoBoot() {
 // e a VISÃO das imagens (MODELO_VISAO, opcional). Os nomes são o que o bot pede ao
 // llama-swap ("moderacao", "visao"); com o llama-server direto (sem llama-swap na
 // imagem) só existe um modelo — o juiz — e não há visão.
+// (24 dez 2026, P10) null também quando NENHUM modelo foi pedido (MODELO, MODELO_MODERACAO, MODELO_VISAO
+// vazios — o padrão): a moderação roda sem modelo de linguagem, o llama-swap não sobe e nada é baixado.
+// Antes: IA_MODO=local sozinho já subia o juiz padrão (MODELO_LOCAL_PADRAO).
 export function planoDaIA(env = process.env, { swapBin = SWAP_BIN, existe = existsSync } = {}) {
   if (!iaLigada() || modoIA() !== "local") return null;
+  if (!llmLocalPedidoPor(env).length) return null;
   const juiz = (env.MODELO_MODERACAO || "").trim() || env.MODELO || MODELO_LOCAL_PADRAO;
   const visao = env.MODELO_VISAO || env.LLM_MODEL_VISAO || null;
   const temSwap = existe(swapBin);
@@ -310,6 +314,12 @@ if (PRINCIPAL) {
   //      quando o llama-swap subir);
   //   4. sempre o llama-swap (com o TTL de verdade), mesmo com um modelo só; o
   //      llama-server direto só quando a imagem não tem o llama-swap.
+  // (24 dez 2026, P10) o log diz se há modelo de linguagem e QUEM o ligou (só o nome da variável): uma
+  // variável esquecida na stack religa o LLM, e sem esta linha ninguém via por quê
+  const ligadoPor = llmLigadoPor();
+  console.info(ligadoPor.length
+    ? `[INICIAR] modelo de linguagem (LLM) LIGADO por: ${ligadoPor.join(", ")} — tire do .env (ou da stack) para a moderação rodar sem LLM`
+    : "[INICIAR] moderação sem modelo de linguagem (LLM): o llama-swap não sobe e nenhum modelo de linguagem é baixado");
   const plano = planoDaIA();
   if (plano) {
     process.env.LLM_MODEL_JUIZ = plano.nomes.juiz;

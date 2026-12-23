@@ -1772,7 +1772,12 @@ await t("IA da moderação: a linha diz o que está ligado (juiz, visão); a ger
     for (const k of VARS) delete process.env[k];
     process.env.IMAGEM = "1";   // a variável velha não liga nada
     let d = await desc();
-    assert.match(d, /🔴 \*\*IA da moderação\*\* — desligada/);
+    // (24 dez 2026, P10) antes: sem juiz e sem visão, "desligada". agora: a IA ligada sem modelo de linguagem diz isso;
+    // "desligada" é só com IA=0
+    assert.match(d, /🔴 \*\*IA da moderação\*\* — sem modelo de linguagem \(LLM\)$/m);
+    process.env.IA = "0";
+    assert.match(await desc(), /🔴 \*\*IA da moderação\*\* — desligada$/m);
+    delete process.env.IA;
     assert.doesNotMatch(d, /geração de imagens|habilitada aqui/);
     process.env.LLM_URL = "http://llm.teste";
     d = await desc();
@@ -11046,6 +11051,9 @@ const __m1 = await import("node:fs"); const fs = __m1.default;
 process.env.IA = "1";
 // (31 out 2026) o modo online saiu: os nomes vêm como o iniciar.js os define no modo local
 process.env.IA_MODO = "local"; process.env.LLM_MODEL = "grande/conversa"; process.env.LLM_MODEL_JUIZ = "pequeno/juiz";
+// (24 dez 2026, P10) antes: IA_MODO=local bastava para haver servidor de modelos (LLM_URL). agora: o LLM é opcional e
+// só existe para quem pede um modelo — a suíte prova o juiz, então pede um
+process.env.MODELO = "pequeno/juiz:Q4";
 delete process.env.LLM_MODEL_DECISAO; delete process.env.LLM_MODEL_LEVE;
 process.env.BOT_TOKEN = "tok";
 process.env.DB_PATH = "/tmp/isc16.db"; process.env.CONFIG_PATH = "/tmp/isc16.json";
@@ -12946,10 +12954,20 @@ await t("`&log` em inglês mostra o nome do evento em inglês (antes: **mensagen
 });
 await t("painel dos assuntos em inglês: **AI:** (antes: **IA:**)", async () => {
   // (31 out 2026, P2) o painel encolheu (R1): a IA numa marca da linha da sensibilidade
+  // (24 dez 2026, P10) antes: "· AI 🟢" sempre que a staff não tinha dado `ia off` — mesmo sem juiz nenhum. agora: sem
+  // modelo de linguagem (o padrão) o painel diz que a nota decide; com o juiz configurado, a marca da IA volta
   const p = await comando("en", "&automod sentinel topics");
-  assert.match(p, /\nSensitivity `medium` \(4\.5\/10\) · AI 🟢\n/);
+  assert.match(p, /\nSensitivity `medium` \(4\.5\/10\) · no LLM: the score decides\n/);
   assert.ok(!/\bIA\b|politica|religiao|drogas/.test(p), p);
-  assert.match(await comando("pt", "&automod sentinela assuntos"), /\nSensibilidade `media` \(4\.5\/10\) · IA 🟢\n/);
+  assert.match(await comando("pt", "&automod sentinela assuntos"), /\nSensibilidade `media` \(4\.5\/10\) · sem LLM: a nota decide\n/);
+  const assuntosP10 = await import("./modulos/moderacao/assuntos.js");
+  assuntosP10.configurar({ avaliar: async () => '{"categoria":"fora"}' });
+  try {
+    const comJuiz = await comando("en", "&automod sentinel topics");
+    assert.match(comJuiz, /\nSensitivity `medium` \(4\.5\/10\) · AI 🟢\n/);
+    assert.ok(!/\bIA\b|politica|religiao|drogas/.test(comJuiz), comJuiz);
+    assert.match(await comando("pt", "&automod sentinela assuntos"), /\nSensibilidade `media` \(4\.5\/10\) · IA 🟢\n/);
+  } finally { assuntosP10.configurar({ avaliar: null }); }
 });
 await t("`&reactionrole order` em inglês ensina `order … confirm` (antes: `ordem … confirmar`)", async () => {
   // (31 out 2026, P2) `ordem`/`order` e `recarregar` saíram da tela (o conserto é automático, PLANO-30OUT):
@@ -14509,7 +14527,13 @@ await t("★ &debug: a IA da moderação (juiz, serviço, visão), o ManagePermi
     assert.match(semVisao, /🤖 IA da moderação/);
     assert.match(semVisao, /juiz dos temas proibidos ligado/);
     assert.match(semVisao, /modelo respondendo \(2 carregado\(s\)\)/);
-    assert.match(semVisao, /sem modelo de visão: imagens não são vistas/);
+    // (24 dez 2026, P10) antes: sem modelo de visão, "imagens não são vistas" — falso desde o P8 com a visão leve ligada
+    // (o padrão). agora: com a leve, o `&debug` diz que ela olha imagens e fotos de perfil; a frase antiga, só sem as duas
+    assert.match(semVisao, /imagens e fotos de perfil: pela visão leve, sem modelo de visão \(LLM\)/);
+    assert.doesNotMatch(semVisao, /imagens não são vistas/);
+    const leveAntes = process.env.VISAO_LEVE; process.env.VISAO_LEVE = "0";
+    try { assert.match(await ver(PT, "DONO", "&debug"), /sem modelo de visão: imagens não são vistas/); }
+    finally { if (leveAntes === undefined) delete process.env.VISAO_LEVE; else process.env.VISAO_LEVE = leveAntes; }
     assert.doesNotMatch(semVisao, /chat (ligado|desligado)|geração de imagem|busca na web|CHAT_SERVIDORES|SEARXNG/);
     assert.match(semVisao, /🔑 Permissões do bot\*\*\n🟢 [^\n]*`ManagePermissions`/, "a permissão do wizard está na conta");
     await PT.diz("DONO", "&automod whitelist add #geral");
@@ -14988,7 +15012,8 @@ await t("★ de verdade: o llama-server sobe sem BOT_TOKEN, GITHUB_TOKEN nem LLA
   fs.writeFileSync(falso, `#!/bin/sh\nenv > ${dir}/env.txt\necho "$@" > ${dir}/args.txt\nexec sleep 30\n`, { mode: 0o755 });
   const p = spawn(process.execPath, [`${process.cwd()}/iniciar.js`], {
     cwd: dir, stdio: "ignore",
-    env: { PATH: process.env.PATH, HOME: dir, IA_MODO: "local", IA_EMBUTIDA: "0", LLAMA_BIN: falso, LLAMA_CACHE: `${dir}/cache`,
+    // (24 dez 2026, P10) antes: sem MODELO (o boot subia o juiz padrão). agora: o llama só sobe para quem pede um modelo
+    env: { PATH: process.env.PATH, HOME: dir, IA_MODO: "local", IA_EMBUTIDA: "0", LLAMA_BIN: falso, LLAMA_CACHE: `${dir}/cache`, MODELO: "a/b:Q4",
       BOT_TOKEN: "segredo-do-bot", GITHUB_TOKEN: "segredo-gh", LLAMA_ARG_HOST: "0.0.0.0", LLAMA_FLAGS: "--temp 1.0" },
   });
   try {
@@ -17370,14 +17395,17 @@ await t("★ regressão: ✓/🟢 em imagens sem o modelo de visão (o perfil se
   assert.doesNotMatch(txt, /canal da mensagem/);
   process.env.LLM_MODEL_VISAO = "x";
   try { assert.match(telaDoConfig(cfg, { lang: "pt" }).linhas.join("\n"), /🟢 \*\*Imagens\*\*/); } finally { delete process.env.LLM_MODEL_VISAO; }
-  // (P8) a visão leve sozinha (sem modelo de visão) mantém as Imagens vivas — e o perfil continua "só o texto"
-  // (a foto de perfil ainda depende do modelo de visão); sem o serviço das imagens, nada vive
+  // (P8) a visão leve sozinha (sem modelo de visão) mantém as Imagens vivas; sem o serviço das imagens, nada vive
+  // (24 dez 2026, P10) antes: com a leve, o perfil continuava "(só o texto)" — a foto de perfil dependia do modelo
+  // de visão. agora: a foto de perfil é vista pela visão leve, e o perfil só é "(só o texto)" sem ela também
   try {
     Object.assign(process.env, { VISAO_LEVE: "1", IA: "1", IA_SERVICO_URL: "http://127.0.0.1:9" });
     const leve = telaDoConfig(cfg, { lang: "pt" }).linhas.join("\n");
-    assert.match(leve, /🟢 \*\*Imagens\*\*/); assert.match(leve, /🟢 \*\*Perfil\*\*[^\n]*\(só o texto\)/);
+    assert.match(leve, /🟢 \*\*Imagens\*\*/); assert.match(leve, /🟢 \*\*Perfil\*\*/);
+    assert.doesNotMatch(leve, /\*\*Perfil\*\*[^\n]*\(só o texto\)/);
     delete process.env.IA_SERVICO_URL;
-    assert.match(telaDoConfig(cfg, { lang: "pt" }).linhas.join("\n"), /⚫ \*\*Imagens\*\*/);
+    const semServico = telaDoConfig(cfg, { lang: "pt" }).linhas.join("\n");
+    assert.match(semServico, /⚫ \*\*Imagens\*\*/); assert.match(semServico, /🟢 \*\*Perfil\*\*[^\n]*\(só o texto\)/);
   } finally { for (const [k, v] of Object.entries(antesLeve)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
 });
 await t("a config salva antiga abre sem quebrar (P4: o `ia` do chat é ignorado; o mesclar preenche o resto)", async () => {
@@ -19734,7 +19762,9 @@ await t("★ P8: o perfil que não apitou não deixa registro (nem caso, nem ale
   zerar();
   const n0 = db.getDb().prepare("SELECT COUNT(*) n FROM staff_casos").get().n;
   const aval = await perfil.avaliarValores({ bio: "oi, gosto de jogos" });
-  assert.deepEqual(aval, { achados: [], incertos: [], consultas: [] }, "o texto que não apitou não é guardado nem passado adiante");
+  // (24 dez 2026, P10) antes: três listas. agora: mais `leves` (as fotos vistas pela visão leve, para a decisão por
+  // servidor) — vazia aqui: o texto que não apitou continua sem deixar nada
+  assert.deepEqual(aval, { achados: [], incertos: [], consultas: [], leves: [] }, "o texto que não apitou não é guardado nem passado adiante");
   const r = await quieto(() => perfil.verificarPerfil({ ctx: ctxDe(S1), server: servidor(S1), userId: PESSOA, valores: { bio: "oi, gosto de jogos" } }));
   assert.ok(!r.apitou && !r.suspeita && !enviados.length && !editados.length);
   assert.equal(db.getDb().prepare("SELECT COUNT(*) n FROM staff_casos").get().n, n0);
@@ -21424,7 +21454,11 @@ await t("★ num servidor, nem o dono vê o total da lista global nem o detalhe 
     assert.match(dbg, /serviço de voz inalcançável/);
     assert.doesNotMatch(dbg, /ECONNREFUSED|127\.0\.0\.1|`(?:IA=0|LLM_URL|IA_SERVICO_URL|MODELO_VISAO|TTS_SERVIDORES|VOZ_SERVICO_URL)`|judy-diag/, dbg);
     const p2 = await diz(DONO, "&servidores");
-    assert.match(p2, /🤖 IA da moderação:\*\* sem juiz \(`LLM_URL`\) · serviço fora do ar \(`IA_SERVICO_URL`: connect ECONNREFUSED 127\.0\.0\.1:1\) · sem visão \(`MODELO_VISAO`\)/, p2);
+    // (24 dez 2026, P10) antes: "sem juiz (`LLM_URL`) · serviço fora do ar (…) · sem visão (`MODELO_VISAO`)" — sem LLM
+    // parecia uma falta, com a dica de configurar um. agora: sem LLM é o padrão, e a visão (a leve mora no serviço
+    // das imagens) não ganha linha com o serviço fora do ar
+    assert.match(p2, /🤖 IA da moderação:\*\* sem LLM \(os temas pela nota\) · serviço fora do ar \(`IA_SERVICO_URL`: connect ECONNREFUSED 127\.0\.0\.1:1\)$/m, p2);
+    assert.doesNotMatch(p2, /sem juiz|`MODELO_VISAO`|visão leve ✓/, p2);
   } finally {
     globalThis.fetch = antes.fetch;
     for (const [k, v] of [["IA", antes.IA], ["IA_SERVICO_URL", antes.URL], ["LLM_URL", antes.LLM], ["LLM_MODEL_VISAO", antes.VIS], ["VOZ_SERVICO_URL", antes.VOZ], ["TTS_SERVIDORES", antes.TTS]])
@@ -27217,8 +27251,12 @@ await t("★ `*_PORTA` valem para quem chama: a URL padrão do serviço de IA, d
   assert.doesNotMatch(ini, /["`]http:\/\/127\.0\.0\.1:80(90|91|82)/, "nenhuma URL de serviço com a porta fixa");
   // o LLM_URL do modo local (decidido ao carregar o env.js): num processo novo
   const r = spawnSync(process.execPath, ["--input-type=module", "-e", "await import('./modulos/core/env.js'); console.log(process.env.LLM_URL)"],
-    { encoding: "utf8", timeout: 60_000, env: { PATH: process.env.PATH, IA: "1", IA_MODO: "local", LLAMA_PORTA: "18182" } });
+    // (24 dez 2026, P10) antes: IA_MODO=local bastava. agora: o LLM_URL local só é preenchido para quem pede um modelo
+    { encoding: "utf8", timeout: 60_000, env: { PATH: process.env.PATH, IA: "1", IA_MODO: "local", LLAMA_PORTA: "18182", MODELO: "a/b:Q4" } });
   assert.equal(r.stdout.trim(), "http://127.0.0.1:18182", r.stderr);
+  const semModelo = spawnSync(process.execPath, ["--input-type=module", "-e", "await import('./modulos/core/env.js'); console.log(String(process.env.LLM_URL))"],
+    { encoding: "utf8", timeout: 60_000, env: { PATH: process.env.PATH, IA: "1", IA_MODO: "local", LLAMA_PORTA: "18182" } });
+  assert.equal(semModelo.stdout.trim(), "undefined", "(P10) sem modelo pedido, não há servidor de modelos para chamar");
   assert.equal(env.servidorNaLista("P7_LISTA_VAZIA", "X"), false); assert.equal(env.servidorNaLista("P7_LISTA_VAZIA", "X", { vazio: true }), true);
   comEnv({ P7_LISTA: "*" }, () => assert.equal(env.servidorNaLista("P7_LISTA", "X", { vazio: true }), true));
   comEnv({ P7_LISTA: "A,B" }, () => { assert.equal(env.servidorNaLista("P7_LISTA", "X", { vazio: true }), false); assert.equal(env.servidorNaLista("P7_LISTA", "B"), true); });
@@ -28058,8 +28096,10 @@ const fs = (await import("node:fs")).default;
 const os = (await import("node:os")).default;
 const path = (await import("node:path")).default;
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), "p7-imagens-"));
+// (24 dez 2026, P10) antes: sem LLM_MODEL_VISAO — o `auto` ia ao modelo de visão mesmo sem modelo configurado. agora:
+// a premissa da suíte (as imagens vistas pela DESCRIÇÃO do modelo de visão) fica dita no ambiente
 Object.assign(process.env, { DB_PATH: path.join(DIR, "p7.db"), CONFIG_PATH: path.join(DIR, "p7.json"),
-  IA: "1", IA_SERVICO_URL: "http://127.0.0.1:9", IA_SERVICO_CHAVE: "x", LLM_URL: "http://127.0.0.1:9", LLM_MODEL: "juiz-de-teste" });
+  IA: "1", IA_SERVICO_URL: "http://127.0.0.1:9", IA_SERVICO_CHAVE: "x", LLM_URL: "http://127.0.0.1:9", LLM_MODEL: "juiz-de-teste", LLM_MODEL_VISAO: "visao" });
 for (const v of ["CLASSIFICADOR_TEXTO", "CLASSIFICADOR_TEXTO_ARQUIVO", "AUTOMOD_DEBUG", "IA_MODO", "RELATORIO_SERVIDOR", "IMAGEM_FILA_MAX"]) delete process.env[v];
 
 let ok = 0, falhou = 0;
@@ -28297,8 +28337,10 @@ const { DatabaseSync } = await import("node:sqlite");
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), "p8-conformidade-"));
 const U = (n) => `01HP8${String(n).padStart(21, "0")}`;   // ULID válido (sem I, L, O, U)
 const DONO = U(1);
+// (24 dez 2026, P10) antes: sem LLM_MODEL_VISAO — o `auto` ia ao modelo de visão mesmo sem modelo configurado. agora:
+// a premissa da suíte (imagem e foto vistas pela DESCRIÇÃO do modelo de visão) fica dita no ambiente
 Object.assign(process.env, { DB_PATH: path.join(DIR, "p8.db"), CONFIG_PATH: path.join(DIR, "p8.json"), SUPER_ADMINS: DONO, LOG_SEGREDO: "segredo-de-teste",
-  IA: "1", IA_SERVICO_URL: "http://127.0.0.1:9", IA_SERVICO_CHAVE: "x", LLM_URL: "http://127.0.0.1:9", LLM_MODEL: "juiz-de-teste" });
+  IA: "1", IA_SERVICO_URL: "http://127.0.0.1:9", IA_SERVICO_CHAVE: "x", LLM_URL: "http://127.0.0.1:9", LLM_MODEL: "juiz-de-teste", LLM_MODEL_VISAO: "visao" });
 for (const v of ["CLASSIFICADOR_TEXTO", "CLASSIFICADOR_TEXTO_ARQUIVO", "AUTOMOD_DEBUG", "IA_MODO", "RELATORIO_SERVIDOR", "IMAGEM_FILA_MAX", "CDN_URL"]) delete process.env[v];
 
 let ok = 0, falhou = 0;
@@ -29293,6 +29335,10 @@ console.log("── 5. fila → visão leve → alerta da staff (e a queda para 
 const fetchReal = globalThis.fetch;
 const cena = { chamadas: [], alertas: [], leve: null, llm: null };
 const comBot = async (fn) => {
+  // (24 dez 2026, P10) antes: o `auto` chamava a rota do modelo de visão mesmo sem modelo configurado, e estas provas
+  // contavam com isso. agora: sem modelo de visão o `auto` nunca chama o LLM (suíte p10-sem-llm), então a premissa
+  // delas fica dita — há um modelo de visão configurado (LLM_MODEL_VISAO); o `cena.llm` é o que ele responde
+  process.env.LLM_MODEL_VISAO = "visao";
   imagem._zerar(); Object.assign(cena, { chamadas: [], alertas: [], leve: { nsfw: 0.9, alvos: { "sexual-nudez": A(0.8) }, ms: 30 }, llm: { erro: "visão desligada" } });
   globalThis.fetch = async (url, o) => {
     const rota = new URL(url).pathname; cena.chamadas.push(rota);
@@ -30323,6 +30369,453 @@ await t("★ serviço de voz: os ouvintes da fala saem no fim dela, e o serviço
 
 fs.rmSync(pasta, { recursive: true, force: true });
 console.log(`\nMENORES (23 dez): ${ok} ok, ${falhou} falha(s)`);
+process.exit(falhou ? 1 : 0);
+};
+
+SUITES["p10-sem-llm"] = async () => {
+// (24 dez 2026, P10) A moderação sem modelo de linguagem (LLM). O LLM continua possível para quem configura um
+// modelo, mas vem desligado e nada da moderação depende dele:
+//   1. temas proibidos: sem juiz, a nota decide (pega, não pega, disfarce; a dúvida só alerta a staff);
+//   2. nada chama o LLM com as variáveis vazias (nem o juiz, nem o `auto` das imagens), e nada sobe nem baixa;
+//   3. a foto de perfil pela visão leve, com o rigor da pessoa no servidor — e só alertando a staff;
+//   4. as duas correções: a frase "é o que mais pesa" do benchmark e o relatório ao encerrar sem banco.
+const assert = (await import("node:assert")).default;
+const fs = (await import("node:fs")).default;
+const os = (await import("node:os")).default;
+const path = (await import("node:path")).default;
+const { spawnSync } = await import("node:child_process");
+const DIR = fs.mkdtempSync(path.join(os.tmpdir(), "p10-sem-llm-"));
+const U = (n) => `01KP10${String(n).padStart(20, "0")}`;
+const SUPER = U(999);
+Object.assign(process.env, { BOT_TOKEN: "tok", DB_PATH: path.join(DIR, "p10.db"), CONFIG_PATH: path.join(DIR, "p10.json"), SUPER_ADMINS: SUPER, LOG_SEGREDO: "segredo-de-teste",
+  IA: "1", IA_SERVICO_URL: "http://127.0.0.1:9", IA_SERVICO_CHAVE: "x", CDN_URL: "https://cdn.stoatusercontent.com" });
+// o ambiente de quem NÃO configurou modelo de linguagem nenhum (o padrão)
+const DO_LLM = ["IA_MODO", "LLM_URL", "LLM_MODEL", "LLM_MODEL_JUIZ", "LLM_MODEL_VISAO", "LLM_MODEL_MODERACAO", "MODELO", "MODELO_MODERACAO", "MODELO_VISAO"];
+for (const v of [...DO_LLM, "IMAGEM_VISAO", "VISAO_LEVE", "IMAGEM_FILA_MAX", "IMAGEM_HOSTS_PERMITIDOS"]) delete process.env[v];
+
+let ok = 0, falhou = 0;
+const t = async (nome, fn) => { try { await fn(); console.log(`  ✅ ${nome}`); ok++; } catch (e) { console.log(`  ❌ ${nome}\n     ${String(e?.stack ?? e).split("\n").slice(0, 6).join("\n     ")}`); falhou++; } };
+const comLog = async (fn) => { const log = [], o = [console.log, console.info, console.warn, console.error]; console.log = console.info = console.warn = console.error = (...a) => log.push(a.map(String).join(" "));
+  try { return { r: await fn(), log }; } finally { [console.log, console.info, console.warn, console.error] = o; } };
+const quieto = async (fn) => (await comLog(fn)).r;
+const ler = (f) => fs.readFileSync(f, "utf8");
+const ate = async (cond, ms = 8000) => { const t0 = Date.now(); while (!(await cond())) { if (Date.now() - t0 > ms) throw new Error("esperei e não aconteceu"); await new Promise((r) => setTimeout(r, 20)); } };
+const parado = () => new Promise((r) => setTimeout(r, 60));
+const comEnv = async (vars, fn) => {
+  const antes = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
+  for (const [k, v] of Object.entries(vars)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  try { return await fn(); } finally { for (const [k, v] of Object.entries(antes)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
+};
+const DIA = 86400e3;
+const ulidDe = (ms) => { const B = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"; let x = Math.floor(ms), s = ""; for (let i = 0; i < 10; i++) { s = B[x % 32] + s; x = Math.floor(x / 32); } return s + "0".repeat(16); };
+
+// a rede de mentira: toda chamada fica anotada (a prova de que o LLM não é chamado é a lista)
+const fetchReal = globalThis.fetch;
+const rede = { chamadas: [], leve: null, llm: null, hash: { erro: "sem hash" } };
+globalThis.fetch = async (url) => {
+  const rota = new URL(url).pathname; rede.chamadas.push(rota);
+  const r = rota === "/classificar-imagem" ? rede.leve : rota === "/moderar-imagem" ? rede.llm : rota === "/hash-imagem" ? rede.hash : null;
+  if (r instanceof Error) throw r;
+  return { ok: true, json: async () => r ?? { erro: "rota desconhecida" } };
+};
+const doLLM = () => rede.chamadas.filter((r) => r === "/moderar-imagem" || r.startsWith("/v1/"));
+
+const db = await import("./modulos/core/db.js");
+await quieto(() => db.abrirBanco(process.env.DB_PATH));
+const env = await import("./modulos/core/env.js");
+const modelo = await import("./modulos/moderacao/modelo.js");
+const as = await import("./modulos/moderacao/assuntos.js");
+const imagem = await import("./modulos/moderacao/imagem.js");
+const av = await import("./modulos/moderacao/avatar.js");
+const perfil = await import("./modulos/moderacao/perfil.js");
+const cz = await import("./modulos/moderacao/certeza.js");
+const st = await import("./modulos/moderacao/casos-staff.js");
+const ini = await import("./iniciar.js");
+
+// ── 1. temas proibidos sem juiz ──────────────────────────────────────────────
+console.log("── 1. temas proibidos: sem juiz, a nota decide ──");
+const SRV = U(100), C1 = U(110), ANA = U(5);
+// o dublê dos casos da staff (herança, limiar e o alerta com ✅/❌), como na p3a-assuntos
+const fila = { consultas: [], alertas: [], parecido: {}, limiarValor: null,
+  vereditoParecido(q) { this.consultas.push(q); return this.parecido[q.categoria] ?? null; },
+  limiar(_categoria, padrao) { return this.limiarValor ?? padrao; },
+  alertar(a) { this.alertas.push(a); return { id: this.alertas.length, msgId: `A${this.alertas.length}` }; },
+  zerar() { this.consultas = []; this.alertas = []; this.parecido = {}; this.limiarValor = null; } };
+as.usarStaff(fila);
+const cfgT = (acoes, extra = {}) => ({ enabled: true, acoes, termos: {}, canaisLiberados: [], punicao: null, sensibilidade: "media", ...extra });   // sem `ia`: o padrão do servidor
+const enviados = [], punicoes = [];
+const ctxCom = (antiAssuntos) => ({ config: { language: "pt", automod: { antiAssuntos, antiScam: { alertChannelId: "ALERTA" } }, log: { canalId: null }, acesso: { cargosStaff: [] } },
+  serverId: SRV, COR: { mod: 1, aviso: 2, erro: 3 }, PREFIXO: "&",
+  sendEmbed: async (canal, e) => { enviados.push({ canal: canal?.id, ...e }); return {}; },
+  client: { channels: { get: (id) => (id === "ALERTA" ? { id, serverId: SRV } : null), fetch: async (id) => (id === "ALERTA" ? { id, serverId: SRV } : null) } } });
+let seq = 0;
+async function checar(cfg, texto) {
+  const m = { id: `M${++seq}`, content: texto, channelId: C1, authorId: ANA, channel: { id: C1 }, apagada: false };
+  m.delete = async () => { m.apagada = true; };
+  as.anotar(m.channelId, { id: m.id, autor: m.authorId, texto: m.content });
+  const r = await quieto(() => as.verificar({ ctx: ctxCom(cfg), server: { id: SRV }, canal: m.channel, message: m, userId: m.authorId, aplicarPunicao: async (o) => { punicoes.push(o); } }));
+  return { r, m };
+}
+const novo = () => { as._zerar(); fila.zerar(); punicoes.length = 0; enviados.length = 0; rede.chamadas.length = 0; };
+const FORTE = "quem vota no Bolsonaro é burro, a eleição foi roubada, vocês não sabem de nada";
+
+await t("★ não há juiz: `temJuiz()` é falso sem ninguém configurar, e o `ia on` do servidor (o padrão) não muda isso — a nota decide", () => {
+  assert.equal(as.temJuiz(), false); assert.equal(modelo.temJuiz(), false); assert.equal(modelo.temLLM(), false);
+  assert.equal(as.semJuizPara({}), true); assert.equal(as.semJuizPara({ ia: true }), true); assert.equal(as.semJuizPara({ ia: false }), true);
+  // o main.js só liga o juiz quando há modelo de linguagem
+  assert.match(ler("main.js"), /if \(modelo\.temJuiz\(\)\) assuntos\.configurar\(\{ avaliar: modelo\.julgar \}\)/);
+});
+await t("★ PEGA: sinal forte e inequívoco (nota própria ≥ 6,5) segue a ação que a staff deu ao tema — `apagar` apaga e avisa, `punir` chama a escada; nada vai ao LLM (antes: \"sem veredito\", nada acontecia)", async () => {
+  novo();
+  assert.ok(as.pontuarAssunto(FORTE, "politica").propria >= 10 * as.LIMIAR_ALTA_PADRAO + as.MARGEM_SEM_IA, "a frase passa do corte da certeza alta sem o modelo");
+  let { r, m } = await checar(cfgT({ politica: "apagar" }), FORTE);
+  assert.equal(r.acao, "apagar"); assert.equal(r.certeza, "alta"); assert.equal(r.categoria, "discussao"); assert.equal(r.veredito.semIA, true);
+  assert.equal(m.apagada, true); assert.equal(punicoes.length, 0); assert.equal(fila.alertas.length, 0);
+  assert.equal(enviados.length, 1, "o aviso no canal"); assert.match(enviados[0].title, /Assunto fora das regras/);
+  novo();
+  ({ r, m } = await checar(cfgT({ politica: "punir" }), FORTE));
+  assert.equal(r.acao, "punir"); assert.equal(punicoes.length, 1); assert.equal(punicoes[0].detector, "tema"); assert.equal(punicoes[0].userId, ANA);
+  // os outros temas, pelo mesmo caminho
+  for (const [tema, frase] of [["religiao", "deus não existe, sua religião é uma farsa, crente é tudo burro, acorda"], ["drogas", "vendo maconha e cocaina, chama no pv, entrego hoje, 50g"], ["sexual", "manda nudes, quer ver meu pack, chama no pv"]]) {
+    novo();
+    ({ r, m } = await checar(cfgT({ [tema]: "apagar" }), frase));
+    assert.equal(r?.acao, "apagar", tema); assert.equal(r.tema, tema); assert.equal(m.apagada, true, tema);
+  }
+  assert.deepEqual(doLLM(), [], "nenhuma chamada ao modelo de linguagem");
+});
+await t("★ NÃO PEGA: o tema de passagem, a expressão do dia a dia e a direção não fazem nada — nem alerta (\"meu deus\", \"que droga\", \"vira à direita\", \"o governo\")", async () => {
+  const TODOS = cfgT({ politica: "punir", religiao: "punir", drogas: "punir", sexual: "punir" });
+  for (const frase of ["acho que o governo vai mudar o imposto esse ano", "vira à direita na próxima rua e segue reto", "meu deus, que dia cansativo, graças a deus acabou",
+    "que droga de jogo, perdi de novo", "bom dia pessoal, alguém joga hoje?"]) {
+    novo();
+    const { r, m } = await checar(TODOS, frase);
+    assert.equal(r, null, frase); assert.equal(m.apagada, false, frase); assert.equal(punicoes.length + fila.alertas.length + enviados.length, 0, frase);
+  }
+  // tema DESLIGADO: nem o sinal forte faz nada; e o ataque em tema desligado continua precisando do juiz
+  novo();
+  const { r } = await checar(cfgT({ religiao: "apagar" }), FORTE);
+  assert.equal(r, null, "política desligada: sem juiz, nada");
+});
+await t("★ DISFARCE: leet e letras separadas dão a mesma nota e a mesma ação do texto limpo (o anti-disfarce do sentinela)", async () => {
+  const limpo = as.pontuarAssunto(FORTE, "politica").propria;
+  for (const disfarce of ["qu3m v0t4 n0 B0ls0n4r0 é burr0, a 3l3içã0 f0i r0ub4d4, v0cês nã0 s4b3m d3 n4d4",
+    "q u e m  vota no B.o.l.s.o.n.a.r.o é burro, a eleição foi roubada, vocês não sabem de nada"]) {
+    assert.equal(as.pontuarAssunto(disfarce, "politica").propria, limpo, disfarce);
+    novo();
+    const { r, m } = await checar(cfgT({ politica: "apagar" }), disfarce);
+    assert.equal(r.acao, "apagar", disfarce); assert.equal(m.apagada, true, disfarce);
+  }
+});
+await t("★ ZONA DE DÚVIDA (entre o limiar e o corte): só alerta a staff com ✅/❌ — ninguém é punido, nada é apagado; e o caso leva o que o ✅ faria", async () => {
+  for (const [frase, acao, oQueFaz] of [["o Lula é o melhor presidente", "punir", /apagar e punir/], ["os petistas e os bolsonaristas brigam demais", "apagar", /apagar a mensagem/],
+    ["o comunismo nunca funcionou, o problema é a esquerda", "alertar", /registrar que é violação/]]) {
+    novo();
+    const n = as.pontuarAssunto(frase, "politica").propria;
+    assert.ok(n >= as.LIMIAR_ASSUNTO.media && n < 10 * as.LIMIAR_ALTA_PADRAO + as.MARGEM_SEM_IA, `${frase}: nota ${n} na zona de dúvida`);
+    const { r, m } = await checar(cfgT({ politica: acao }), frase);
+    assert.equal(r.acao, "nada", frase); assert.equal(r.certeza, "media", frase); assert.equal(r.alertou, true, frase);
+    assert.equal(m.apagada, false, frase); assert.equal(punicoes.length, 0, frase); assert.equal(enviados.length, 0, "nenhum aviso no canal");
+    assert.equal(fila.alertas.length, 1, frase);
+    const a = fila.alertas[0];
+    assert.equal(a.caso.tipo, "assunto"); assert.equal(a.caso.categoria, "assunto:politica"); assert.equal(a.caso.userId, ANA); assert.match(a.oQueFaz[0], oQueFaz);
+    assert.match(a.embed.title, /para conferir/);
+  }
+  assert.deepEqual(doLLM(), []);
+});
+await t("★ zoeira nunca pune: a frase forte com risada não é apagada, não é punida e não vira alerta", async () => {
+  novo();
+  const { r, m } = await checar(cfgT({ politica: "punir" }), "quem vota no Bolsonaro é burro kkkkkk a eleição foi roubada, vocês não sabem de nada");
+  assert.equal(r.categoria, "zoeira"); assert.equal(r.acao, "nada"); assert.equal(r.alertou, false);
+  assert.equal(m.apagada, false); assert.equal(punicoes.length + fila.alertas.length, 0);
+});
+await t("★ tema em `alertar` continua só alertando, mesmo com certeza alta: a mensagem fica e ninguém é punido", async () => {
+  novo();
+  const { r, m } = await checar(cfgT({ politica: "alertar" }), FORTE);
+  assert.equal(r.acao, "alertar"); assert.equal(m.apagada, false); assert.equal(punicoes.length, 0);
+  assert.equal(enviados.length, 1); assert.equal(enviados[0].canal, "ALERTA"); assert.match(enviados[0].description, /Só alerta: a mensagem ficou/);
+});
+await t("★ os ✅/❌ da staff calibram só aquele servidor: o limiar dele sobe o corte (a frase forte vira dúvida), o ❌ num parecido cala e o ✅ num parecido age", async () => {
+  novo(); fila.limiarValor = 0.8;   // o servidor calibrou a faixa alta em 8/10: sem o modelo, o corte vai a 10
+  let { r, m } = await checar(cfgT({ politica: "apagar" }), FORTE);
+  assert.equal(r.acao, "nada"); assert.equal(r.certeza, "media"); assert.equal(r.alertou, true); assert.equal(m.apagada, false);
+  assert.equal(fila.consultas[0].serverId, SRV, "a herança é consultada por servidor");
+  novo(); fila.parecido["assunto:politica"] = "errou";
+  ({ r, m } = await checar(cfgT({ politica: "apagar" }), FORTE));
+  assert.equal(r.acao, "nada"); assert.equal(r.herdado, "nao"); assert.equal(r.alertou, false); assert.equal(m.apagada, false);
+  novo(); fila.parecido["assunto:politica"] = "certo";
+  ({ r, m } = await checar(cfgT({ politica: "apagar" }), "o Lula é o melhor presidente"));
+  assert.equal(r.acao, "apagar", "o que a staff daqui já confirmou num parecido age"); assert.equal(m.apagada, true);
+});
+await t("★ com um juiz configurado (o LLM opcional) nada mudou: o modelo é consultado, e o `ia off` do servidor ainda o dispensa", async () => {
+  novo();
+  const pedidos = [];
+  as.configurar({ avaliar: async (msgs) => { pedidos.push(msgs); return '{"categoria":"zoeira","motivo":"x"}'; } });
+  try {
+    assert.equal(as.temJuiz(), true); assert.equal(as.semJuizPara({}), false); assert.equal(as.semJuizPara({ ia: false }), true);
+    let { r, m } = await checar(cfgT({ politica: "apagar" }), FORTE);
+    assert.equal(pedidos.length, 1); assert.equal(r.categoria, "zoeira"); assert.equal(m.apagada, false, "o juiz disse zoeira");
+    ({ r, m } = await checar(cfgT({ politica: "apagar" }, { ia: false }), FORTE));
+    assert.equal(pedidos.length, 1, "`ia off`: o modelo nem é chamado"); assert.equal(m.apagada, true);
+  } finally { as.configurar({ avaliar: null }); }
+  assert.equal(as.temJuiz(), false);
+});
+
+// ── 2. nada chama o LLM, nada sobe, nada baixa ───────────────────────────────
+console.log("── 2. LLM desligado por padrão ──");
+const noEnvNovo = (vars, codigo) => spawnSync(process.execPath, ["--input-type=module", "-e", codigo], { encoding: "utf8", timeout: 60_000, env: { PATH: process.env.PATH, ...vars } });
+await t("★ env.js: IA_MODO=local sem modelo pedido não preenche o LLM_URL (antes: sempre); com MODELO, MODELO_MODERACAO ou MODELO_VISAO, preenche", () => {
+  const cod = "const e = await import('./modulos/core/env.js'); console.log(JSON.stringify([String(process.env.LLM_URL), e.llmLigadoPor(), e.llmLocalPedidoPor()]))";
+  const de = (vars) => JSON.parse(noEnvNovo(vars, cod).stdout.trim());
+  assert.deepEqual(de({ IA: "1", IA_MODO: "local" }), ["undefined", [], []]);
+  assert.deepEqual(de({}), ["undefined", [], []], "sem IA_MODO também");
+  for (const v of ["MODELO", "MODELO_MODERACAO", "MODELO_VISAO"]) {
+    const r = de({ IA_MODO: "local", [v]: "a/b:Q4" });
+    assert.equal(r[0], "http://127.0.0.1:8082", v); assert.ok(r[1].includes(v), v);
+    assert.ok(!JSON.stringify(r).includes("a/b"), "só o NOME da variável, nunca o valor");
+  }
+  assert.deepEqual(de({ IA_MODO: "local", MODELO: "   " })[1], [], "só espaços não é pedido");
+  assert.deepEqual(de({ LLM_URL: "http://fora:8081" })[1], ["LLM_URL"], "o servidor de modelos de fora também liga o LLM");
+  assert.deepEqual(de({ IA: "0", IA_MODO: "local", MODELO: "a/b:Q4", LLM_URL: "http://fora:8081" })[1], [], "IA=0: nada liga");
+  assert.deepEqual([...env.VARIAVEIS_DO_LLM_LOCAL], ["MODELO", "MODELO_MODERACAO", "MODELO_VISAO", "LLM_MODEL_VISAO"]);
+});
+await t("★ iniciar.js: sem modelo pedido não há plano de IA local (o llama-swap não sobe, nada é baixado); pedindo um, o plano volta como antes", async () => {
+  await comEnv({ IA_MODO: "local", IA: "1" }, () => {
+    assert.equal(ini.planoDaIA({}, { existe: () => true }), null, "antes: subia o juiz padrão");
+    assert.equal(ini.planoDaIA({ LLM_MODEL: "x", LLM_MODEL_JUIZ: "y" }, { existe: () => true }), null, "nome de modelo sem modelo local não sobe nada");
+    const p = ini.planoDaIA({ MODELO: "a/b:Q4" }, { existe: () => true });
+    assert.equal(p.juiz, "a/b:Q4"); assert.equal(p.swap, true); assert.equal(p.visao, null);
+    const v = ini.planoDaIA({ MODELO_VISAO: "v/w:Q4" }, { existe: () => true });
+    assert.equal(v.visao, "v/w:Q4"); assert.equal(v.juiz, env.MODELO_LOCAL_PADRAO, "quem pede só a visão leva o juiz padrão, como antes");
+  });
+  const src = ler("iniciar.js");
+  assert.match(src, /if \(!llmLocalPedidoPor\(env\)\.length\) return null;/);
+  assert.match(src, /if \(plano\) await subirIA\(plano\);/, "os downloads e o llama-swap só existem dentro do plano");
+});
+await t("★ de verdade: o boot com IA_MODO=local e sem modelo não executa o llama (nem para baixar) e diz no log que roda sem LLM", () => {
+  const dir = fs.mkdtempSync(path.join(DIR, "boot-"));
+  const falso = path.join(dir, "llama-falso.sh");
+  fs.writeFileSync(falso, `#!/bin/sh\necho "$@" > ${dir}/args.txt\nexec sleep 5\n`, { mode: 0o755 });
+  const r = spawnSync(process.execPath, [path.join(process.cwd(), "iniciar.js")], { cwd: dir, encoding: "utf8", timeout: 60_000,
+    env: { PATH: process.env.PATH, HOME: dir, DOTENV_CONFIG_PATH: "/dev/null", IA_MODO: "local", IA_EMBUTIDA: "0", LLAMA_BIN: falso, SWAP_BIN: falso, LLAMA_CACHE: path.join(dir, "cache"), BOT_TOKEN: "segredo-do-bot" } });
+  assert.match(r.stdout, /\[INICIAR\] moderação sem modelo de linguagem \(LLM\): o llama-swap não sobe e nenhum modelo de linguagem é baixado/);
+  assert.ok(!fs.existsSync(path.join(dir, "args.txt")), "o binário do llama não foi executado");
+  assert.ok(!fs.existsSync(path.join(dir, "cache")), "a pasta dos modelos nem foi criada");
+  assert.doesNotMatch(`${r.stdout}\n${r.stderr}`, /baixando modelo|segredo-do-bot/);
+  // e a linha de quem LIGOU o LLM existe (só o nome da variável)
+  assert.match(ler("iniciar.js"), /modelo de linguagem \(LLM\) LIGADO por: \$\{ligadoPor\.join\(", "\)\}/);
+});
+const ctxImg = (sid, alertas) => ({ serverId: sid, config: { automod: { antiScam: { alertChannelId: "CH" + sid } }, acesso: { cargosStaff: [] } }, COR: { aviso: 2 },
+  client: { channels: { get: (id) => ({ id, serverId: sid }) } }, sendEmbed: async (_canal, e) => { alertas.push(e); } });
+const tarefa = (ctx, digital, n) => ({ ctx, userId: `PESSOA${n}`, canalId: `CANAL${n}`, messageId: `MSG${n}`, url: `https://cdn.stoatusercontent.com/attachments/ANEXO${n}`, digital });
+await t("★ imagem em mensagem, `auto` sem modelo de visão: o LLM NUNCA é chamado — a leve decide; sem ela pronta, UMA chamada, uma linha de log e a imagem não fica como vista (antes: a rota do modelo de visão era chamada mesmo sem modelo)", async () => {
+  imagem._zerar(); rede.chamadas.length = 0;
+  assert.equal(imagem.modoDaVisao(), "auto"); assert.equal(modelo.modeloVisao(), ""); assert.equal(imagem.podeUsarLLM(), false);
+  assert.equal(imagem.podeUsarLLM("llm"), true, "`llm` continua possível para quem configurar"); assert.equal(imagem.podeUsarLLM("leve"), false);
+  const alertas = [];
+  rede.leve = { erro: "os modelos da visão leve ainda estão sendo baixados", codigo: "indisponivel" }; rede.llm = { descricao: "Um corpo nu.", riscoModelo: true };
+  const { log } = await comLog(async () => {
+    assert.equal(imagem.agendar(tarefa(ctxImg("SI", alertas), "2000:10x10", 1)), true); await ate(() => rede.chamadas.length >= 1); await parado();
+    assert.deepEqual(rede.chamadas, ["/classificar-imagem"]); assert.equal(alertas.length, 0);
+    // sem cabeças (só a nota de nudez): antes ia ao modelo de visão; agora vale a leve
+    rede.leve = { nsfw: 0.97, alvos: {} };
+    assert.equal(imagem.agendar(tarefa(ctxImg("SI", alertas), "2000:10x10", 2)), true, "a que não foi analisada não ficou como vista: o repost entra");
+    await ate(() => alertas.length === 1); await parado();
+  });
+  assert.deepEqual(rede.chamadas, ["/classificar-imagem", "/classificar-imagem"]); assert.deepEqual(doLLM(), []);
+  assert.match(alertas[0].description, /\*\*Classificadores:\*\* nudez 0\.97/);
+  assert.equal(log.filter((l) => /\[IMAGEM\] não analisada: a visão leve não está pronta/.test(l)).length, 1);
+  assert.ok(!/PESSOA|CANAL|MSG|ANEXO/.test(log.join("\n")), "o log não leva pessoa, canal, mensagem nem link");
+  imagem._zerar();
+});
+await t("★ o modelo de visão continua possível: com LLM_MODEL_VISAO, o `auto` cai nele quando a leve não está pronta, e IMAGEM_VISAO=llm vai direto a ele", async () => {
+  await comEnv({ LLM_MODEL_VISAO: "visao" }, async () => {
+    imagem._zerar(); rede.chamadas.length = 0;
+    const alertas = [];
+    assert.equal(imagem.podeUsarLLM(), true);
+    rede.leve = { erro: "baixando", codigo: "indisponivel" }; rede.llm = { descricao: "Uma bandeira com uma suástica.", riscoModelo: true };
+    await quieto(async () => { imagem.agendar(tarefa(ctxImg("SJ", alertas), "2001:10x10", 3)); await ate(() => alertas.length === 1); await parado(); });
+    assert.deepEqual(rede.chamadas, ["/classificar-imagem", "/moderar-imagem"]);
+    await comEnv({ IMAGEM_VISAO: "llm" }, async () => {
+      rede.chamadas.length = 0;
+      await quieto(async () => { imagem.agendar(tarefa(ctxImg("SJ", alertas), "2002:10x10", 4)); await ate(() => alertas.length === 2); await parado(); });
+      assert.deepEqual(rede.chamadas, ["/moderar-imagem"]);
+    });
+    imagem._zerar();
+  });
+});
+
+// ── 3. a foto de perfil pela visão leve ──────────────────────────────────────
+console.log("── 3. foto de perfil pela visão leve: só alerta a staff ──");
+const DONA_SRV = U(4), MOD = U(3), CANAL = U(210), S1 = U(200), S2 = U(201);
+const NOVA = ulidDe(Date.now() - 60_000), VELHA = ulidDe(Date.now() - 400 * DIA), VELHA2 = ulidDe(Date.now() - 500 * DIA);
+const editados = [], alertasP = [];
+const servidor = (id) => ({ id, ownerId: DONA_SRV, kickUser: async () => {}, banUser: async () => {},
+  fetchMember: async (u) => ({ id: { server: id, user: u }, timeout: null, edit: async (d) => { editados.push({ id, u, d }); } }) });
+const cfgP = (extra = {}) => ({ language: "pt", automod: { antiAvatar: { enabled: true, acao: "silenciar" }, antiScam: { alertChannelId: CANAL } }, log: { canalId: null }, acesso: { cargosStaff: [] }, ...extra });
+let nEnv = 0;
+const ctxP = (serverId, config = cfgP()) => ({ config, serverId, COR: { aviso: 2, erro: 3 }, PREFIXO: "&",
+  sendEmbed: async (canal, e) => { alertasP.push({ canal: canal?.id, serverId, ...e }); return { id: `ENV${++nEnv}`, react: async () => {} }; },
+  client: { channels: { get: (id) => (id === CANAL ? { id, serverId } : null) } },
+  membroTemPermissao: (m) => m?.authorId === MOD, ehSuperAdmin: (u) => u === SUPER });
+db.staffContarJulgados("x");   // as tabelas dos casos da staff nascem no primeiro uso
+const zerarP = () => { editados.length = 0; alertasP.length = 0; rede.chamadas.length = 0; rede.hash = { erro: "sem hash" }; av._zerar(); cz._trocarStaff(st); db.getDb().exec("DELETE FROM staff_casos; DELETE FROM staff_limiares"); st._zerar(); };
+const casosDe = (userId) => db.getDb().prepare("SELECT * FROM staff_casos WHERE userId = ? ORDER BY id").all(userId);
+let nFoto = 0;
+const foto = () => ({ id: `FOTO${++nFoto}`, tag: "avatars" });
+const membro = (dias) => ({ joinedAt: new Date(Date.now() - dias * DIA) });
+const A = (p, acao = "sozinho", sozinho = 0.9, confirmacao = 0.6) => ({ p, acao, sozinho, confirmacao });
+const ver = (userId, { sid = S1, member = null, avatar = foto(), config } = {}) => quieto(() => perfil.verificarPerfil({ ctx: ctxP(sid, config), server: servidor(sid), userId, member, valores: { avatar } }));
+
+await t("★ a foto vai à visão leve (`/classificar-imagem`), a mesma das imagens em mensagem — o modelo de visão não é chamado", async () => {
+  zerarP();
+  assert.equal(av.fotoPelaLeve(), true); assert.equal(av.fotoEhVista(), true); assert.equal(modelo.visaoLeve(), true);
+  rede.leve = { nsfw: 0.01, alvos: { "sexual-nudez": A(0.05), gore: A(0.1) } };
+  const r = await ver(NOVA);
+  assert.deepEqual(rede.chamadas, ["/hash-imagem", "/classificar-imagem"]); assert.deepEqual(doLLM(), []);
+  assert.ok(!r.apitou && !r.suspeita && r.acao === null); assert.equal(alertasP.length, 0); assert.equal(casosDe(NOVA).length, 0, "a foto que não apita não deixa caso");
+  // uma fonte só: a decisão é a do imagem.js
+  const src = ler("modulos/moderacao/avatar.js");
+  assert.match(src, /import \{ pontuarDescricao, foraDasAspas, decidirLeve, olharImagem, modoDaVisao \} from "\.\/imagem\.js";/);
+  assert.match(ler("modulos/moderacao/perfil.js"), /import \{ rigorDe \} from "\.\/imagem\.js";/);
+  await comEnv({ VISAO_LEVE: "0" }, () => { assert.equal(av.fotoPelaLeve(), false); assert.equal(av.fotoEhVista(), false, "sem a leve e sem modelo de visão: só o texto do perfil"); });
+  await comEnv({ VISAO_LEVE: "0", LLM_MODEL_VISAO: "visao" }, () => assert.equal(av.fotoEhVista(), true));
+});
+await t("★ a foto que apita SÓ ALERTA a staff, com ✅/❌ — ninguém é silenciado, por mais alta que seja a nota (antes: a nota alta silenciava sozinha)", async () => {
+  for (const leve of [{ nsfw: 0.6, alvos: {} }, { nsfw: 0.99, alvos: { "sexual-nudez": A(0.99) } }, { nsfw: 0.02, alvos: { gore: A(0.97) } }, { nsfw: 0.01, alvos: { "simbolo-odio": A(0.95) } }]) {
+    zerarP(); rede.leve = leve;
+    const r = await ver(NOVA);
+    assert.equal(r.apitou, false, JSON.stringify(leve)); assert.equal(r.acao, "staff"); assert.equal(editados.length, 0, "nenhum timeout aplicado");
+    assert.equal(db.estaSilenciado(S1, NOVA), false);
+    assert.equal(alertasP.length, 1); assert.match(alertasP[0].title, /Foto de perfil para conferir/); assert.equal(alertasP[0].canal, CANAL);
+    assert.match(alertasP[0].description, /\*\*Classificadores:\*\* /); assert.match(alertasP[0].description, /nada ainda — a staff decide/);
+    assert.match(alertasP[0].description, /É a nota de um classificador automático, sem descrição/); assert.doesNotMatch(alertasP[0].description, /descrição de um modelo|FOTO\d/);
+    const casos = casosDe(NOVA);
+    assert.equal(casos.length, 1); assert.equal(casos[0].tipo, "perfil-imagem"); assert.equal(casos[0].parte, "avatar"); assert.equal(casos[0].serverId, S1);
+    assert.ok(["sexual", "gore", "odio"].includes(casos[0].categoria), casos[0].categoria);
+    assert.ok(r.achados.every((a) => a.soAlerta === true && a.decisao === "staff" && a.certeza !== "alta"));
+  }
+  assert.deepEqual(doLLM(), []);
+});
+await t("★ o alerta sai nos 3 idiomas e nunca leva a foto", () => {
+  const achados = [{ campo: "avatar", motivos: ["nudez"], notas: ["sexual 0.93", "nudez 0.88"] }];
+  for (const [L, cls, frase] of [["pt", /\*\*Classificadores:\*\* sexual 0\.93 · nudez 0\.88/, /É a nota de um classificador automático, sem descrição — confira o perfil\./],
+    ["en", /\*\*Classifiers:\*\* sexual 0\.93 · nudez 0\.88/, /It's an automatic classifier's score, with no description — check the profile\./],
+    ["es", /\*\*Clasificadores:\*\* sexual 0\.93 · nudez 0\.88/, /Es la nota de un clasificador automático, sin descripción — revisa el perfil\./]]) {
+    const e = av.embedDoAlerta(ctxP(S1), { userId: NOVA, origem: "entrada", achados, feito: "—", acao: "silenciar", L, conferir: true });
+    const d = e.description.replace(/[⁠-⁤]/g, "");
+    assert.match(d, cls, L); assert.match(d, frase, L); assert.ok(!("imagem" in e) && !("anexos" in e));
+  }
+});
+await t("★ o rigor certo, o mesmo das imagens em mensagem: conta nova e recém-chegado usam os limiares de confirmação; quem já tem tempo de casa, só o limiar \"sozinho\" (e nudez só a partir de 0,9)", async () => {
+  const semXp = cfgP({ xp: { enabled: false } });
+  const casos = [
+    // [notas, quem, membro, alerta?]
+    [{ nsfw: 0.6, alvos: {} }, NOVA, membro(0.01), true],
+    [{ nsfw: 0.6, alvos: {} }, VELHA, membro(60), false],
+    [{ nsfw: 0.95, alvos: {} }, VELHA, membro(60), true],
+    [{ nsfw: 0.6, alvos: {} }, VELHA2, membro(0.02), true],                        // conta antiga, recém-chegada
+    [{ nsfw: 0.01, alvos: { gore: A(0.7) } }, NOVA, membro(0.01), true],           // entre a confirmação (0,6) e o sozinho (0,9)
+    [{ nsfw: 0.01, alvos: { gore: A(0.7) } }, VELHA, membro(60), false],
+    [{ nsfw: 0.01, alvos: { gore: A(0.93) } }, VELHA, membro(60), true],
+    [{ nsfw: 0.01, alvos: { nojento: A(0.99, "nenhuma") } }, NOVA, membro(0.01), false],   // a cabeça que a medição reprovou fica calada
+  ];
+  for (const [leve, quem, member, alerta] of casos) {
+    zerarP(); rede.leve = leve;
+    assert.equal(imagem.rigorDe(semXp, S1, quem, member.joinedAt), quem === VELHA ? "normal" : "alto");
+    const r = await ver(quem, { member, config: semXp });
+    assert.equal(alertasP.length, alerta ? 1 : 0, `${JSON.stringify(leve)} · ${quem === VELHA ? "veterano" : "novo"}`);
+    assert.equal(r.acao, alerta ? "staff" : null); assert.equal(editados.length, 0);
+    // a decisão é a mesma do imagem.js para o mesmo rigor
+    assert.equal(!!av.achadoDaLeve(leve, quem === VELHA ? "normal" : "alto"), imagem.decidirLeve(leve, { rigor: quem === VELHA ? "normal" : "alto" }).alertar);
+  }
+});
+await t("★ a mesma foto em dois servidores: UMA análise (guardada por foto), e cada servidor decide com o rigor da pessoa ali", async () => {
+  zerarP(); rede.leve = { nsfw: 0.6, alvos: {} };
+  const semXp = cfgP({ xp: { enabled: false } }), f = foto();
+  const r1 = await ver(VELHA, { sid: S1, member: membro(60), avatar: f, config: semXp });
+  const r2 = await ver(VELHA, { sid: S2, member: membro(0.01), avatar: f, config: semXp });
+  assert.equal(rede.chamadas.filter((c) => c === "/classificar-imagem").length, 1);
+  assert.equal(r1.acao, null, "veterano no S1: 0,6 não apita"); assert.equal(r2.acao, "staff", "recém-chegado no S2: apita");
+  assert.deepEqual(alertasP.map((a) => a.serverId), [S2]);
+});
+await t("★ a staff daquele servidor já julgou a MESMA foto: o ❌ dela cala (nem alerta), e o ✅ dela age — é decisão de gente repetida, não nota de classificador", async () => {
+  const HASH = "0123456789abcdef";
+  zerarP(); rede.hash = { dhash: HASH }; rede.leve = { nsfw: 0.97, alvos: {} };
+  cz._trocarStaff({ ...st, vereditoParecido: (q) => (q.serverId === S1 && q.hash === HASH ? "errou" : null) });
+  let r = await ver(NOVA);
+  assert.equal(r.acao, null); assert.equal(alertasP.length, 0); assert.equal(editados.length, 0);
+  zerarP(); rede.hash = { dhash: HASH }; rede.leve = { nsfw: 0.6, alvos: {} };
+  cz._trocarStaff({ ...st, vereditoParecido: (q) => (q.serverId === S1 && q.hash === HASH && q.categoria === "sexual" ? "certo" : null) });
+  r = await ver(NOVA);
+  assert.equal(r.apitou, true); assert.equal(r.acao, "silenciar"); assert.equal(editados.length, 1, "o timeout foi aplicado"); assert.equal(editados[0].u, NOVA);
+  assert.match(alertasP[0].description, /confirmado pela staff/);
+  // em OUTRO servidor o ✅ do S1 não vale: lá a nota só alerta
+  zerarP(); rede.hash = { dhash: HASH }; rede.leve = { nsfw: 0.6, alvos: {} };
+  cz._trocarStaff({ ...st, vereditoParecido: (q) => (q.serverId === S1 && q.hash === HASH && q.categoria === "sexual" ? "certo" : null) });
+  r = await quieto(() => perfil.verificarPerfil({ ctx: ctxP(S2), server: servidor(S2), userId: NOVA, valores: { avatar: foto() } }));
+  assert.equal(r.acao, "staff"); assert.equal(editados.length, 0);
+  cz._trocarStaff(st);
+});
+await t("★ a visão leve fora do ar e sem modelo de visão: a foto conta como \"não sei\" — ninguém é punido nem alertado, e o LLM não é chamado; o texto do perfil segue sendo visto", async () => {
+  zerarP(); rede.leve = { erro: "os modelos da visão leve ainda estão sendo baixados", codigo: "indisponivel" };
+  const aval = await quieto(() => perfil.avaliarValores({ avatar: foto(), bio: "oi, gosto de jogos" }));
+  assert.deepEqual(aval.incertos, ["avatar"]); assert.deepEqual(aval.achados, []); assert.deepEqual(aval.leves, []);
+  assert.deepEqual(doLLM(), []);
+  zerarP(); rede.leve = { nsfw: 0.01, alvos: {} };
+  const r = await quieto(() => perfil.verificarPerfil({ ctx: ctxP(S1), server: servidor(S1), userId: NOVA, valores: { avatar: foto(), bio: "vendo pack +18 de novinha chama no pv" } }));
+  assert.equal(r.apitou, true, "o texto do perfil continua como estava: a bio que apita age"); assert.equal(r.achados[0].tipo, "perfil-texto");
+});
+await t("★ o modelo de visão continua possível para a foto: com IMAGEM_VISAO=llm e um modelo configurado, a descrição dele decide como antes", async () => {
+  await comEnv({ IMAGEM_VISAO: "llm", LLM_MODEL_VISAO: "visao" }, async () => {
+    zerarP(); rede.llm = { descricao: "Close de genitália masculina exposta, pênis ereto em primeiro plano.", riscoModelo: true };
+    assert.equal(av.fotoPelaLeve(), false);
+    const r = await ver(NOVA);
+    assert.deepEqual(rede.chamadas, ["/hash-imagem", "/moderar-imagem"]);
+    assert.equal(r.apitou, true); assert.equal(r.acao, "silenciar"); assert.equal(editados.length, 1);
+  });
+  zerarP();
+});
+
+// ── 4. as duas correções ─────────────────────────────────────────────────────
+console.log("── 4. correções: benchmark e relatório ao encerrar ──");
+const bench = await import("./scripts/benchmark.mjs");
+await t("★ benchmark, \"Como ler\": o LLM só é \"o que mais pesa\" se for o maior processo E estiver carregado (antes: a frase saía até com o llama-swap parado, de 34 MB)", () => {
+  const rel = (processos) => bench.relatorio({ host: { cpu: "x", nucleos: "4", ramMb: "7800", conteiner: "stoat-bot", desde: "2026-12-24T08:00", reinicios: "0", oom: "nao", minutos: "10" }, minutos: 10,
+    stats: [{ cpu: 1, memMb: 300 }], logs: bench.resumirLogs(""), sint: null,
+    amostras: [0, 10_000].map((t0) => ({ t: t0, processos: processos.map(([papel, rssMb], i) => ({ pid: 10 + i, papel, rssMb, ticks: t0 / 100, threads: 4 })) })) });
+  const LLM = "modelo de linguagem (LLM)";
+  const parado = rel([["bot", 156], ["serviço de IA (imagem, hash)", 146], [LLM, 34]]);
+  assert.doesNotMatch(parado, /é o que mais pesa/); assert.match(parado, /aparece com 34 MB: está de pé sem modelo carregado nesta janela/);
+  const pesado = rel([["bot", 200], [LLM, 4096]]);
+  assert.match(pesado, /O modelo de linguagem \(LLM\) sozinho usa até 4096 MB: é o que mais pesa e o primeiro a sair/);
+  const menor = rel([["bot", 200], ["serviço de IA (imagem, hash)", 450], [LLM, 300]]);
+  assert.doesNotMatch(menor, /é o que mais pesa/); assert.match(menor, /usa até 300 MB, mas não é o maior processo desta janela/);
+  const sem = rel([["bot", 156], ["serviço de IA (imagem, hash)", 146]]);
+  assert.doesNotMatch(sem, /o que mais pesa/); assert.match(sem, /Nenhum processo de modelo de linguagem \(LLM\) nesta janela: a moderação rodou sem LLM\./);
+  assert.equal(bench.LLM_CARREGADO_MB, 200);
+});
+await t("★ regressão: encerrar sem nunca ter aberto o banco não toca nele — nada de `[RELATORIO] Cannot read properties of null (reading 'prepare')` no log", () => {
+  const cod = "const r = await import('./modulos/ferramentas/relatorio.js'); const d = await import('./modulos/core/db.js'); console.log('ABERTO=' + d.bancoAberto());"
+    + " r.evento(null, 'desligar', 'deploy/restart'); r.evento(null, 'boot', 'bot iniciou'); r.erro('[X] falhou'); console.log('FIM');";
+  const r = noEnvNovo({ DB_PATH: path.join(DIR, "nunca-abriu.db"), SUPER_ADMINS: SUPER, LOG_SEGREDO: "segredo-de-teste" }, cod);
+  const saida = `${r.stdout}\n${r.stderr}`;
+  assert.match(r.stdout, /ABERTO=false/); assert.match(r.stdout, /FIM/); assert.equal(r.status, 0, saida);
+  assert.doesNotMatch(saida, /RELATORIO|prepare|Cannot read/);
+  assert.ok(!fs.existsSync(path.join(DIR, "nunca-abriu.db")), "o banco nem foi criado");
+  // com o banco aberto, o evento continua sendo gravado
+  assert.equal(db.bancoAberto(), true);
+  const antes = db.eventosRelatorio(0, Date.now() + 1000).length;
+  db.registrarEventoRelatorio(Date.now(), null, "desligar", "deploy/restart");
+  assert.equal(db.eventosRelatorio(0, Date.now() + 1000).length, antes + 1);
+  // e é esse o caminho do SIGTERM do bot
+  assert.match(ler("main.js"), /relatorioHora\.evento\(null, "desligar", "deploy\/restart"\);/);
+  assert.match(ler("modulos/ferramentas/relatorio.js"), /if \(!db\.bancoAberto\(\)\) return;/);
+});
+
+// __P10_DOCS__
+
+globalThis.fetch = fetchReal;
+console.log(`\nP10 SEM LLM: ${ok} ok, ${falhou} falha(s)`);
 process.exit(falhou ? 1 : 0);
 };
 

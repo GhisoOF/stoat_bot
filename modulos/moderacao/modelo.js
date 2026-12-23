@@ -33,6 +33,9 @@ export const modeloVisao = () => process.env.LLM_MODEL_VISAO || "";
 export const ligada = () => iaLigada();
 export const temServico = () => ligada() && !!servicoUrl();
 export const temJuiz = () => ligada() && !!llmUrl();
+// (24 dez 2026, P10) Há modelo de linguagem? É a mesma pergunta do juiz (o servidor de modelos existe); o
+// nome diz o que o `&debug`, o `&info` e o `&servidores` querem saber: a moderação roda SEM LLM por padrão
+export const temLLM = temJuiz;
 
 const cabecalhos = () => ({ "Content-Type": "application/json", ...(chaveServicoIA() ? { "x-chave": chaveServicoIA() } : {}) });
 

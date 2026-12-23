@@ -700,6 +700,9 @@ function migrarTabelasGame() {
 export function getDb() {
   return db;
 }
+// (24 dez 2026, P10) O banco já abriu? Quem pode ser chamado ANTES do boot terminar (o relatório, ao encerrar sem
+// nunca ter conectado) pergunta em vez de tropeçar no `prepare` de um banco nulo.
+export const bancoAberto = () => db !== null;
 
 // ── Webhooks (ganchos) ──────────────────────────────────────────────────────
 export function criarGancho(serverId, nome, canalId, token) {

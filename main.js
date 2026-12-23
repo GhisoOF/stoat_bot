@@ -530,13 +530,14 @@ client.on("ready", async () => {
     getCfg: () => relatorioHora.configDoRelatorio(store.getGlobal()),
     enviar: (canal, emb) => sendEmbed(canal, { ...emb, colour: COR.info }),
   });
-  console.info(`[IA] moderação: ${modelo.temJuiz() ? `juiz ${modelo.modeloJuiz() || "(o carregado)"}` : "sem juiz (IA=0 ou sem LLM_URL)"} · ${modelo.temServico() ? `visão ${modelo.modeloVisao() || "desligada"}` : "sem o serviço de imagens (IA_SERVICO_URL)"}`);
+  // (24 dez 2026, P10) antes: "sem juiz (IA=0 ou sem LLM_URL)" e "visão desligada" mesmo com a visão leve no ar
+  console.info(`[IA] moderação: ${modelo.temJuiz() ? `juiz ${modelo.modeloJuiz() || "(o carregado)"}` : "sem modelo de linguagem (os temas proibidos decidem pela nota)"} · ${!modelo.temServico() ? "sem o serviço de imagens (IA_SERVICO_URL)" : modelo.modeloVisao() ? `visão ${modelo.modeloVisao()}` : modelo.visaoLeve() ? "imagens pela visão leve (sem LLM)" : "visão desligada"}`);
 
   engine.iniciarVigiaDeSilencios(criarContexto());
 
   // temas proibidos: o juiz (JSON, sem raciocínio) — a única IA de texto que sobrou (P4). (Revisão) só com o juiz de
-  // verdade (IA ligada E LLM_URL): sem ele, o assuntos.js decide pela nota e avisa no log, em vez de chamar um juiz
-  // que sempre falha
+  // verdade (IA ligada E LLM_URL): sem ele, o assuntos.js decide pela nota, em vez de chamar um juiz que sempre falha
+  // (P10: sem juiz é o padrão — o LLM só existe para quem configura um modelo)
   if (modelo.temJuiz()) assuntos.configurar({ avaliar: modelo.julgar });
 
   const ctx = criarContexto();    // contexto sem servidor (tarefas globais)

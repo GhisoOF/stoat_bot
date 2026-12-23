@@ -95,6 +95,7 @@ export const NUMEROS = {
   PAGINAS_DIAS: [7, { min: 0.01, max: 365 }],
   DIAS_APOS_SAIDA: [30, { min: 1, max: 3650 }],
   SLOWMODE_ESPERA_MAX_S: [30, { min: 0, max: 3600 }],
+  CANAIS_CONFERIR_S: [10, { min: 0, max: 3600 }],
   STATS_JANELA_MIN: [15, { min: 1, max: 1440 }],
   MEMBROS_CACHE_MS: [10 * 60_000, MS],
   // ban global

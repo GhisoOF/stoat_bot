@@ -93,6 +93,7 @@ import { pedirDM, idiomaDoDono } from "./modulos/core/dono.js";
 import * as casosStaff from "./modulos/moderacao/casos-staff.js";
 import * as bateriaAvisos from "./modulos/moderacao/bateria-avisos.js";   // (2 nov 2026, P4.4) os avisos da bateria na DM do dono   // (31 out 2026, P3a) os casos duvidosos com a staff de cada servidor
 import { semPingEmMassa, paraCodigo, urlSemMencao } from "./modulos/core/seguranca.js";
+import { criarEscuta } from "./modulos/core/escuta.js";
 
 const PREFIXO     = "&";
 const CONFIG_PATH = process.env.CONFIG_PATH || "./automod-config.json";
@@ -103,6 +104,17 @@ let ultimoEvento = Date.now();       // quando recebemos o último evento do Sto
 // Ver modulos/core/vida.js — o watchdog antigo reiniciava o bot de madrugada.
 vigiarConexao(client.events, () => { ultimoEvento = Date.now(); });
 let jaConectou = false;              // o login chegou a dar certo alguma vez?
+// (23 dez 2026) Canal que o bot VÊ mas não OUVE: liberado pela permissão do próprio canal, o Stoat não
+// inscreve a conexão nele — o bot escrevia lá e não respondia a comando nenhum, até reiniciar. A escuta
+// acompanha os canais da conexão e a refaz quando acha um assim (ver modulos/core/escuta.js).
+const escuta = criarEscuta({
+  client,
+  verServidor: (sid) => chamarApi(`/servers/${sid}?include_channels=true`),
+  intervaloMs: numeroDoEnv("CANAIS_CONFERIR_S") * 1000,
+});
+client.events.on("event", (ev) => {
+  try { escuta.anotar(ev); } catch (e) { console.error("[CANAL] escuta:", e?.message ?? e); }
+});
 let jaReiniciando = false;
 
 // Desligamento pedido de fora (docker restart, recreate, deploy): o
@@ -152,7 +164,11 @@ client.on("connected", () => {
   ultimoEvento = Date.now(); jaConectou = true;
   console.info("[CONN] Conectado (WebSocket ativo).");
 });
-client.on("disconnected", () => console.warn("[CONN] ⚠️ DESCONECTADO do Stoat — aguardando reconexão…"));
+client.on("disconnected", () => {
+  // a reconexão que a escuta pediu (canal recém-liberado) não é queda: não vai ao relatório como erro
+  if (escuta.reconexaoPedida()) console.info("[CONN] Conexão refeita de propósito (canal recém-liberado) — reconectando…");
+  else console.warn("[CONN] ⚠️ DESCONECTADO do Stoat — aguardando reconexão…");
+});
 
 // (P7, C2) os números do .env já foram conferidos no boot-env.js (o 1º import): aqui só se lê
 const INATIVIDADE_MS = numeroDoEnv("INATIVIDADE_MS"); // 10 min sem eventos → reinicia
@@ -539,28 +555,46 @@ client.on("ready", async () => {
 
   banGlobal.iniciarAutoImportacao(client, criarContexto);
   tickets.iniciarVigia(client, criarContexto);   // 🔒/🗑️ dos tickets, mesmo sem o evento de reação
+  escuta.iniciar();   // (23 dez 2026) a ronda dos canais liberados sem aviso (CANAIS_CONFERIR_S=0 desliga)
 });
 
 client.on("messageCreate", tratarMensagem);
 
 // Busca na API um canal que não está no cache (a stoat.js guarda o que vem).
 // Uma tentativa por canal a cada 60 s: canal sem acesso não vira enxurrada.
+// (23 dez 2026) Duas mensagens seguidas no mesmo canal esperam a MESMA busca: antes a 2ª voltava sem
+// canal na hora (a marca de "já tentei" é posta antes de a busca terminar) e ficava sem resposta. E o
+// canal que a busca acha vai para a escuta: se a conexão não o ouve, ela é refeita.
 const tentouCanal = new Map();   // canalId → ms
+const buscandoCanal = new Map(); // canalId → a busca em andamento
 async function buscarCanalDesconhecido(canalId) {
+  const emAndamento = buscandoCanal.get(canalId);
+  if (emAndamento) return emAndamento;
   const agora = Date.now();
   if (agora - (tentouCanal.get(canalId) ?? 0) < 60_000) return null;
   tentouCanal.set(canalId, agora);
   if (tentouCanal.size > 2000) tentouCanal.clear();
-  try { return await client.channels.fetch(canalId); } catch { return null; }
+  const busca = (async () => {
+    try {
+      const canal = await client.channels.fetch(canalId);
+      if (canal) escuta.canalBuscado(canal);
+      return canal;
+    } catch { return null; }
+    finally { buscandoCanal.delete(canalId); }
+  })();
+  buscandoCanal.set(canalId, busca);
+  return busca;
 }
 
 // Depois de mexer em cargo ou canal, os canais do servidor que o bot ainda
 // não tem em cache são buscados (o &debug #canal e a resolução de nomes
 // dependem do cache). No máximo uma varredura por servidor a cada 30 s.
 const varreuCanais = new Map();   // serverId → ms
+const avisouSemCanal = new Set(); // canais cuja busca falhou e já foi avisada no log
 async function completarCanais(server) {
   const sid = server?.id;
   if (!sid) return 0;
+  escuta.priorizar(sid);   // houve mudança aqui: este servidor passa na frente na ronda da escuta
   const agora = Date.now();
   if (agora - (varreuCanais.get(sid) ?? 0) < 30_000) return 0;
   varreuCanais.set(sid, agora);
@@ -594,6 +628,12 @@ async function tratarMensagem(message) {
   if (!message.channel && message.channelId) {
     const achado = await buscarCanalDesconhecido(message.channelId);
     if (achado) console.log(`[CANAL] ${message.channelId} não estava no cache (permissão nova?) — buscado na API`);
+    // (23 dez 2026) antes: calado — sem o canal, toda resposta caía no "[EMBED] Canal indisponível" e ninguém sabia por quê
+    else if (!avisouSemCanal.has(message.channelId)) {
+      avisouSemCanal.add(message.channelId);
+      if (avisouSemCanal.size > 2000) avisouSemCanal.clear();
+      console.warn(`[CANAL] chegou mensagem do canal ${message.channelId}, mas a API não o devolveu ao bot — sem o canal, não há como responder ali (confira "Ver canal" para o bot)`);
+    }
   }
 
   // Cada servidor tem sua própria config

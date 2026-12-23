@@ -23,6 +23,14 @@ import { citarNoTexto, marcarTraduzido } from "../core/aliases.js";
 // citação, e uma inventada aborta o build do Docker (aconteceu do P5 ao P7).
 export const NOVIDADES = [
   {
+    id: "2026-12-23-p9-1",
+    pacote: "P9.1",
+    data: "2026-12-23",
+    pt: "• **Canal liberado depois:** quando a staff liberava um canal para o bot pela permissão do próprio canal, ele conseguia escrever ali, mas não respondia a nenhum comando até ser reiniciado. Agora o bot percebe sozinho e passa a responder em poucos minutos, sem ninguém precisar fazer nada. Para conferir o que o bot vê num canal: `{&debug}` com o canal.",
+    en: "• **Channel opened later:** when staff opened a channel to the bot through the channel's own permissions, it could write there but answered no commands until it was restarted. The bot now notices on its own and starts answering within a few minutes, with nothing for anyone to do. To check what the bot sees in a channel: `{&debug}` with the channel.",
+    es: "• **Canal abierto después:** cuando el staff abría un canal al bot con los permisos del propio canal, podía escribir ahí, pero no respondía a ningún comando hasta reiniciarse. Ahora el bot lo detecta solo y empieza a responder en pocos minutos, sin que nadie tenga que hacer nada. Para revisar lo que el bot ve en un canal: `{&debug}` con el canal.",
+  },
+  {
     id: "2026-11-26-p9",
     pacote: "P9",
     data: "2026-11-26",

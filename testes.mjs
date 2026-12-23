@@ -29712,6 +29712,236 @@ fs.rmSync(DIR, { recursive: true, force: true });
 process.exit(falhou ? 1 : 0);
 };
 
+// ════════════════════════════════════════════════════════════════════════════
+// canal-surdo-23dez — canal que o bot VÊ mas não OUVE (23 dez 2026)
+// ════════════════════════════════════════════════════════════════════════════
+// O relato: "o bot tem acesso ao chat, consegue enviar mensagem lá, só não responde aos comandos
+// nesse mesmo chat". Medido no Stoat 0.16.5 (instância local): quando o canal é liberado pela
+// permissão DO CANAL (a padrão dele, ou a de um cargo que o bot já tem), o servidor de eventos não
+// manda ChannelCreate nem inscreve a conexão do bot no canal — a API aceita o envio, mas nenhuma
+// mensagem de lá chega. Só reiniciar resolvia. Agora o bot acompanha os canais da conexão
+// (modulos/core/escuta.js) e a refaz quando acha um canal visível fora dela.
+SUITES["canal-surdo-23dez"] = async () => {
+const __m0 = await import("node:assert"); const assert = __m0.default;
+const __m1 = await import("node:fs"); const fs = __m1.default;
+const { criarEscuta } = await import("./modulos/core/escuta.js");
+const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
+// espera a condição (até 5 s): nenhum teste depende de o relógio da máquina estar folgado
+const ate = async (cond, limite = 5000) => { const t0 = Date.now(); while (!cond() && Date.now() - t0 < limite) await dormir(5); return cond(); };
+
+let ok = 0, falhou = 0;
+const t = async (nome, fn) => {
+  try { await fn(); console.log(`  ✅ ${nome}`); ok++; }
+  catch (e) { console.log(`  ❌ ${nome}\n     ${e.message}`); falhou++; }
+};
+
+// Um Stoat de bolso: `visiveis` é o que a API devolve ao bot; `noReady` é o que o Ready traria
+function montar({ canais = ["A", "B"], noReady = ["A"], visiveis = ["A"], op = {} } = {}) {
+  const m = { quedas: 0, pedidos: [], linhas: [], visiveis: new Set(visiveis) };
+  m.server = { id: "S1", channelIds: new Set(canais) };
+  m.client = { servers: new Map([["S1", m.server]]), events: { disconnect: () => { m.quedas++; } } };
+  m.escuta = criarEscuta({
+    client: m.client,
+    verServidor: async (sid) => { m.pedidos.push(sid); return { ok: true, json: { channels: [...m.visiveis].map((id) => ({ _id: id })) } }; },
+    agruparMs: 5, entreReconexoesMs: 1500, desistenciaMs: 1500, ...op,
+    registro: { info: (l) => m.linhas.push(["info", l]), warn: (l) => m.linhas.push(["warn", l]), error: (l) => m.linhas.push(["error", l]) },
+  });
+  m.ready = (ids) => m.escuta.anotar({ type: "Ready", channels: ids.map((id) => ({ _id: id })) });
+  if (noReady) m.ready(noReady);
+  return m;
+}
+
+console.log("\n── o módulo: quem a conexão escuta ──");
+await t("★ canal liberado pela permissão do canal (a API já o mostra, o Ready não o trouxe): a conexão é refeita UMA vez", async () => {
+  const m = montar();
+  m.visiveis.add("B");
+  const r = await m.escuta.conferirServidor(m.server);
+  assert.deepEqual(r.surdos, ["B"]);
+  assert.equal(m.quedas, 0, "os pedidos se agrupam antes de derrubar o socket");
+  await ate(() => m.quedas >= 1);
+  assert.equal(m.quedas, 1);
+  assert.equal(m.escuta.reconexaoPedida(), true);
+  assert.match(m.linhas.at(-1)[1], /liberado\(s\) ao bot sem aviso do Stoat \(B\)/);
+});
+await t("★ depois do Ready novo, com o canal: nada mais a fazer (sem laço de reconexão, sem pedido à API)", async () => {
+  const m = montar();
+  m.visiveis.add("B");
+  await m.escuta.conferirServidor(m.server); await ate(() => m.quedas >= 1);
+  m.ready(["A", "B"]);
+  assert.equal(m.escuta.reconexaoPedida(), false);
+  assert.equal(m.escuta.inscrito("B"), true);
+  assert.deepEqual(m.linhas.at(-1), ["info", "[CANAL] reconectado: 1 canal(is) recém-liberado(s) agora são ouvidos (B)"]);
+  const antes = m.pedidos.length;
+  assert.deepEqual(await m.escuta.conferirServidor(m.server), { pedidos: 0, surdos: [] });
+  await dormir(30);
+  assert.equal(m.pedidos.length, antes); assert.equal(m.quedas, 1);
+});
+await t("canal que continua escondido do bot: um pedido de leitura, nenhuma reconexão", async () => {
+  const m = montar();
+  assert.deepEqual(await m.escuta.conferirServidor(m.server), { pedidos: 1, surdos: [] });
+  await dormir(30);
+  assert.equal(m.quedas, 0);
+});
+await t("servidor sem canal fora da conexão não gasta pedido nenhum (a ronda não pesa no limite de /servers)", async () => {
+  const m = montar({ noReady: ["A", "B"] });
+  assert.deepEqual(await m.escuta.conferirServidor(m.server), { pedidos: 0, surdos: [] });
+  assert.equal(await m.escuta.passo(), null);
+  assert.equal(m.pedidos.length, 0);
+});
+await t("★ nunca vira laço: o canal que não voltou no Ready novo fica de fora até o prazo, com aviso; depois tenta de novo", async () => {
+  const m = montar();
+  m.visiveis.add("B");
+  await m.escuta.conferirServidor(m.server); await ate(() => m.quedas >= 1);
+  m.ready(["A"]);   // reconectou e o Stoat ainda não o trouxe
+  assert.equal(m.linhas.at(-1)[0], "warn");
+  assert.match(m.linhas.at(-1)[1], /continuam fora da conexão depois de reconectar \(B\)/);
+  for (let i = 0; i < 3; i++) { await m.escuta.conferirServidor(m.server); await dormir(20); }
+  assert.equal(m.quedas, 1, "dentro do prazo de desistência não reconecta de novo");
+  await dormir(1600);
+  await m.escuta.conferirServidor(m.server); await ate(() => m.quedas >= 2);
+  assert.equal(m.quedas, 2, "passado o prazo, uma nova tentativa");
+});
+await t("★ intervalo mínimo entre duas reconexões: o 2º canal espera a vez, e vários canais juntos são UMA reconexão", async () => {
+  const m = montar({ canais: ["A", "B", "C", "D"] });
+  m.visiveis.add("B");
+  await m.escuta.conferirServidor(m.server); await ate(() => m.quedas >= 1);
+  assert.equal(m.quedas, 1);
+  const t1 = Date.now();
+  m.ready(["A", "B"]);
+  m.visiveis.add("C"); m.visiveis.add("D");
+  await m.escuta.conferirServidor(m.server); await dormir(100);
+  if (Date.now() - t1 < 1000) assert.equal(m.quedas, 1, "ainda dentro do intervalo mínimo");
+  await ate(() => m.quedas >= 2);
+  assert.ok(Date.now() - t1 >= 1400, "a 2ª reconexão esperou o intervalo mínimo");
+  assert.equal(m.quedas, 2, "C e D numa reconexão só");
+  assert.match(m.linhas.at(-1)[1], /2 canal\(is\) liberado\(s\).*\(C, D\)/);
+});
+await t("ChannelCreate (solto ou dentro de um Bulk) e ServerCreate inscrevem; ChannelDelete desinscreve", async () => {
+  const m = montar({ canais: ["A", "B", "C", "D"], visiveis: ["A", "B", "C", "D"] });
+  m.escuta.anotar({ type: "ChannelCreate", _id: "B" });
+  m.escuta.anotar({ type: "Bulk", v: [{ type: "ChannelCreate", _id: "C" }, { type: "ServerUpdate", id: "S1" }] });
+  m.escuta.anotar({ type: "ServerCreate", server: { _id: "S9" }, channels: [{ _id: "D" }] });
+  assert.deepEqual(await m.escuta.conferirServidor(m.server), { pedidos: 0, surdos: [] });
+  m.escuta.anotar({ type: "ChannelDelete", id: "C" });
+  assert.equal(m.escuta.inscrito("C"), false);
+  assert.deepEqual((await m.escuta.conferirServidor(m.server)).surdos, ["C"]);
+});
+await t("antes do 1º Ready não se sabe nada: nenhuma busca, nenhuma reconexão", async () => {
+  const m = montar({ noReady: null, visiveis: ["A", "B"] });
+  assert.equal(m.escuta.canalBuscado({ id: "B", serverId: "S1" }), false);
+  assert.deepEqual(await m.escuta.conferirServidor(m.server), { pedidos: 0, surdos: [] });
+  assert.equal(await m.escuta.passo(), null);
+  await dormir(30);
+  assert.equal(m.quedas, 0); assert.equal(m.pedidos.length, 0);
+});
+await t("canalBuscado: canal de servidor fora da conexão reconecta; DM/grupo (sem servidor) e canal já inscrito, não", async () => {
+  const m = montar();
+  assert.equal(m.escuta.canalBuscado({ id: "DM1" }), false);
+  assert.equal(m.escuta.canalBuscado({ id: "A", serverId: "S1" }), false);
+  assert.equal(m.escuta.canalBuscado(null), false);
+  assert.equal(m.escuta.canalBuscado({ id: "B", serverId: "S1" }), true);
+  await ate(() => m.quedas >= 1);
+  assert.equal(m.quedas, 1);
+});
+await t("a API falhou (rede, 429 longo): sem reconexão e sem exceção — a ronda tenta na próxima volta", async () => {
+  const m = montar({ op: { verServidor: async () => ({ ok: false, status: 0, erro: "ECONNRESET" }) } });
+  assert.deepEqual(await m.escuta.conferirServidor(m.server), { pedidos: 1, surdos: [], erro: "ECONNRESET" });
+  const m2 = montar({ op: { verServidor: async () => { throw new Error("quebrou"); } } });
+  assert.deepEqual(await m2.escuta.conferirServidor(m2.server), { pedidos: 1, surdos: [], erro: "quebrou" });
+  await dormir(30);
+  assert.equal(m.quedas + m2.quedas, 0);
+});
+await t("a ronda: confere um servidor COM candidato por passo, o priorizado primeiro; com intervalo 0 não liga", async () => {
+  const m = montar();
+  const s2 = { id: "S2", channelIds: new Set(["X", "Y"]) }, s3 = { id: "S3", channelIds: new Set(["A"]) };
+  m.client.servers.set("S2", s2); m.client.servers.set("S3", s3);
+  m.escuta.priorizar("S2");
+  await m.escuta.passo();
+  assert.deepEqual(m.pedidos, ["S2"]);
+  await m.escuta.passo(); await m.escuta.passo(); await m.escuta.passo();
+  assert.ok(!m.pedidos.includes("S3"), "o S3 não tem canal fora da conexão: nunca é consultado");
+  assert.ok(m.pedidos.includes("S1"));
+  assert.equal(m.escuta.iniciar(), false, "sem intervalo, sem ronda");
+  const comRonda = montar({ op: { intervaloMs: 20 } });
+  comRonda.visiveis.add("B");
+  assert.equal(comRonda.escuta.iniciar(), true);
+  assert.equal(comRonda.escuta.iniciar(), false, "uma ronda só");
+  await ate(() => comRonda.quedas >= 1);
+  await dormir(100);
+  comRonda.escuta.parar();
+  assert.equal(comRonda.quedas, 1, "a ronda achou o canal sozinha e reconectou (e não repete enquanto o Ready não vem)");
+});
+await t("cliente sem `events.disconnect` (dublê, versão futura da stoat.js): não quebra, só não reconecta", async () => {
+  const m = montar();
+  delete m.client.events.disconnect;
+  m.visiveis.add("B");
+  await m.escuta.conferirServidor(m.server); await dormir(30);
+  assert.equal(m.escuta.reconexaoPedida(), false);
+});
+
+console.log("\n── no bot (main.js) ──");
+process.env.BOT_TOKEN = "tok";
+process.env.CANAIS_CONFERIR_S = "0";   // a ronda (que fala com a API) fica para os testes do módulo, acima
+const silencio = async (fn) => { const o = [console.log, console.info, console.warn, console.error]; console.log = console.info = console.warn = console.error = () => {}; try { return await fn(); } finally { [console.log, console.info, console.warn, console.error] = o; } };
+const ouvindo = async (fn) => { const o = [console.log, console.info, console.warn, console.error], l = []; console.log = console.info = (...a) => l.push(["info", a.join(" ")]); console.warn = (...a) => l.push(["warn", a.join(" ")]); console.error = (...a) => l.push(["error", a.join(" ")]); try { await fn(); } finally { [console.log, console.info, console.warn, console.error] = o; } return l; };
+await silencio(() => import("./main.js"));
+const c = globalThis.__client;
+await silencio(() => c.emitAll("ready"));
+const store = await import("./modulos/core/config-store.js");
+const CNOVO = "01CSURDO000000000000000000", CFECHADO = "01CSURDOFECHADO00000000000", CVISTO = "01CSURDOVISTO0000000000000";
+const enviados = [];
+const server = { id: "SSURDO", ownerId: "DONO", name: "Teste", roles: new Map(), channelIds: new Set([CNOVO, CFECHADO, CVISTO]),
+  fetchMember: async () => ({ roles: [] }), member: { roles: [] } };
+c.servers.set("SSURDO", server);
+store.configDoServidor("SSURDO").language = "pt";
+const canalNovo = { id: CNOVO, name: "liberado", serverId: "SSURDO", server, sendMessage: async (p) => { enviados.push(p); return { id: "R" + idTeste() }; } };
+let buscas = 0, quedas = 0;
+c.events.disconnect = () => { quedas++; };
+c.channels.fetch = async (id) => {
+  buscas++;
+  await dormir(40);   // a API leva um instante: a 2ª mensagem chega com a busca em andamento
+  if (id === CNOVO) { c.channels.set(id, canalNovo); return canalNovo; }
+  throw JSON.stringify({ type: "MissingPermission", permission: "ViewChannel" });
+};
+const msg = (content, canalId = CNOVO) => ({ id: "M" + idTeste(), authorId: "01PESSOA000000000000000000", content, channelId: canalId, mentionIds: [],
+  get channel() { return c.channels.get(canalId); }, get server() { return this.channel?.server; },
+  author: { username: "Ghiso", bot: false }, member: { roles: [] }, attachments: [], createdAt: new Date() });
+c.events.emit("event", { type: "Ready", channels: [{ _id: CVISTO }] });
+
+await t("★ duas mensagens seguidas num canal fora do cache: as DUAS são respondidas, com uma busca só (antes a 2ª ficava sem resposta)", async () => {
+  await silencio(() => Promise.all([c.emitAll("messageCreate", msg("&ping")), c.emitAll("messageCreate", msg("&ping"))]));
+  assert.equal(buscas, 1);
+  // (a 1ª resposta num servidor novo pode vir com a sugestão de idioma junto: conta-se o Pong)
+  assert.equal(enviados.filter((p) => /pong/i.test(JSON.stringify(p))).length, 2, JSON.stringify(enviados).slice(0, 400));
+});
+await t("★ o canal que a busca achou não estava na conexão: o bot a refaz (uma vez), e a queda não vai ao log como erro", async () => {
+  await ate(() => quedas >= 1, 15000);
+  assert.equal(quedas, 1);
+  const l = await ouvindo(() => c.emitAll("disconnected"));
+  assert.deepEqual(l.map((x) => x[0]), ["info"]);
+  assert.match(l[0][1], /de propósito/);
+  await silencio(async () => { c.events.emit("event", { type: "Ready", channels: [{ _id: CVISTO }, { _id: CNOVO }] }); });
+  const l2 = await ouvindo(() => c.emitAll("disconnected"));
+  assert.deepEqual(l2.map((x) => x[0]), ["warn"], "uma queda de verdade continua sendo aviso");
+  assert.match(l2[0][1], /DESCONECTADO/);
+});
+await t("★ mensagem de um canal que a API não devolve: o log diz por quê, uma vez por canal (antes: nada)", async () => {
+  const l = await ouvindo(async () => { await c.emitAll("messageCreate", msg("&ping", CFECHADO)); await c.emitAll("messageCreate", msg("&ping", CFECHADO)); });
+  const avisos = l.filter((x) => x[0] === "warn" && /\[CANAL\] chegou mensagem do canal/.test(x[1]));
+  assert.equal(avisos.length, 1);
+  assert.match(avisos[0][1], /Ver canal/);
+});
+await t("a variável: CANAIS_CONFERIR_S na tabela dos números (padrão 10 s, 0 desliga) e documentada no .env.example", async () => {
+  const env = await import("./modulos/core/env.js");
+  assert.deepEqual(env.NUMEROS.CANAIS_CONFERIR_S, [10, { min: 0, max: 3600 }]);
+  assert.match(fs.readFileSync(".env.example", "utf8"), /^#CANAIS_CONFERIR_S=10$/m);
+  assert.match(fs.readFileSync("main.js", "utf8"), /escuta\.iniciar\(\);/);
+});
+
+console.log(`\nCANAL SURDO (23 dez): ${ok} ok, ${falhou} falha(s)`);
+process.exit(falhou ? 1 : 0);
+};
+
 const PRECISA_DO_BOT = (nome) => /import\("\.\/main\.js"\)/.test(String(SUITES[nome]));
 
 if (process.env.__SUITE) {

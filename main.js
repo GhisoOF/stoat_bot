@@ -608,6 +608,11 @@ async function completarCanais(server) {
 }
 client.on("serverUpdate", (server) => { completarCanais(server).catch(() => {}); });
 client.on("channelUpdate", (canal) => { completarCanais(canal?.server).catch(() => {}); });
+// (23 dez 2026) O bot perdeu um canal (pode voltar por uma permissão do canal, sem aviso), entrou num
+// servidor ou mudou de cargo: a escuta reconfere esse servidor nos minutos seguintes.
+client.on("channelDelete", (canal) => { escuta.priorizar(canal?.serverId ?? canal?.server?.id); });
+client.on("serverCreate", (server) => { escuta.priorizar(server?.id); });
+client.on("serverMemberUpdate", (member) => { if (member?.id?.user && member.id.user === client.user?.id) escuta.priorizar(member.id.server); });
 async function tratarMensagem(message) {
   ultimoEvento = Date.now();   // prova de vida: recebemos um evento
   if (message.authorId === client.user.id) return;

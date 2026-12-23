@@ -21,7 +21,11 @@
 //     fora da lista é conferido com um pedido só (`GET /servers/:id?include_channels`,
 //     que devolve apenas os canais que o bot vê). Servidor sem canal escondido não
 //     gasta pedido nenhum;
-//   • qualquer busca de canal que dê certo (`canalBuscado`) para um canal fora da lista.
+//   • qualquer busca de canal que dê certo (`canalBuscado`) para um canal fora da lista;
+//   • depois de uma mudança num servidor (cargo, canal, permissão, o bot entrou ou perdeu um
+//     canal), esse servidor é reconferido algumas vezes nos minutos seguintes (`RECONFERIR_MS`):
+//     quem está mexendo nas permissões costuma levar alguns passos até abrir o canal ao bot, e a
+//     última mexida — a que libera — é justamente a que não manda evento nenhum.
 //
 // Freios: os pedidos de reconexão se agrupam, há um intervalo mínimo entre duas
 // reconexões, e um canal que continua fora da lista depois de reconectar não é
@@ -30,6 +34,7 @@
 const AGRUPAR_MS = 2000;                 // espera para juntar vários canais numa reconexão só
 const ENTRE_RECONEXOES_MS = 60_000;      // no máximo uma reconexão por minuto
 const DESISTENCIA_MS = 30 * 60_000;      // canal que não voltou: só tenta de novo depois disto
+const RECONFERIR_MS = [15_000, 75_000, 4 * 60_000, 12 * 60_000];   // depois de uma mudança no servidor
 
 export function criarEscuta({
   client,
@@ -38,13 +43,14 @@ export function criarEscuta({
   agruparMs = AGRUPAR_MS,
   entreReconexoesMs = ENTRE_RECONEXOES_MS,
   desistenciaMs = DESISTENCIA_MS,
+  reconferirMs = RECONFERIR_MS,
   agora = Date.now,
   registro = console,
 } = {}) {
   const inscritos = new Set();           // canais que o servidor de eventos disse que a conexão escuta
   const pendentes = new Set();           // surdos à espera da próxima reconexão
   const tentados = new Map();            // canalId → ms da reconexão feita por causa dele
-  const prioridade = new Set();          // servidores a conferir primeiro (houve mudança neles)
+  const reconferir = new Map();          // serverId → [ms em que conferir de novo] (houve mudança nele)
   let aguardando = new Set();            // os canais da reconexão em curso
   let viuReady = false;                  // sem o 1º Ready não se sabe nada: não se faz nada
   let pedida = false;                    // a desconexão em curso foi pedida daqui
@@ -149,21 +155,38 @@ export function criarEscuta({
     return { pedidos: 1, surdos };
   }
 
-  // Houve mudança neste servidor (cargo, canal, permissão): ele passa na frente na ronda
+  // Houve mudança neste servidor (cargo, canal, permissão, o bot entrou ou perdeu um canal): ele é
+  // reconferido algumas vezes nos próximos minutos. Uma mudança nova recomeça a contagem — as
+  // conferências são do fim da mexida, não de cada passo dela.
   function priorizar(serverId) {
-    if (serverId) prioridade.add(serverId);
+    if (!serverId) return;
+    const t = agora();
+    reconferir.set(serverId, reconferirMs.map((ms) => t + ms));
+    if (reconferir.size > 500) reconferir.delete(reconferir.keys().next().value);   // teto: nunca cresce sem fim
   }
 
-  // Um passo da ronda: o próximo servidor COM candidato (os prioritários primeiro)
+  // O servidor cuja reconferência venceu há mais tempo (e tira essa marca dele)
+  function proximoVencido() {
+    const t = agora();
+    let melhor = null, quando = Infinity;
+    for (const [sid, vezes] of reconferir) {
+      if (vezes[0] <= t && vezes[0] < quando) { melhor = sid; quando = vezes[0]; }
+    }
+    if (melhor === null) return null;
+    const vezes = reconferir.get(melhor).filter((v) => v > t);   // as já vencidas valem por UMA conferência
+    if (vezes.length) reconferir.set(melhor, vezes); else reconferir.delete(melhor);
+    return melhor;
+  }
+
+  // Um passo da ronda: o próximo servidor COM candidato (os de reconferência vencida primeiro)
   async function passo() {
     if (!viuReady || pedida) return null;
     const servidores = [...(client?.servers?.values?.() ?? [])];
     if (!servidores.length) return null;
     let escolhido = null;
-    for (const sid of prioridade) {
-      prioridade.delete(sid);
+    for (let sid = proximoVencido(); sid !== null && !escolhido; sid = proximoVencido()) {
       const s = servidores.find((x) => x?.id === sid);
-      if (s && candidatosDe(s).length) { escolhido = s; break; }
+      if (s && candidatosDe(s).length) escolhido = s;   // sem canal fora da lista: nada a perguntar
     }
     for (let i = 0; !escolhido && i < servidores.length; i++) {
       const s = servidores[(cursor + i) % servidores.length];
@@ -196,5 +219,6 @@ export function criarEscuta({
     // a desconexão que está acontecendo foi pedida daqui? (o log do main.js não a chama de queda)
     reconexaoPedida: () => pedida,
     inscrito: (id) => inscritos.has(id),
+    reconferenciasDe: (serverId) => (reconferir.get(serverId) ?? []).length,
   };
 }

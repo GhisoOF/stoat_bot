@@ -29851,13 +29851,54 @@ await t("a API falhou (rede, 429 longo): sem reconexão e sem exceção — a ro
   await dormir(30);
   assert.equal(m.quedas + m2.quedas, 0);
 });
+await t("★ depois de uma mudança, o servidor é reconferido algumas vezes (a mexida que libera o canal não manda evento); mudança nova recomeça a contagem", async () => {
+  let relogio = 1_000_000;
+  const m = montar({ op: { agora: () => relogio, reconferirMs: [1000, 5000, 20000] } });
+  const s2 = { id: "S2", channelIds: new Set(["X"]) }; m.client.servers.set("S2", s2);
+  m.escuta.priorizar("S1");
+  assert.equal(m.escuta.reconferenciasDe("S1"), 3);
+  // antes de vencer: a ronda segue a vez normal (S1 e S2 têm candidato; nenhum passa na frente)
+  await m.escuta.passo();
+  assert.equal(m.escuta.reconferenciasDe("S1"), 3, "nenhuma reconferência gasta antes da hora");
+  // venceu a 1ª: o S1 passa na frente, mesmo com a vez sendo do S2
+  relogio += 1500; m.pedidos.length = 0;
+  await m.escuta.passo();
+  assert.deepEqual(m.pedidos, ["S1"]);
+  assert.equal(m.escuta.reconferenciasDe("S1"), 2);
+  // o tempo pulou por cima das duas que faltavam: valem por UMA conferência (não duas seguidas)
+  relogio += 60_000; m.pedidos.length = 0;
+  await m.escuta.passo();
+  assert.deepEqual(m.pedidos, ["S1"]);
+  assert.equal(m.escuta.reconferenciasDe("S1"), 0);
+  // mudança nova no meio da contagem: recomeça
+  m.escuta.priorizar("S1"); relogio += 1500; await m.escuta.passo();
+  assert.equal(m.escuta.reconferenciasDe("S1"), 2);
+  m.escuta.priorizar("S1");
+  assert.equal(m.escuta.reconferenciasDe("S1"), 3);
+  // é numa dessas reconferências que o canal aparece liberado: aí reconecta
+  m.visiveis.add("B"); relogio += 1500;
+  assert.deepEqual((await m.escuta.passo()).surdos, ["B"]);
+});
+await t("reconferência de servidor sem canal fora da conexão (ou desconhecido) não gasta pedido; a lista de espera tem teto", async () => {
+  let relogio = 1_000_000;
+  const m = montar({ noReady: ["A", "B"], op: { agora: () => relogio, reconferirMs: [1000] } });
+  m.escuta.priorizar("S1"); m.escuta.priorizar("NAOEXISTE"); m.escuta.priorizar(null); m.escuta.priorizar(undefined);
+  relogio += 2000;
+  assert.equal(await m.escuta.passo(), null);
+  assert.equal(m.pedidos.length, 0);
+  assert.equal(m.escuta.reconferenciasDe("S1") + m.escuta.reconferenciasDe("NAOEXISTE"), 0);
+  for (let i = 0; i < 700; i++) m.escuta.priorizar("SRV" + i);
+  assert.equal(m.escuta.reconferenciasDe("SRV0"), 0, "o mais antigo saiu");
+  assert.equal(m.escuta.reconferenciasDe("SRV699"), 1);
+});
 await t("a ronda: confere um servidor COM candidato por passo, o priorizado primeiro; com intervalo 0 não liga", async () => {
   const m = montar();
   const s2 = { id: "S2", channelIds: new Set(["X", "Y"]) }, s3 = { id: "S3", channelIds: new Set(["A"]) };
   m.client.servers.set("S2", s2); m.client.servers.set("S3", s3);
-  m.escuta.priorizar("S2");
-  await m.escuta.passo();
-  assert.deepEqual(m.pedidos, ["S2"]);
+  // (23 dez 2026) antes: `priorizar` punha o servidor na frente no passo seguinte, uma vez. agora: ele é
+  // reconferido algumas vezes nos minutos seguintes (teste acima); aqui, a vez normal da ronda, sem prioridade
+  await m.escuta.passo(); await m.escuta.passo();
+  assert.deepEqual([...m.pedidos].sort(), ["S1", "S2"], "um servidor com candidato por passo, em rodízio");
   await m.escuta.passo(); await m.escuta.passo(); await m.escuta.passo();
   assert.ok(!m.pedidos.includes("S3"), "o S3 não tem canal fora da conexão: nunca é consultado");
   assert.ok(m.pedidos.includes("S1"));
@@ -29930,6 +29971,18 @@ await t("★ mensagem de um canal que a API não devolve: o log diz por quê, um
   const avisos = l.filter((x) => x[0] === "warn" && /\[CANAL\] chegou mensagem do canal/.test(x[1]));
   assert.equal(avisos.length, 1);
   assert.match(avisos[0][1], /Ver canal/);
+});
+await t("★ no bot: perder um canal, entrar num servidor ou o bot mudar de cargo marca o servidor para reconferência (o cargo de OUTRA pessoa, não)", async () => {
+  const fonte = fs.readFileSync("main.js", "utf8");
+  for (const ev of ["channelDelete", "serverCreate", "serverMemberUpdate"]) assert.match(fonte, new RegExp(`client\\.on\\("${ev}", [^\\n]*escuta\\.priorizar`), ev);
+  assert.match(fonte, /member\.id\.user === client\.user\?\.id\) escuta\.priorizar/);
+  // os handlers não quebram com o que a stoat.js manda (objeto cru no channelDelete, membro sem id)
+  await silencio(async () => {
+    await c.emitAll("channelDelete", { id: "X", serverId: "SSURDO" });
+    await c.emitAll("channelDelete", undefined);
+    await c.emitAll("serverMemberUpdate", { id: { server: "SSURDO", user: "BOT" }, roles: [] }, { roles: [] });
+    await c.emitAll("serverMemberUpdate", {}, {});
+  });
 });
 await t("a variável: CANAIS_CONFERIR_S na tabela dos números (padrão 10 s, 0 desliga) e documentada no .env.example", async () => {
   const env = await import("./modulos/core/env.js");

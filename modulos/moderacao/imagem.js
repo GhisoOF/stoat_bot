@@ -333,7 +333,7 @@ async function analisarUma({ ctx, userId, canalId, messageId, url, rigor = "alto
   else {
     // sem a leve pronta e sem modelo de visão: a imagem não foi vista — um aviso por minuto, sem pessoa nem canal
     const agora = Date.now();
-    if (agora - ultimoAvisoSemVisao > 60_000) { ultimoAvisoSemVisao = agora; console.warn("[IMAGEM] não analisada: a visão leve não está pronta (modelos a caminho ou indisponível) e não há modelo de visão"); }
+    if (agora - ultimoAvisoSemVisao > 60_000) { ultimoAvisoSemVisao = agora; console.warn("[IMAGEM] não analisada: a visão leve não está pronta (modelos a caminho ou indisponível) e nenhum modelo de visão pode ser usado"); }
     return false;
   }
   // (25 nov 2026, P8) antes: uma linha de log por imagem analisada, com o ID de quem enviou. A PRIVACIDADE diz

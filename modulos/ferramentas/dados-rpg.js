@@ -273,7 +273,7 @@ export async function cmdIniciativa(message, args, ctx) {
   // os nomes em inglês (`remove`, `clear`) chegam traduzidos pelo registro (fase 3)
   if (["remover", "rm"].includes(sub)) {
     const nome = args.slice(1).join(" ").toLowerCase();
-    const i = st.ordem.findIndex((p) => p.nome.toLowerCase() === nome);
+    const i = st.ordem.findIndex((p) => p.nome.toLowerCase() === nome.slice(0, 40));   // o `add` guarda 40 caracteres
     if (i < 0) return ctx.sendEmbed(message.channel, { title: "⚔️", description: tr(ctx, `**${nome}** não está na lista.`, `**${nome}** isn't on the list.`, `**${nome}** no está en la lista.`), colour: ctx.COR.aviso });
     st.ordem.splice(i, 1);
     if (st.vez >= st.ordem.length) st.vez = st.ordem.length - 1;

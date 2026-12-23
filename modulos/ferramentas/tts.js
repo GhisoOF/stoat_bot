@@ -1261,7 +1261,8 @@ export async function cmdTts(message, args, ctx) {
         { title: "🚫 Missing permission", description: "You need **ManageMessages**.", colour: COR.erro },
         { title: "🚫 Permiso insuficiente", description: "Necesitas **ManageMessages**.", colour: COR.erro }));
     }
-    const n = Number(String(resto).replaceAll(",", ".").replace(/s$/i, ""));
+    const txtN = String(resto ?? "").trim();
+    const n = /^\d+([.,]\d+)?s?$/i.test(txtN) ? Number(txtN.replaceAll(",", ".").replace(/s$/i, "")) : NaN;   // `10s5` não vira 105
     if (!Number.isFinite(n) || n < 0 || n > 300) {
       return sendEmbed(message.channel, tr(ctx,
         { title: "❌ Valor inválido", description: "Um número de segundos entre 0 e 300.", colour: COR.erro },

@@ -87,7 +87,7 @@ export async function cmdEmbed(message, args, ctx) {
   const descricao = campos.descricao.join("\n").replace(/\\n/g, "\n").trim();
   if (!campos.titulo && !descricao && !campos.imagem) return erroDeUso(ctx, canal, "embed", "Falta o `titulo` ou a `descricao`", "Missing the `title` or the `description`", "Falta el `titulo` o la `descripcion`");
   if ((campos.titulo ?? "").length > MAX_TITULO) return erroDeUso(ctx, canal, "embed", `Título com mais de ${MAX_TITULO} caracteres`, `Title over ${MAX_TITULO} characters`, `Título de más de ${MAX_TITULO} caracteres`);
-  if (descricao.length + (campos.rodape?.length ?? 0) > MAX_DESCRICAO) return erroDeUso(ctx, canal, "embed", `Texto com mais de ${MAX_DESCRICAO} caracteres`, `Text over ${MAX_DESCRICAO} characters`, `Texto de más de ${MAX_DESCRICAO} caracteres`);
+  if (descricao.length + (campos.rodape ? campos.rodape.length + 4 : 0) > MAX_DESCRICAO) return erroDeUso(ctx, canal, "embed", `Texto com mais de ${MAX_DESCRICAO} caracteres`, `Text over ${MAX_DESCRICAO} characters`, `Texto de más de ${MAX_DESCRICAO} caracteres`);
 
   // O canal de destino: só DESTE servidor, e onde quem pede pode escrever (R9)
   let canalDestino = canal;

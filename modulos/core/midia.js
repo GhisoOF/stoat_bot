@@ -60,7 +60,7 @@ export function validarUrlImagem(entrada) {
 
   // ── Bloqueio de alvos internos (SSRF) ──
   if (HOST_INTERNO.test(host) || (ehIpLiteral(host) && (
-    IPV4_INTERNO.some((re) => re.test(host)) || host === "::1" || host.startsWith("fe80") || host.startsWith("fc") || host.startsWith("fd")
+    IPV4_INTERNO.some((re) => re.test(host)) || host.startsWith("::") || host.startsWith("fe80") || host.startsWith("fc") || host.startsWith("fd")
   ))) {
     return {
       ok: false,

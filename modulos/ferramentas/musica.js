@@ -163,8 +163,11 @@ export async function cmdMusica(msg, args, ctx) {
     const server = await Promise.resolve(ctx.getServer?.(msg)).catch(() => null);
     r = await pedirVoz("/musica/tocar", { canal, consulta: resto, prioridade: nivelDePrioridade({ userId: msg.authorId, serverId: ctx.serverId, server }) });
   } else if (sub === "volume") {
-    const v = Number(String(resto).replaceAll("%", ""));
-    r = await pedirVoz("/musica/volume", { canal, valor: Number.isFinite(v) ? v / 100 : NaN });
+    // (23 dez 2026) antes: sem número (ou com letras) ia NaN, que o JSON leva como `null`, e o serviço
+    // de voz lia `null` como 0 — `volume abc` deixava a música muda. Agora vai `null` e o serviço recusa.
+    const txt = String(resto ?? "").replaceAll("%", "").trim();
+    const v = /^\d+([.,]\d+)?$/.test(txt) ? Number(txt.replaceAll(",", ".")) : NaN;
+    r = await pedirVoz("/musica/volume", { canal, valor: Number.isFinite(v) ? v / 100 : null });
   } else if (sub === "loop") {
     r = await pedirVoz("/musica/loop", { canal, modo: modoDoLoop(resto) });
   } else {

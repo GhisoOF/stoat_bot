@@ -199,7 +199,8 @@ export async function resolverUsuarioDetalhado(entrada, { message, server, clien
     if (exatos.length === 1) return { ...exatos[0], fonte: exatos[0].fonte };
     if (exatos.length > 1) return { ambiguo: true, candidatos: exatos.slice(0, 8) };
   }
-  const parciais = todos.filter((c) => contem(c, semTag));
+  // pedaço de nome: só com 3 letras ou mais (`&ban ze` não escolhe sozinho o único "zeca" do servidor)
+  const parciais = semTag.length >= 3 ? todos.filter((c) => contem(c, semTag)) : [];
   if (parciais.length === 1) return { ...parciais[0] };
   if (parciais.length > 1) return { ambiguo: true, candidatos: parciais.slice(0, 8) };
 

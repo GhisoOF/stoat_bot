@@ -30076,6 +30076,153 @@ console.log(`\nPROTO (23 dez): ${ok} ok, ${falhou} falha(s)`);
 process.exit(falhou ? 1 : 0);
 };
 
+SUITES["revisao-23dez"] = async () => {
+const __m0 = await import("node:assert"); const assert = __m0.default;
+let ok = 0, falhou = 0;
+const t = async (nome, fn) => {
+  try { await fn(); console.log(`  ✅ ${nome}`); ok++; }
+  catch (e) { console.log(`  ❌ ${nome}\n     ${e.message}`); falhou++; }
+};
+// Um ID (ULID) de uma mensagem enviada há `ms` milissegundos
+const B32 = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+let serie = 0;
+const idDeHa = (ms) => {
+  let n = Date.now() - ms, s = "";
+  for (let i = 0; i < 10; i++) { s = B32[n % 32] + s; n = Math.floor(n / 32); }
+  return s + [...(++serie).toString(32)].map((d) => B32[parseInt(d, 32)]).join("").padStart(16, "0");
+};
+const DIA = 86_400_000;
+
+console.log("\n── as contas ──");
+const fusos = await import("./modulos/core/fusos.js");
+await t("★ próximo horário: na véspera da virada do horário de verão não pula um dia (antes: 23:30 de 7 mar em Nova York → só no dia 9)", () => {
+  const zona = "America/New_York", hm = { h: 21, m: 30 };
+  const agora = Date.UTC(2026, 2, 8, 4, 30);                       // 7 mar, 23:30 lá; o dia 8 tem 23 h
+  const prox = fusos.proximoInstante(hm, zona, agora);
+  assert.equal(fusos.diaEm(zona, new Date(prox)), "2026-03-08");
+  assert.equal(new Date(prox).toISOString(), "2026-03-09T01:30:00.000Z");
+  // a volta (dia de 25 h) e um dia comum: sempre o dia seguinte, estritamente depois de agora
+  for (const [quando, dia] of [[Date.UTC(2026, 10, 1, 3, 45), "2026-11-01"], [Date.UTC(2026, 5, 10, 3, 45), "2026-06-10"], [Date.UTC(2026, 5, 10, 12, 0), "2026-06-10"]]) {
+    const p = fusos.proximoInstante(hm, zona, quando);
+    assert.ok(p > quando); assert.ok(p - quando <= 25 * 3600_000 + 60_000, "nunca mais que um dia à frente");
+    assert.equal(fusos.diaEm(zona, new Date(p)), dia);
+  }
+});
+const ac = await import("./modulos/moderacao/automod-comandos.js");
+await t("★ `&automod … set threshold 1`: 1 é 1% e é recusado (antes: virava 100% calado)", () => {
+  assert.equal(ac.valorDoParametro("threshold", "1").ok, false);
+  assert.equal(ac.valorDoParametro("threshold", "5").ok, false);
+  assert.equal(ac.valorDoParametro("threshold", "70").valor, 0.7);
+  assert.equal(ac.valorDoParametro("threshold", "70%").valor, 0.7);
+  assert.equal(ac.valorDoParametro("threshold", "100").valor, 1);
+  assert.equal(ac.valorDoParametro("threshold", "0.7").valor, 0.7);
+  assert.equal(ac.valorDoParametro("limiteZalgo", "1.0").valor, 1);
+});
+const midia = await import("./modulos/core/midia.js");
+await t("★ link de imagem: IPv6 que aponta para a própria máquina é rede interna (antes: `[::ffff:127.0.0.1]` e `[::]` passavam)", () => {
+  for (const u of ["http://[::ffff:127.0.0.1]/a.png", "http://[::]/a.png", "http://[::1]/a.png", "http://127.0.0.1/a.png"]) assert.equal(midia.validarUrlImagem(u).ok, false, u);
+  assert.equal(midia.validarUrlImagem("https://example.com/a.png").ok, true);
+});
+const dbgCmd = await import("./modulos/moderacao/debug-comando.js");
+await t("★ rastro de permissão comprido: corta em linha inteira (antes: o corte comia o fecho do bloco de código)", () => {
+  const linhas = Array.from({ length: 40 }, (_, i) => `cargo ${i} `.padEnd(150, "x"));
+  const txt = dbgCmd.cabeNoBloco(linhas, 1940);
+  assert.ok(txt.length <= 1942); assert.ok(txt.endsWith("…"));
+  for (const l of txt.split("\n").slice(0, -1)) assert.equal(l.length, 150);
+  assert.equal(dbgCmd.cabeNoBloco(["a", "b"], 1940), "a\nb");
+});
+const ids = await import("./modulos/core/ids.js");
+await t("★ pessoa por pedaço de nome: só com 3 letras ou mais (antes: `ze` escolhia sozinho o único \"zeca\")", async () => {
+  const server = { id: "S", fetchMembers: async () => ({ members: [], users: [] }), fetchBans: async () => [] };
+  const extras = [{ id: "01AAAAAAAAAAAAAAAAAAAAAAAA", username: "zeca" }, { id: "01BBBBBBBBBBBBBBBBBBBBBBBB", username: "maria" }];
+  const r = (termo) => ids.resolverUsuarioDetalhado(termo, { message: { mentionIds: [] }, server, client: { users: new Map() }, extras });
+  assert.equal((await r("ze")).erro, "nao-encontrado");
+  assert.equal((await r("zec")).id, extras[0].id);
+  assert.equal((await r("zeca")).id, extras[0].id);
+});
+const vozMusica = await import("./voz-servico/musica.js");
+await t("★ serviço de voz: volume que não é número é recusado (antes: `null` virava 0 e a música ficava muda)", async () => {
+  for (const v of [null, undefined, "", "abc", NaN]) assert.ok((await vozMusica.volume("01CANALV0Z0000000000000000", v)).erro, String(v));
+  assert.match((await vozMusica.volume("01CANALV0Z0000000000000000", 0.5)).mensagem, /50%/);
+  assert.match((await vozMusica.volume("01CANALV0Z0000000000000000", 9)).mensagem, /200%/);
+});
+
+console.log("\n── apagar mensagens ──");
+const limpar = await import("./modulos/moderacao/limpar.js");
+const canalCom = (idades) => {
+  let msgs = idades.map((ms) => ({ id: idDeHa(ms), authorId: "U" }));
+  const lotes = [];
+  return { lotes, sobra: () => msgs.length,
+    fetchMessages: async ({ limit }) => msgs.slice(0, limit),
+    deleteMessages: async (l) => { if (l.some((id) => msgs.find((m) => m.id === id && m.velha))) throw new Error("lote recusado"); lotes.push(l); msgs = msgs.filter((m) => !l.includes(m.id)); },
+    marcar() { for (const [i, m] of msgs.entries()) m.velha = idades[i] > 7 * DIA; return this; } };
+};
+await t("★ esvaziar canal: só vão para o lote as da última semana; para nas velhas e avisa (antes: o lote ia inteiro e o Stoat recusava tudo)", async () => {
+  const c = canalCom([...Array(150).fill(DIA), ...Array(30).fill(9 * DIA)]).marcar();
+  const r = await limpar.apagarTudo(c, null, null, { respiroMs: 0 });
+  assert.deepEqual(r, { total: 150, ficaramVelhas: true });
+  assert.equal(c.sobra(), 30); assert.deepEqual(c.lotes.map((l) => l.length), [100, 50]);
+  const novo = canalCom(Array(120).fill(DIA)).marcar();
+  assert.deepEqual(await limpar.apagarTudo(novo, null, null, { respiroMs: 0 }), { total: 120, ficaramVelhas: false });
+  const soVelhas = canalCom(Array(5).fill(30 * DIA)).marcar();
+  assert.deepEqual(await limpar.apagarTudo(soVelhas, null, null, { respiroMs: 0 }), { total: 0, ficaramVelhas: true });
+  assert.equal(soVelhas.lotes.length, 0);
+});
+
+console.log("\n── no bot (main.js) ──");
+process.env.BOT_TOKEN = "tok"; process.env.CANAIS_CONFERIR_S = "0";
+const silencio = async (fn) => { const o = [console.log, console.info, console.warn, console.error]; const erros = []; console.log = console.info = console.warn = () => {}; console.error = (...a) => erros.push(a.map(String).join(" ")); try { await fn(); } finally { [console.log, console.info, console.warn, console.error] = o; } return erros; };
+await silencio(() => import("./main.js"));
+const c = globalThis.__client;
+await silencio(() => c.emitAll("ready"));
+const store = await import("./modulos/core/config-store.js");
+const SID = "01SRVREV000000000000000000", CID = "01CANREV000000000000000000", STAFF = "01STAFFREV0000000000000000";
+const enviados = [];
+let historico = canalCom([]);
+const canal = { id: CID, name: "geral", serverId: SID, type: "TextChannel", sendMessage: async (p) => { enviados.push(p); return { id: "R" + idTeste(), react: async () => {}, edit: async () => {}, delete: async () => {} }; },
+  fetchMessages: (o) => historico.fetchMessages(o ?? { limit: 100 }), deleteMessages: (l) => historico.deleteMessages(l), havePermission: () => true };
+const server = { id: SID, ownerId: STAFF, name: "Teste", roles: new Map(), channels: [canal], channelIds: new Set([CID]), member: { roles: [] }, havePermission: () => true,
+  fetchMember: async () => ({ roles: [], hasPermission: () => true }), fetchMembers: async () => ({ members: [], users: [] }) };
+canal.server = server;
+c.servers.set(SID, server); c.channels.set(CID, canal);
+store.configDoServidor(SID).language = "pt";
+const diz = async (content) => {
+  enviados.length = 0;
+  const erros = await silencio(() => c.emitAll("messageCreate", { id: "M" + idTeste(), authorId: STAFF, content, channelId: CID, channel: canal, server, serverId: SID, mentionIds: [], replyIds: [],
+    author: { id: STAFF, username: "x", bot: false }, member: { roles: [], hasPermission: () => true }, attachments: [], createdAt: new Date(), delete: async () => {} }));
+  return { texto: JSON.stringify(enviados), erros: erros.filter((e) => /^\[CMD:|\[LIMPAR/.test(e)) };
+};
+await diz("&ping");
+await t("★ `&limpar 10` com mensagens velhas no meio: apaga as da semana e diz quantas ficaram (antes: \"Não consegui apagar\")", async () => {
+  historico = canalCom([...Array(4).fill(DIA), ...Array(6).fill(9 * DIA)]).marcar();
+  const r = await diz("&limpar 10");
+  assert.deepEqual(r.erros, []); assert.doesNotMatch(r.texto, /Não consegui apagar/);
+  assert.deepEqual(historico.lotes.map((l) => l.length), [4]);
+  assert.match(r.texto, /4 mensagem\(ns\) apagada\(s\)\. 6 com mais de uma semana ficaram/);
+});
+await t("★ `&limpar 10` só com mensagens velhas: explica, sem tentar o lote", async () => {
+  historico = canalCom(Array(8).fill(20 * DIA)).marcar();
+  const r = await diz("&limpar 10");
+  assert.equal(historico.lotes.length, 0); assert.deepEqual(r.erros, []);
+  assert.match(r.texto, /mais de uma semana/);
+});
+await t("`&limpar 5` num canal recente continua igual", async () => {
+  historico = canalCom(Array(20).fill(3600_000)).marcar();
+  const r = await diz("&limpar 5");
+  assert.deepEqual(historico.lotes.map((l) => l.length), [5]);
+  assert.match(r.texto, /5 mensagem\(ns\) apagada\(s\)\./); assert.doesNotMatch(r.texto, /semana/);
+});
+await t("★ `&embed` com rodapé: o limite conta os 4 caracteres que o rodapé ganha (antes: 1997–2000 passava e a API recusava)", async () => {
+  const r1 = await diz(`&embed descricao: ${"a".repeat(1990)}\nrodape: ${"b".repeat(8)}`);
+  assert.match(r1.texto, /mais de \d+ caracteres/);
+  const r2 = await diz(`&embed descricao: ${"a".repeat(1900)}\nrodape: ${"b".repeat(8)}`);
+  assert.doesNotMatch(r2.texto, /mais de \d+ caracteres/); assert.deepEqual(r2.erros, []);
+});
+
+console.log(`\nREVISAO (23 dez): ${ok} ok, ${falhou} falha(s)`);
+process.exit(falhou ? 1 : 0);
+};
+
 const PRECISA_DO_BOT = (nome) => /import\("\.\/main\.js"\)/.test(String(SUITES[nome]));
 
 if (process.env.__SUITE) {

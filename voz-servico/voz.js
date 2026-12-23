@@ -595,6 +595,7 @@ async function processarFila(canalVoz) {
       const novo = conexoes.get(canalVoz);   // já vem com player publicado
       novo.fila = c.fila; novo.falas = c.falas;
       c = novo;
+      c.ocupado = true;   // a conexão nova nasce livre: sem isto, um pedido durante a fala tocava por cima
     }
 
     // Reusa o player já publicado no join: só troca o arquivo tocado.

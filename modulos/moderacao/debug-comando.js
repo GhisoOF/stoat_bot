@@ -502,7 +502,7 @@ export async function cmdDebug(message, args, ctx) {
     const rastro = perms.rastrearPermissoes(server, canal, botMember, client, l);
     return sendEmbed(message.channel, {
       title: T("🔬 A conta de permissão em ", "🔬 Permission math in ", "🔬 El cálculo de permisos en ") + (canal.name ?? canal.id),
-      description: ("```\n" + rastro.join("\n") + "\n```").slice(0, 1950), colour: COR.info });
+      description: "```\n" + cabeNoBloco(rastro, 1940) + "\n```", colour: COR.info });
   }
 
   // &debug (e os nomes antigos)
@@ -513,4 +513,11 @@ export async function cmdDebug(message, args, ctx) {
     return sendEmbed(message.channel, { title: T("❌ O diagnóstico falhou", "❌ Diagnostics failed", "❌ El diagnóstico falló"), description: descreverErro(e, lang), colour: COR.erro });
   }
   return sendEmbed(message.channel, { title: r.titulo, description: r.texto, colour: r.erros ? COR.erro : r.avisos ? COR.aviso : COR.sucesso });
+}
+
+// As linhas que cabem em `max` caracteres, inteiras (cortar no meio comia o fecho do bloco de código)
+export function cabeNoBloco(linhas, max) {
+  const fica = []; let n = 0;
+  for (const l of linhas) { if (n + l.length + 1 > max) { fica.push("…"); break; } fica.push(l); n += l.length + 1; }
+  return fica.join("\n");
 }

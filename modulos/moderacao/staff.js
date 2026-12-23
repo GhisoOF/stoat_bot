@@ -226,7 +226,7 @@ export async function cmdStaff(message, args, ctx) {
       { title: "🚫 Acima de você", description: `${pode.pt}.`, colour: COR.erro },
       { title: "🚫 Above you", description: `${pode.en}.`, colour: COR.erro },
       { title: "🚫 Por encima de ti", description: `${pode.es ?? pode.en}.`, colour: COR.erro }));
-    a.cargosStaff.push(alvo.id);
+    if (!a.cargosStaff.includes(alvo.id)) a.cargosStaff.push(alvo.id);   // dois pedidos quase juntos: sem repetir
     salvarConfig?.();
     return sendEmbed(message.channel, tr(ctx, {
       title: "👥 Cargo adicionado à equipe",

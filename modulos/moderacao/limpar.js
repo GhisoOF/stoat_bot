@@ -64,24 +64,33 @@ function novoCodigo() {
   return aleatorio.codigo(alfabeto, 4);
 }
 
-async function apagarTudo(canal, idComando, aoProgredir) {
-  let total = 0;
+// Dá para apagar em lote? (ID que não é ULID não barra.)
+const daSemana = (id, agora) => { const t = enviadaEm(id); return t === null || agora - t <= IDADE_MAX_MS; };
+
+// (23 dez 2026) antes: o lote ia inteiro, sem olhar a idade — uma só mensagem com mais de uma semana
+// fazia o Stoat recusar tudo, e num canal com histórico antigo o comando parava no primeiro lote.
+// Agora só vão as da última semana; ao chegar nas mais velhas, para e conta que elas ficaram.
+// → { total, ficaramVelhas }
+export async function apagarTudo(canal, idComando, aoProgredir, { agora = Date.now(), respiroMs = 400 } = {}) {
+  let total = 0, ficaramVelhas = false;
   const TETO = numeroDoEnv("LIMPAR_TUDO_MAX");
 
   for (let volta = 0; volta < Math.ceil(TETO / 100); volta++) {
     const lote = await canal.fetchMessages({ limit: 100 });
-    const ids = (lote ?? [])
+    const todas = (lote ?? [])
       .map((m) => m.id ?? m._id)
       .filter((id) => id && id !== idComando);
+    const ids = todas.filter((id) => daSemana(id, agora));
+    if (ids.length < todas.length) ficaramVelhas = true;
 
     if (!ids.length) break;
     await canal.deleteMessages(ids);
     total += ids.length;
     if (aoProgredir && volta % 5 === 4) await aoProgredir(total);
-    if (ids.length < 100) break;         // acabou o histórico
-    await new Promise((r) => setTimeout(r, 400));   // respiro para a API
+    if (ficaramVelhas || todas.length < 100) break;   // chegou nas velhas, ou acabou o histórico
+    await new Promise((r) => setTimeout(r, respiroMs));   // respiro para a API
   }
-  return total;
+  return { total, ficaramVelhas };
 }
 
 // &purge (id `limpar`): `&purge 50`, `&purge @pessoa` (todas as dela na janela de busca, até 100),
@@ -113,8 +122,11 @@ export async function cmdLimpar(message, args, ctx) {
     pendentes.delete(message.channelId);
     const aviso = await sendEmbedRetornando(ctx, canal, { description: tr(ctx, "🧹 Esvaziando o canal…", "🧹 Emptying the channel…", "🧹 Vaciando el canal…"), colour: COR.mod });
     try {
-      const total = await apagarTudo(canal, message.id);
-      await linha(COR.sucesso, `🧹 ${total} mensagem(ns) apagada(s).`, `🧹 ${total} message(s) deleted.`, `🧹 ${total} mensaje(s) borrado(s).`);
+      const { total, ficaramVelhas } = await apagarTudo(canal, message.id);
+      await linha(ficaramVelhas ? COR.aviso : COR.sucesso,
+        `🧹 ${total} mensagem(ns) apagada(s).${ficaramVelhas ? " As de mais de uma semana ficaram: o Stoat não apaga essas em lote." : ""}`,
+        `🧹 ${total} message(s) deleted.${ficaramVelhas ? " The ones older than a week stayed: Stoat doesn't bulk-delete those." : ""}`,
+        `🧹 ${total} mensaje(s) borrado(s).${ficaramVelhas ? " Los de más de una semana se quedaron: Stoat no los borra en lote." : ""}`);
       await log.registrar(ctx, "mensagens", {
         titulo: "🧹 LIMPEZA TOTAL do canal",
         descricao: `<@${message.authorId}> esvaziou <#${message.channelId}> — **${total}** mensagem(ns) apagada(s).`,
@@ -168,7 +180,7 @@ export async function cmdLimpar(message, args, ctx) {
   }
 
   try {
-    let ids;
+    let ids, velhas = 0;
     if (alvo) {
       const b = await buscarDaPessoa(canal, alvo, n, { idComando: message.id });
       ids = b.ids;
@@ -181,15 +193,24 @@ export async function cmdLimpar(message, args, ctx) {
       }
     } else {
       const mensagens = await canal.fetchMessages({ limit: n });
-      ids = (mensagens ?? []).filter((m) => (m.id ?? m._id) !== message.id).slice(0, n).map((m) => m.id ?? m._id).filter(Boolean);
+      const todas = (mensagens ?? []).filter((m) => (m.id ?? m._id) !== message.id).slice(0, n).map((m) => m.id ?? m._id).filter(Boolean);
+      // (23 dez 2026) antes: iam todas — uma só com mais de uma semana e o Stoat recusava o lote inteiro
+      // ("Não consegui apagar"). Agora as velhas ficam de fora e a resposta diz quantas.
+      const agora = Date.now();
+      ids = todas.filter((id) => daSemana(id, agora));
+      velhas = todas.length - ids.length;
+      if (!ids.length && velhas) return linha(COR.aviso,
+        "🧹 Nada para apagar: as mensagens daqui têm mais de uma semana, e o Stoat não apaga essas em lote.",
+        "🧹 Nothing to delete: the messages here are older than a week, and Stoat doesn't bulk-delete those.",
+        "🧹 Nada que borrar: los mensajes de aquí tienen más de una semana, y Stoat no los borra en lote.");
       if (!ids.length) return linha(COR.mod, "🧹 Nada para apagar.", "🧹 Nothing to delete.", "🧹 Nada que borrar.");
     }
 
     await canal.deleteMessages(ids);
     const conf = await sendEmbedRetornando(ctx, canal, { description: tr(ctx,
-      `🧹 ${ids.length} mensagem(ns) apagada(s)${alvo ? ` de <@${alvo}>` : ""}.`,
-      `🧹 ${ids.length} message(s) deleted${alvo ? ` from <@${alvo}>` : ""}.`,
-      `🧹 ${ids.length} mensaje(s) borrado(s)${alvo ? ` de <@${alvo}>` : ""}.`), colour: COR.sucesso });
+      `🧹 ${ids.length} mensagem(ns) apagada(s)${alvo ? ` de <@${alvo}>` : ""}.${velhas ? ` ${velhas} com mais de uma semana ficaram.` : ""}`,
+      `🧹 ${ids.length} message(s) deleted${alvo ? ` from <@${alvo}>` : ""}.${velhas ? ` ${velhas} older than a week stayed.` : ""}`,
+      `🧹 ${ids.length} mensaje(s) borrado(s)${alvo ? ` de <@${alvo}>` : ""}.${velhas ? ` ${velhas} de más de una semana se quedaron.` : ""}`), colour: COR.sucesso });
 
     await log.registrar(ctx, "mensagens", {
       titulo: "🧹 Limpeza de chat",

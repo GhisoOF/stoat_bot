@@ -256,5 +256,9 @@ export function instanteEm({ h, m }, zona, base = new Date()) {
 // A próxima vez (estritamente depois de `agora`) em que é `h:m` no fuso.
 export function proximoInstante(hm, zona, agora = Date.now()) {
   const t = instanteEm(hm, zona, new Date(agora));
-  return t > agora ? t : instanteEm(hm, zona, new Date(agora + 24 * 3600_000));
+  if (t > agora) return t;
+  // (23 dez 2026) antes: `agora + 24 h` — na véspera da virada do horário de verão o dia tem 23 h, e
+  // perto da meia-noite as 24 h caíam dois dias à frente (um dia inteiro sem telejornal). Agora: o
+  // meio-dia de hoje no fuso + 24 h, que cai sempre dentro de amanhã.
+  return instanteEm(hm, zona, new Date(instanteEm({ h: 12, m: 0 }, zona, new Date(agora)) + 24 * 3600_000));
 }

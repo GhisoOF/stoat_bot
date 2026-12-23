@@ -601,7 +601,7 @@ export function fila(canalVoz) {
 
 export async function volume(canalVoz, v) {
   const st = estadoDe(canalVoz);
-  const alvo = Math.min(2, Math.max(0, Number(v)));
+  const alvo = typeof v === "number" ? Math.min(2, Math.max(0, v)) : NaN;   // null/texto não viram 0
   if (!Number.isFinite(alvo)) return { erro: "volume entre 0 e 200 (em %)." };
   st.volume = alvo;
   try { deps.playerDe(canalVoz)?.setVolume?.(alvo); } catch {}

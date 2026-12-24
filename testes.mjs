@@ -30621,6 +30621,62 @@ await t("★ de verdade: o boot com IA_MODO=local e sem modelo não executa o ll
   // e a linha de quem LIGOU o LLM existe (só o nome da variável)
   assert.match(ler("iniciar.js"), /modelo de linguagem \(LLM\) LIGADO por: \$\{ligadoPor\.join\(", "\)\}/);
 });
+// (24 dez 2026, P10) a versão no log do início
+await t("★ versão: o pacote e a data vêm do docs/pacote.json, o commit do docs/commit.txt (7 letras); arquivo estragado não vai para o log", async () => {
+  const ver = await import("./modulos/core/versao.js");
+  const raiz = fs.mkdtempSync(path.join(DIR, "versao-"));
+  fs.mkdirSync(path.join(raiz, "docs"));
+  // sem arquivo nenhum: "desconhecida", sem exceção
+  assert.deepEqual(ver.versaoDoBot({ raiz }), { pacote: null, data: null, commit: null });
+  assert.equal(ver.linhaDaVersao(ver.versaoDoBot({ raiz })), "[INICIAR] versão do bot: desconhecida (o docs/pacote.json não pôde ser lido)");
+  // só o pacote (imagem construída à mão, ou o bot rodando solto)
+  fs.writeFileSync(path.join(raiz, "docs/pacote.json"), JSON.stringify({ pacote: "P77.1", data: "2031-02-03", nota: "x" }));
+  assert.equal(ver.linhaDaVersao(ver.versaoDoBot({ raiz })), "[INICIAR] versão do bot: P77.1 (2031-02-03)");
+  // commit vazio (o Dockerfile grava vazio sem o BOT_COMMIT): continua sem commit
+  fs.writeFileSync(path.join(raiz, "docs/commit.txt"), "");
+  assert.equal(ver.versaoDoBot({ raiz }).commit, null);
+  // commit inteiro, com quebra de linha: saem 7 letras
+  fs.writeFileSync(path.join(raiz, "docs/commit.txt"), "0123456789abcdef0123456789abcdef01234567\n");
+  assert.equal(ver.linhaDaVersao(ver.versaoDoBot({ raiz })), "[INICIAR] versão do bot: P77.1 (2031-02-03) · commit 0123456");
+  // o que não tem cara de versão não é escrito no log (uma linha só, sem texto de fora)
+  fs.writeFileSync(path.join(raiz, "docs/commit.txt"), "abc1234\n[FATAL] linha forjada");
+  assert.equal(ver.versaoDoBot({ raiz }).commit, null);
+  fs.writeFileSync(path.join(raiz, "docs/pacote.json"), JSON.stringify({ pacote: "P1\n[FATAL] forjado", data: "ontem" }));
+  assert.deepEqual(ver.versaoDoBot({ raiz }), { pacote: null, data: null, commit: null });
+  fs.writeFileSync(path.join(raiz, "docs/pacote.json"), "{ estragado");
+  assert.match(ver.linhaDaVersao(ver.versaoDoBot({ raiz })), /^\[INICIAR\] versão do bot: desconhecida/);
+  // no repositório de verdade: o que o log diz é o que o docs/pacote.json diz (sem fixar o pacote do dia)
+  const pac = JSON.parse(ler("docs/pacote.json"));
+  const real = ver.versaoDoBot();
+  assert.equal(real.pacote, pac.pacote); assert.equal(real.data, pac.data);
+  assert.ok(ver.linhaDaVersao().startsWith(`[INICIAR] versão do bot: ${pac.pacote} (${pac.data})`));
+});
+await t("★ de verdade: a PRIMEIRA linha do log do início é a versão, também quando o .env tem problema e nada inicia", () => {
+  const pac = JSON.parse(ler("docs/pacote.json"));
+  const esperado = `[INICIAR] versão do bot: ${pac.pacote} (${pac.data})`;
+  const dir = fs.mkdtempSync(path.join(DIR, "boot-versao-"));
+  const falso = path.join(dir, "llama-falso.sh");
+  fs.writeFileSync(falso, "#!/bin/sh\nexec sleep 5\n", { mode: 0o755 });
+  const base = { PATH: process.env.PATH, HOME: dir, DOTENV_CONFIG_PATH: "/dev/null", IA_MODO: "local", IA_EMBUTIDA: "0", LLAMA_BIN: falso, SWAP_BIN: falso, LLAMA_CACHE: path.join(dir, "cache"), BOT_TOKEN: "segredo-do-bot" };
+  const r = spawnSync(process.execPath, [path.join(process.cwd(), "iniciar.js")], { cwd: dir, encoding: "utf8", timeout: 60_000, env: base });
+  assert.ok(r.stdout.split("\n")[0].startsWith(esperado), "a versão abre o log");
+  assert.equal(r.stdout.split("\n").filter((l) => l.includes("versão do bot")).length, 1, "uma vez só");
+  // .env com problema: o bot recusa iniciar, mas o log já disse de que versão é a recusa
+  const ruim = spawnSync(process.execPath, [path.join(process.cwd(), "iniciar.js")], { cwd: dir, encoding: "utf8", timeout: 60_000, env: { ...base, HEARTBEAT_MS: "abc" } });
+  assert.equal(ruim.status, 1);
+  assert.match(ruim.stderr, /\[INICIAR\] O \.env tem \d+ problema/);
+  assert.ok(ruim.stdout.split("\n")[0].startsWith(esperado), "a versão vem antes da recusa");
+  assert.doesNotMatch(`${r.stdout}\n${r.stderr}\n${ruim.stdout}\n${ruim.stderr}`, /segredo-do-bot/);
+});
+await t("★ a imagem leva o commit: o Dockerfile grava o docs/commit.txt do argumento BOT_COMMIT (depois das camadas pesadas) e o CI passa o commit do push", () => {
+  const dockerfile = ler("Dockerfile"), ci = ler(".github/workflows/build.yml");
+  assert.match(dockerfile, /\nARG BOT_COMMIT=\nRUN printf '%s' "\$BOT_COMMIT" > \/app\/docs\/commit\.txt\n/);
+  assert.ok(dockerfile.indexOf("ARG BOT_COMMIT=") > dockerfile.indexOf("COPY . ."), "o ARG vem depois do código: não invalida o cache das dependências");
+  assert.ok(dockerfile.indexOf("ARG BOT_COMMIT=") < dockerfile.indexOf("chmod -R go-w /app"), "o arquivo nasce antes de o /app ficar só de leitura");
+  assert.match(ci, /build-args: \|\n\s+BOT_COMMIT=\$\{\{ github\.sha \}\}/);
+  // a versão não vem de variável de ambiente (não há o que pôr no .env nem o que um filho herdar)
+  assert.doesNotMatch(ler("modulos/core/versao.js"), /process\.env/);
+});
 const ctxImg = (sid, alertas) => ({ serverId: sid, config: { automod: { antiScam: { alertChannelId: "CH" + sid } }, acesso: { cargosStaff: [] } }, COR: { aviso: 2 },
   client: { channels: { get: (id) => ({ id, serverId: sid }) } }, sendEmbed: async (_canal, e) => { alertas.push(e); } });
 const tarefa = (ctx, digital, n) => ({ ctx, userId: `PESSOA${n}`, canalId: `CANAL${n}`, messageId: `MSG${n}`, url: `https://cdn.stoatusercontent.com/attachments/ANEXO${n}`, digital });

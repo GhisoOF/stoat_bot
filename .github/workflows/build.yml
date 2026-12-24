@@ -77,3 +77,6 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ghcr.io/ghisoof/stoat_bot:latest
+          # o commit do push vai para dentro da imagem: a primeira linha do log do bot diz a versão
+          build-args: |
+            BOT_COMMIT=${{ github.sha }}

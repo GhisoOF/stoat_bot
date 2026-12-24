@@ -148,6 +148,13 @@ COPY . .
 # 2b) Sanidade: repositório incompleto derruba o build aqui, não em runtime.
 RUN node scripts/verificar-build.js --imagem
 
+# 2c) A versão (24 dez 2026, P10): o commit de que a imagem saiu, para a primeira linha do log
+# (modulos/core/versao.js). O CI passa o commit do push; build à mão fica vazio e o log diz só o pacote.
+# O ARG fica aqui embaixo de propósito: cada commit muda o valor, e acima invalidaria o cache das
+# camadas pesadas (dependências, llama, voz).
+ARG BOT_COMMIT=
+RUN printf '%s' "$BOT_COMMIT" > /app/docs/commit.txt
+
 ENV CONFIG_PATH=/data/automod-config.json \
     DB_PATH=/data/stoat.db \
     NODE_ENV=production

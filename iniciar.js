@@ -8,6 +8,7 @@ import "dotenv/config";   // (P7) fora do Docker, o iniciar.js validava e decidi
 import { iaLigada, modoIA, numero, numeroDoEnv, ligado, problemasDoEnv, avisosDoEnv, urlPadraoDaIA, urlPadraoDaVoz, MODELO_LOCAL_PADRAO, llmLocalPedidoPor, llmLigadoPor } from "./modulos/core/env.js";
 import { avisoSemTrava } from "./modulos/core/modelos-sem-trava.js";
 import { montarConfigSwap, flagsDoLlama, modeloValido } from "./modulos/core/llama-swap-config.js";
+import { linhaDaVersao } from "./modulos/core/versao.js";
 
 const LLAMA_BIN = process.env.LLAMA_BIN || "/usr/local/bin/llama-server";
 const SWAP_BIN = process.env.SWAP_BIN || "/usr/local/bin/llama-swap";
@@ -272,6 +273,10 @@ function encerrar(code = 0) {
 // quando ele é o programa (node iniciar.js).
 const PRINCIPAL = !!process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (PRINCIPAL) {
+  // (24 dez 2026, P10) a primeira linha do log diz a versão que está rodando (pacote, data e, se a imagem
+  // tem, o commit): antes só entrando no contêiner para ler o docs/pacote.json. Vem antes da conferência
+  // do .env de propósito: mesmo quando nada inicia, o log diz de que versão é a recusa.
+  console.info(linhaDaVersao());
   const problemas = problemasDoBoot();
   if (problemas.length) {
     console.error(`[INICIAR] O .env tem ${problemas.length} problema(s) — nada foi iniciado:\n${problemas.map((x) => `  - ${x}`).join("\n")}`);
